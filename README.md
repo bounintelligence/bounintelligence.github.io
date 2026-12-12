@@ -18,6 +18,8 @@ Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti tek bir sitede top
 
 **Ders Planlayıcı:** Gün ve saat seçip o aralıktaki dersleri bulma, çakışma kontrolü, çakışmasız taslak program önerisi, syllabus, ön koşul ve çıkmış sorular gibi fonksiyonları tek bir arayüzde toplar. Ömer Faruk Fidan'ın hazırladığı planlayıcının üstüne geliştirildi. (Ders listesi her sabah güncellenir.)
 
+**GNO Hesaplayıcı:** OBİKAS'taki transkript sayfası kopyalanıp yapıştırıldığında ya da ekran görüntüsü yüklendiğinde bütün dönemleri, dersleri, kredileri ve notları okur. Dönem ve genel GNO'yu hesaplar, tekrar edilen derslerde son notu sayar. Notlar değiştirilerek denenebilir. Bu dönemin dersleri ve beklenen notlar girildiğinde yeni GNO'yu ve hedef GNO için gereken ortalamayı gösterir. Transkript sadece kullanıcının tarayıcısında kalır.
+
 **Ring Saatleri:** Kampüs seçince oradan kalkan ringlerin bütün saatleri ve sıradaki ringin kaç dakika sonra kalktığı. (Her sabah mekik sitesinden güncellenir.)
 
 **Takvim ve Duyurular:** Akademik takvim aylık takvim olarak, birimlerin duyuruları tek listede. Tüm duyurular Boğaziçi'nin resmi sitelerine linklidir. (Duyurular iki saatte bir, takvim her sabah güncellenir.)
@@ -32,9 +34,24 @@ Resmi bir site değildir. Kesin bilgiler için OBİKAS'a ve ilgili resmi sayfaya
 
 ## Kaynaklar ve kaldırma talepleri
 
-Veriler okulun herkese açık sayfalarından gelir: registration, akademik takvim, birimlerin duyuru sayfaları, mekik sitesi, bölüm sayfaları ve AVESİS. Çıkmış sorularda Bounot ve NoteKnock'taki notların sadece başlığı, ders kodu ve linki tutulur. Dosyalar indirilmez ve burada barındırılmaz. Erasmus/Exchange hikâyeleri BOUN Passport'tan kısaca özetlenmiştir. Siteye girenlerden kişisel veri toplanmaz, sadece çerezsiz ziyaret sayısı tutulur (Cloudflare Web Analytics).
+Proje Boğaziçi Üniversitesi'nin resmi sitesi değildir. Veriler aşağıdaki herkese açık kaynaklardan alınır:
 
-Bir bilginin kaldırılmasını ya da düzeltilmesini istiyorsanız [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) üzerinden yazın, kaldırılır.
+- **Ders programı, derslikler, şubeler:** https://registration.boun.edu.tr/scripts/schdepsel.asp
+- **Dönem listesi:** https://registration.bogazici.edu.tr/buis/general/schedule.aspx
+- **Final programı:** https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx
+- **Ön koşullar:** https://registration.bogazici.edu.tr/requisiteframe.htm
+- **Syllabus:** registration'daki ders açıklama sayfaları. Sadece dosyanın linki tutulur.
+- **Akademik takvim:** https://akademiktakvim.bogazici.edu.tr
+- **Duyurular:** bogazici.edu.tr ve birimlerin duyuru sayfaları (Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko, Spor). Başlık, tarih ve link tutulur.
+- **ÇAP, yan dal ve yatay geçiş:** https://bogazici.edu.tr/tr/announcements ve https://adaylar.bogazici.edu.tr
+- **Ring saatleri:** https://mekik.bogazici.edu.tr
+- **Hoca e-posta ve ofisleri:** bölüm sayfaları, https://avesis.bogazici.edu.tr ve bogazici.edu.tr personel sayfaları
+- **Çıkmış sorular ve ders notları:** https://www.bounot.com ve https://noteknock.com.tr. Sadece başlık, ders kodu ve link tutulur. Dosyalar indirilmez ve burada barındırılmaz.
+- **Erasmus/Exchange hikâyeleri:** https://www.bounpassport.com. Kısa özet ve link tutulur.
+- **Hoca ve ders yorumları:** https://bogazicicim.com. Sadece link verilir, veri çekilmez.
+- **Ziyaret sayısı:** Cloudflare Web Analytics kullanılır. Çerez kullanmaz, kişisel veri toplamaz.
+
+Bir bilginin kaldırılması ya da düzeltilmesi için [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) üzerinden yazılabilir, ilgili kayıt kaldırılır.
 
 ## Teşekkür
 
