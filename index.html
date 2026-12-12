@@ -745,7 +745,42 @@
   .planner .card .top .notebtn, .planner .item .code .notebtn { margin-left: 4px; vertical-align: middle; }
   .notemark { color: color-mix(in srgb, var(--amber) 70%, var(--text)); font-weight: 700; font-size: 12px; white-space: nowrap; }
   .notegrp { margin-top: 16px; }
-  .calmonth { margin: 22px 0 8px; font-size: 15px; text-transform: capitalize; }
+  /* Takvim: filtreler, aylık görünüm */
+  .calfilters { display: grid; gap: 6px; margin: 14px 0 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+  .calfilters .frow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .calfilters .flbl { font: 800 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-width: 74px; }
+  .calfilters .chips { margin: 0; flex: 1; min-width: 0; }
+  .chip .dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .calwrap { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); overflow: hidden; }
+  .cal-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+  .cal-title { font-size: 17px; min-width: 130px; text-align: center; text-transform: capitalize; }
+  .cal-dow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); font: 700 11.5px var(--sans); color: var(--muted); padding: 0 0 6px; }
+  .cal-dow span { padding-left: 8px; }
+  .cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); min-height: 70px; }
+  .cal-day { border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; text-align: left; padding: 4px 6px;
+    display: flex; justify-content: space-between; align-items: flex-start; cursor: pointer; min-width: 0; }
+  .cal-day.c7 { border-right: 0; }
+  .cal-day:hover { background: var(--panel2); }
+  .cal-day.out { color: var(--faint); background: var(--bg2); }
+  .cal-day.hol .n { color: var(--hot); }
+  .cal-day .n { font-weight: 700; font-size: 13px; line-height: 20px; min-width: 20px; text-align: center; border-radius: 999px; }
+  .cal-day.today .n { background: var(--primary); color: var(--on-primary); padding: 0 5px; }
+  .cal-day.sel { box-shadow: inset 0 0 0 2px var(--primary); }
+  .cal-day .more { font-size: 11px; font-weight: 700; color: var(--muted); }
+  .cal-bar { pointer-events: none; margin: 1px 4px; padding: 0 6px; border-radius: 5px; font-size: 11.5px; line-height: 18px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); border-left: 3px solid var(--c); background: color-mix(in srgb, var(--c) 18%, var(--panel)); }
+  .cal-bar.cl { margin-left: 0; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .cal-bar.cr { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .t-green { --c: #2f9e6b; } .t-blue { --c: #3b7dd8; } .t-gray { --c: #8b96a3; } .t-amber { --c: #e9a92e; } .t-purple { --c: #8b6fd6; } .t-pink { --c: #d65f8c; } .t-hol { --c: #d64545; }
+  .chip .dot, .calk::before { background: var(--c); }
+  .list .calk { display: inline-flex; align-items: baseline; gap: 6px; }
+  .list .calk::before { content: ""; width: 8px; height: 8px; border-radius: 3px; flex: none; align-self: center; }
+  @media (max-width: 700px) {
+    .cal-week { min-height: 58px; }
+    .cal-bar { font-size: 10px; padding: 0 3px; margin: 1px 2px; }
+    .cal-title { min-width: 0; }
+    .calfilters .frow { flex-direction: column; align-items: stretch; gap: 4px; }
+  }
   .list a.past { opacity: .55; }
   /* Takvim ve duyuru listeleri: uzun başlıklar kesilmez, alt satıra geçer */
   .list.wrap .v { white-space: normal; overflow: visible; text-overflow: clip; }
@@ -3200,12 +3235,10 @@ function parseHash() {
 }
 function shell() {
   const mk = (cls) => ROUTES.map(([k, long, short]) => h('a', { href: `#/${k}`, 'data-k': k, title: long }, icon(`i-${k}`), h('span', { class: 'lbl' }, cls === 'tab' ? short : long)));
-  // Sol menü: sayfalar, sonra BounÇim; Takvim menünün en altında ayrı durur.
-  const navLinks = mk('nav'), guide = navLinks.find(a => a.dataset.k === 'takvim');
-  $('#nav').replaceChildren(...navLinks.filter(a => a !== guide),
-    // BounÇim: sadece dış bağlantı, yeni sekmede forumu açar.
-    h('a', { href: 'https://bogazicicim.com/forum', target: '_blank', rel: 'noopener', title: 'BounÇim forum (yeni sekmede açılır)' }, icon('i-cim'), h('span', { class: 'lbl' }, 'BounÇim')));
-  $('#navBottom').replaceChildren(guide);
+  // Sol menü: bütün sayfalar sırayla (Takvim, Erasmus/Exchange'in altında). Ana menüde BounÇim kısayolu yok;
+  // ders ve hoca sayfalarındaki Boğaziçi Çim linkleri duruyor.
+  $('#nav').replaceChildren(...mk('nav'));
+  $('#navBottom').replaceChildren();
   $('#tabbar').replaceChildren(...mk('tab'));
   const terms = $('#terms');
   terms.replaceChildren(...TERMS.map(t => h('button', {
@@ -3417,18 +3450,22 @@ function renderFree(view, _arg, qs, m) {
     const one = list.length === 1 ? list[0] : null;
     // Final haftası: seçilen günün bugünden sonraki ilk tarihinde final programı varsa, sınav olan derslikler o slotlarda dolu sayılır.
     const fdate = one ? dateForDay(one.d) : null, fOn = fdate ? finalsOn(fdate) : new Map();
+    // Ders dönemi dışında (final haftası, tatil) normal ders programı dolu sayılmaz; sadece final programı sayılır.
+    const ses = fdate ? classesOn(fdate) : { on: true, why: '' };
+    const regBusy = (r, d, s) => ses.on && m.busy(r, d, s);
     const inFinal = r => fOn.size && slots.some(([, s]) => finalAt(fdate, r, s));
     const nextFinal = (r, after) => { for (let s = after + 1; s <= 14; s++) if (finalAt(fdate, r, s)) return s; return null; };
-    const camp = m.rooms.filter(r => st.k.includes(campusOf(r)) && slots.every(([d, s]) => !m.busy(r, d, s)));
+    const camp = m.rooms.filter(r => st.k.includes(campusOf(r)) && slots.every(([d, s]) => !regBusy(r, d, s)));
     const byFinal = camp.filter(inFinal).length;
     const free = camp.filter(r => !inFinal(r))
-      .map(r => { if (!one) return { r }; const a = m.nextBusy(r, one.d, one.b), b = fOn.size ? nextFinal(r, one.b) : null; return { r, until: a && b ? Math.min(a, b) : a || b }; });
+      .map(r => { if (!one) return { r }; const a = ses.on ? m.nextBusy(r, one.d, one.b) : null, b = fOn.size ? nextFinal(r, one.b) : null; return { r, until: a && b ? Math.min(a, b) : a || b }; });
     const groups = [...groupBy(free, x => building(x.r))].sort(([x], [y]) => (x === OTHER) - (y === OTHER) || collator.compare(x, y));
     const isNow = one && now.live && one.d === now.day && one.a === one.b && one.a === clampSlot(now.slot);
     const when = list.map(x => `${one ? DAYNAME[x.d] : DAYSHORT[x.d]} ${start(x.a)}–${end(x.b)}`).join(' + ');
     count.replaceChildren(`${when}${isNow ? ' (şu an)' : ''} için `, h('b', null, `${free.length} boş derslik`),
       free.length ? ` · ${groups.length} binada` + (one ? ' · oda yanındaki saat, dolacağı ilk saat' : ' · hepsi seçili tüm saatlerde boş') : '',
-      fOn.size ? h('span', { class: 'finalnote' }, ` · ${fmtISO(fdate)} final programı dahil: ${byFinal} derslik o saatlerde sınavda`) : '');
+      !ses.on ? h('span', { class: 'finalnote' }, ` · ${fmtISO(fdate)}: ${ses.why}, normal ders programı sayılmıyor`) : '',
+      fOn.size ? h('span', { class: 'finalnote' }, ` · final programı dahil: ${byFinal} derslik o saatlerde sınavda`) : '');
     results.replaceChildren(...groups.map(([bld, rooms]) => {
       rooms.sort((x, y) => collator.compare(x.r, y.r));
       const info = BUILDINGS[bld];
@@ -4449,6 +4486,24 @@ const finalAt = (date, r, s) => finalsOn(date).get(r)?.find(x => 8 + s < x.b && 
 const finalsFor = code => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ...(DATA.finals?.ex ?? []).map(x => [...x, 'E / mazeret'])]
   .filter(x => squash(x[3]) === squash(code)).sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));
 
+// Ders dönemi mi? Akademik takvimden otomatik: "Derslerin başlaması" -> dersler var; "Derslerin son günü"nün ertesi günü ve
+// "Yarıyıl sonu sınavları" başlangıcı -> dersler bitti; "(Tatil)" günleri -> ders yok. Tarihten önceki en son sınır karar verir.
+// Takvimde hiç sınır yoksa dersler var sayılır. YADYOK'a özel satırlar hesaba katılmaz.
+function classesOn(date) {
+  const evs = Object.values(DATA.cal ?? {});
+  const hol = evs.find(([t, a, b]) => /\(tatil\)/i.test(t) && a <= date && date <= (b || a));
+  if (hol) return { on: false, why: hol[0].replace(/\s*\(tatil\)/i, '') + ' tatili' };
+  const bounds = evs.flatMap(([t, a]) => {
+    if (/^yadyok/i.test(t)) return [];
+    if (/derslerin(in)? başlaması/i.test(t)) return [[a, true, t]];
+    if (/derslerin(in)? son günü/i.test(t)) return [[isoAdd(a, 1), false, 'dersler bitti']];
+    if (/(yarıyıl|dönem) sonu sınavları/i.test(t)) return [[a, false, 'final dönemi, dersler bitti']];
+    return [];
+  }).filter(x => x[0] <= date).sort((x, y) => x[0].localeCompare(y[0]));
+  const last = bounds.at(-1);
+  return last ? { on: last[1], why: last[2] } : { on: true, why: '' };
+}
+
 // =====================================================================
 // Görünüm: Takvim ve duyurular
 // =====================================================================
@@ -4461,56 +4516,115 @@ function newsList(items, showSrc = true) {
     h('span', { class: 'k' }, d ? fmtISO(d, { day: 'numeric', month: 'short' }) : '—'), h('span', { class: 'v' }, t),
     h('span', { class: 'x' }, [showSrc ? DATA.news.src[src]?.[0] : null, d && isoDiff(d, today) >= -2 ? relDays(isoDiff(d, today)) : null].filter(Boolean).join(' · ')))));
 }
+const CAL_COLOR = { 'Eğitim-Öğretim': 'green', 'Kayıt': 'blue', 'İdari': 'gray', 'Başvuru': 'amber', 'YADYOK': 'purple' };
+const evTime = t => { const m = /\((?:saat\s*)?(\d{1,2})[:.](\d{2})(?:\s*[–-]\s*(\d{1,2})[:.](\d{2}))?\)|saat\s*(\d{1,2})[:.](\d{2})/i.exec(t);
+  return !m ? '' : m[5] ? `${pad(+m[5])}:${m[6]}` : `${pad(+m[1])}:${m[2]}` + (m[3] ? `–${pad(+m[3])}:${m[4]}` : ''); };
 function renderCalendar(view) {
   document.title = 'Takvim ve duyurular · BOUN Intelligence';
   const today = isoIST();
-  const evs = Object.values(DATA.cal ?? {}).map(([t, a, b, k, p]) => ({ t, a, b: b || a, k, u: TAKVIM_URL + p })).sort((x, y) => x.a.localeCompare(y.a) || x.t.localeCompare(y.t, 'tr'));
-  const nowEvs = evs.filter(e => e.a <= today && today <= e.b);
-  const phase = e => {
-    if (e.a === e.b) return 'bugün';
-    const n = isoDiff(e.b, e.a) + 1, k = isoDiff(today, e.a) + 1;
-    return today === e.b ? 'son gün' : today === e.a ? `ilk gün · ${n} gün sürüyor` : `${k}. gün · ${isoDiff(e.b, today)} gün kaldı`;
-  };
-  const evRow = (e, x) => h('a', { href: e.u, target: '_blank', rel: 'noopener', class: e.b < today ? 'past' : null, title: `${e.t} (akademik takvimde açılır)` },
-    h('span', { class: 'k' }, fmtRange(e.a, e.b === e.a ? '' : e.b)), h('span', { class: 'v' }, e.t), h('span', { class: 'x' }, x ?? e.k));
-  const soon = evs.filter(e => e.a > today && isoDiff(e.a, today) <= 45);
-  // Tüm takvim: ay ay, tür filtresiyle; geçmiş etkinlikler istenirse görünür.
+  const evs = Object.values(DATA.cal ?? {}).map(([t, a, b, k, p]) => ({ t, a, b: b || a, k, u: TAKVIM_URL + p, tm: evTime(t), hol: /\(tatil\)/i.test(t) }))
+    .sort((x, y) => x.a.localeCompare(y.a) || (isoDiff(y.b, y.a) - isoDiff(x.b, x.a)) || x.t.localeCompare(y.t, 'tr'));
   const kinds = [...new Set(evs.map(e => e.k).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'tr'));
-  const st = { k: '', past: false };
-  const chips = h('div', { class: 'chips scrollx', style: 'margin-top:10px' });
-  const pastBox = h('input', { type: 'checkbox', onchange: () => { st.past = pastBox.checked; drawAll(); } });
-  const all = h('div');
-  const drawAll = () => {
-    chips.replaceChildren(h('button', { class: 'chip', type: 'button', 'aria-pressed': String(!st.k), onclick: () => { st.k = ''; drawAll(); } }, 'Hepsi'),
-      ...kinds.map(k => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(st.k === k), onclick: () => { st.k = st.k === k ? '' : k; drawAll(); } }, k)));
-    const list = evs.filter(e => (!st.k || e.k === st.k) && (st.past || e.b >= today));
-    all.replaceChildren(...[...groupBy(list, e => e.a.slice(0, 7))].map(([mo, l]) => [h('h3', { class: 'calmonth' }, fmtISO(mo + '-15', { month: 'long', year: 'numeric' })), h('div', { class: 'list wrap' }, l.map(e => evRow(e)))]).flat());
-    if (!list.length) all.append(h('p', { class: 'muted' }, 'Bu türde etkinlik yok.'));
-  };
-  // Son duyurular: bütün resmi sitelerden, yeniden eskiye; kaynağa göre süzülebilir.
   const srcKeys = Object.keys(DATA.news?.items ?? {}).filter(k => DATA.news.items[k].length);
-  const ns = { s: '' };
-  const nChips = h('div', { class: 'chips scrollx', style: 'margin-top:10px' });
+  const st = { k: '', s: '', sel: today, mo: today.slice(0, 7) };
+  const shown = () => evs.filter(e => !st.k || e.k === st.k);
+  const phase = (e, day) => {
+    if (e.a === e.b) return e.tm || 'tüm gün';
+    const n = isoDiff(e.b, e.a) + 1;
+    return day === e.b ? 'son gün' : day === e.a ? `ilk gün · ${n} gün` : `${isoDiff(day, e.a) + 1}. gün · ${isoDiff(e.b, day)} gün kaldı`;
+  };
+  const evRow = (e, x) => h('a', { href: e.u, target: '_blank', rel: 'noopener', title: `${e.t} (akademik takvimde açılır)` },
+    h('span', { class: `k calk t-${e.hol ? 'hol' : CAL_COLOR[e.k] ?? 'pink'}` }, fmtRange(e.a, e.b === e.a ? '' : e.b)), h('span', { class: 'v' }, e.t), h('span', { class: 'x' }, x));
+
+  // ---- Filtreler (en üstte): takvim türü ve duyuru kaynağı
+  const fTypes = h('div', { class: 'chips scrollx' }), fSrc = h('div', { class: 'chips scrollx' });
+  const chip = (on, label, cls, fn) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on), onclick: fn }, cls ? h('i', { class: `dot t-${cls}` }) : null, label);
+  const drawFilters = () => {
+    fTypes.replaceChildren(chip(!st.k, 'Hepsi', '', () => { st.k = ''; drawAll(); }),
+      ...kinds.map(k => chip(st.k === k, k, CAL_COLOR[k] ?? 'pink', () => { st.k = st.k === k ? '' : k; drawAll(); })));
+    fSrc.replaceChildren(chip(!st.s, 'Hepsi', '', () => { st.s = ''; drawNews(); drawFilters(); }),
+      ...srcKeys.map(k => chip(st.s === k, DATA.news.src[k][0], '', () => { st.s = st.s === k ? '' : k; drawNews(); drawFilters(); })));
+  };
+
+  // ---- Aylık takvim
+  const grid = h('div', { class: 'calwrap' });
+  const MAXL = matchMedia('(max-width: 700px)').matches ? 2 : 3;
+  const drawGrid = () => {
+    const first = st.mo + '-01', fdow = (new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7, start0 = isoAdd(first, -fdow);
+    const next = isoAdd(first, 32).slice(0, 7) + '-01', weeks = Math.ceil((fdow + isoDiff(next, first)) / 7);
+    const list = shown();
+    const rows = [];
+    for (let w = 0; w < weeks; w++) {
+      const ws = isoAdd(start0, w * 7), we = isoAdd(ws, 6);
+      const inWeek = list.filter(e => e.a <= we && e.b >= ws);
+      const lanes = [], placed = [], more = Array(7).fill(0);
+      for (const e of inWeek) {
+        const c0 = Math.max(0, isoDiff(e.a, ws)), c1 = Math.min(6, isoDiff(e.b, ws));
+        let L = lanes.findIndex(end => end < c0);
+        if (L < 0) { L = lanes.length; lanes.push(-1); }
+        lanes[L] = c1;
+        if (L < MAXL) placed.push({ e, c0, c1, L }); else for (let c = c0; c <= c1; c++) more[c]++;
+      }
+      const nl = Math.min(lanes.length, MAXL);
+      const wk = h('div', { class: 'cal-week', style: `grid-template-rows: 26px ${nl ? `repeat(${nl}, 20px)` : ''} 8px` });
+      for (let i = 0; i < 7; i++) {
+        const d = isoAdd(ws, i);
+        wk.append(h('button', { type: 'button', class: `cal-day c${i + 1}${d.slice(0, 7) !== st.mo ? ' out' : ''}${d === today ? ' today' : ''}${d === st.sel ? ' sel' : ''}${list.some(e => e.hol && e.a <= d && d <= e.b) ? ' hol' : ''}`,
+          style: `grid-column:${i + 1};grid-row:1 / -1`, 'aria-label': fmtISO(d, { day: 'numeric', month: 'long', weekday: 'long' }),
+          onclick: () => { st.sel = d; if (d.slice(0, 7) !== st.mo) st.mo = d.slice(0, 7); drawGrid(); drawDay(); } },
+          h('span', { class: 'n' }, +d.slice(8)), more[i] ? h('span', { class: 'more' }, `+${more[i]}`) : null));
+      }
+      for (const { e, c0, c1, L } of placed)
+        wk.append(h('div', { class: `cal-bar t-${e.hol ? 'hol' : CAL_COLOR[e.k] ?? 'pink'}${e.a < ws ? ' cl' : ''}${e.b > we ? ' cr' : ''}`,
+          style: `grid-column:${c0 + 1} / ${c1 + 2};grid-row:${L + 2}`, title: `${e.t} · ${fmtRange(e.a, e.b === e.a ? '' : e.b)}` },
+          e.a >= ws || c0 === 0 ? `${e.tm && e.a === e.b ? e.tm + ' ' : ''}${e.t}` : ''));
+      rows.push(wk);
+    }
+    const moTitle = fmtISO(st.mo + '-15', { month: 'long', year: 'numeric' });
+    const shift = n => { st.mo = isoAdd(st.mo + '-15', n * 30).slice(0, 7); drawGrid(); };
+    grid.replaceChildren(
+      h('div', { class: 'cal-head' }, h('button', { class: 'btn small', type: 'button', 'aria-label': 'Önceki ay', onclick: () => shift(-1) }, '‹'),
+        h('b', { class: 'cal-title' }, moTitle), h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sonraki ay', onclick: () => shift(1) }, '›'),
+        h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: () => { st.mo = today.slice(0, 7); st.sel = today; drawGrid(); drawDay(); } }, 'Bugün')),
+      h('div', { class: 'cal-dow' }, ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map(x => h('span', null, x))), ...rows);
+  };
+
+  // ---- Seçili gün
+  const dayBox = h('div');
+  const drawDay = () => {
+    const l = shown().filter(e => e.a <= st.sel && st.sel <= e.b).sort((x, y) => (x.tm || '99').localeCompare(y.tm || '99'));
+    const rel = isoDiff(st.sel, today);
+    dayBox.replaceChildren(h('h2', { class: 'sec' }, fmtISO(st.sel, { day: 'numeric', month: 'long', weekday: 'long' }), h('small', null, rel ? relDays(rel) : 'bugün')),
+      l.length ? h('div', { class: 'list wrap caltoday' }, l.map(e => evRow(e, phase(e, st.sel)))) : h('p', { class: 'muted' }, st.k ? `Bu gün ${st.k} türünde etkinlik yok.` : 'Bu gün akademik takvimde bir şey yok.'));
+  };
+
+  // ---- Son duyurular
   const nOut = h('div');
   const drawNews = () => {
-    nChips.replaceChildren(h('button', { class: 'chip', type: 'button', 'aria-pressed': String(!ns.s), onclick: () => { ns.s = ''; drawNews(); } }, 'Hepsi'),
-      ...srcKeys.map(k => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(ns.s === k), onclick: () => { ns.s = ns.s === k ? '' : k; drawNews(); } }, DATA.news.src[k][0])));
-    const items = (ns.s ? [ns.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k])).sort((x, y) => (y[0] || '').localeCompare(x[0] || '')).slice(0, ns.s ? 30 : 40);
-    nOut.replaceChildren(newsList(items, !ns.s),
-      ns.s ? h('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' }, h('a', { href: DATA.news.src[ns.s][1], target: '_blank', rel: 'noopener' }, `${DATA.news.src[ns.s][0]} duyurularının tamamı ↗`)) : null);
+    const items = (st.s ? [st.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k])).sort((x, y) => (y[0] || '').localeCompare(x[0] || '')).slice(0, st.s ? 30 : 40);
+    nOut.replaceChildren(newsList(items, !st.s),
+      st.s ? h('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' }, h('a', { href: DATA.news.src[st.s][1], target: '_blank', rel: 'noopener' }, `${DATA.news.src[st.s][0]} duyurularının tamamı ↗`)) : null);
   };
+
+  // ---- Yaklaşanlar
+  const soonBox = h('div');
+  const drawSoon = () => {
+    const soon = shown().filter(e => e.a > today && isoDiff(e.a, today) <= 30);
+    soonBox.replaceChildren(...(soon.length ? [h('h2', { class: 'sec' }, 'Yaklaşanlar', h('small', null, '30 gün')), h('div', { class: 'list wrap' }, soon.map(e => evRow(e, `${relDays(isoDiff(e.a, today))}${e.tm ? ' · ' + e.tm : ''}`)))] : []));
+  };
+  const drawAll = () => { drawFilters(); drawGrid(); drawDay(); drawSoon(); };
+
   add(view,
     h('p', { class: 'eyebrow', style: 'margin-top:22px' }, fmtISO(today, { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' })),
     h('h1', { class: 'title' }, 'Takvim ve duyurular'),
-    evs.length ? [
-      h('h2', { class: 'sec' }, 'Bugün', h('small', null, 'akademik takvim')),
-      nowEvs.length ? h('div', { class: 'list wrap caltoday' }, nowEvs.map(e => evRow(e, phase(e)))) : h('p', { class: 'muted' }, 'Bugün akademik takvimde bir şey yok.'),
-      soon.length ? [h('h2', { class: 'sec' }, 'Yaklaşanlar', h('small', null, '45 gün')), h('div', { class: 'list wrap' }, soon.map(e => evRow(e, `${relDays(isoDiff(e.a, today))} · ${e.k}`)))] : null,
-    ] : h('p', { class: 'muted' }, 'Akademik takvim verisi henüz yok; yenileyici bir sonraki çalışmasında ekleyecek.'),
-    srcKeys.length ? [h('h2', { class: 'sec' }, 'Son duyurular', h('small', null, 'resmi sitelerden · iki saatte bir yenilenir')), nChips, nOut] : null,
-    evs.length ? [h('h2', { class: 'sec' }, 'Akademik takvimin tamamı', h('small', null, h('a', { href: TAKVIM_URL, target: '_blank', rel: 'noopener' }, 'akademiktakvim.bogazici.edu.tr ↗'))),
-      chips, h('label', { class: 'muted', style: 'display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px' }, pastBox, 'Geçmiş etkinlikleri de göster'), all] : null,
-    h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Başlıklar ve tarihler üniversitenin resmi sitelerinden alınır; içerik için bağlantıya tıkla. Duyurular iki saatte bir, takvim her gün yenilenir.'),
+    h('div', { class: 'calfilters' },
+      evs.length ? h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Takvim'), fTypes) : null,
+      srcKeys.length ? h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Duyurular'), fSrc) : null),
+    evs.length ? [grid, dayBox] : h('p', { class: 'muted' }, 'Akademik takvim verisi henüz yok; yenileyici bir sonraki çalışmasında ekleyecek.'),
+    srcKeys.length ? [h('h2', { class: 'sec' }, 'Son duyurular', h('small', null, 'resmi sitelerden · iki saatte bir yenilenir')), nOut] : null,
+    soonBox,
+    h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Başlıklar ve tarihler üniversitenin resmi sitelerinden alınır; içerik için bağlantıya tıkla. Kaynak: ',
+      h('a', { href: TAKVIM_URL, target: '_blank', rel: 'noopener' }, 'akademiktakvim.bogazici.edu.tr'), '. Duyurular iki saatte bir, takvim her gün yenilenir.'),
   );
   drawAll(); if (srcKeys.length) drawNews();
 }

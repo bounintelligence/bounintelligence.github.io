@@ -84,9 +84,14 @@ Bir dönem henüz yayımlanmadıysa (ders saatleri boşsa) betik eski dolu veriy
 `final_rooms()` `EF106,116,206`, `BMA2,A3`, `TÜM NEW HALL` gibi yazımları derslik adlarına çevirir.
 Sınavın slotun tamamını kullandığı varsayılır. Boş derslik aramasında, seçilen günün bugünden sonraki ilk tarihinde final varsa o derslikler o saatlerde dolu sayılır; ders sayfalarında finalin günü, saati ve derslikleri görünür.
 
+**Ders var mı?** Boş derslik araması normal ders programını sadece ders döneminde sayar. Karar akademik takvimden otomatik verilir (`classesOn()`):
+"Derslerin başlaması" → dersler var; "Derslerin son günü"nün ertesi günü ve "Yarıyıl sonu sınavları"nın başlangıcı → dersler bitti; "(Tatil)" günleri → ders yok.
+Seçilen tarihten önceki en son sınır karar verir; YADYOK'a özel satırlar sayılmaz. Final haftasında böylece sadece final olan derslikler dolu görünür, yeni dönem başlayınca normal program kendiliğinden geri gelir.
+
 ### Akademik takvim ve duyurular
 
 - Takvim: `akademiktakvim.bogazici.edu.tr/tr/site/events` site haritasındaki her etkinlik sayfasından başlık, başlangıç, bitiş ve tür.
+  Sitede aylık takvim olarak gösterilir: birden çok gün süren etkinlikler çizgi, başlıktaki saat (ör. `(10:00)`) etikette; güne basınca o günün bütün etkinlikleri; türe göre filtre.
 - Duyurular: üniversitenin içerik sistemindeki birimlerin `/announcements` listeleri (Boğaziçi, Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko, Spor). Sadece başlık, tarih ve link saklanır; içerik için resmi sayfa açılır.
 - Uluslararası İlişkiler duyuruları Erasmus/Exchange sayfasının üstünde de listelenir.
 
@@ -104,7 +109,7 @@ Sınavın slotun tamamını kullandığı varsayılır. Boş derslik aramasında
 ### Diğerleri
 
 - Syllabus: registration'daki "Desc." sayfasının syllabus linki.
-- Boğaziçi Çim: hoca ve ders linkleri isimden üretilir (`cimSlug()`, `cimCourseUrl()`); siteden veri çekilmez.
+- Boğaziçi Çim: hoca ve ders linkleri isimden üretilir (`cimSlug()`, `cimCourseUrl()`); siteden veri çekilmez. Ana menüde Çim kısayolu yok.
 
 ## Veri biçimi (özet)
 
