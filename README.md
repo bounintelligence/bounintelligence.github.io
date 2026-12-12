@@ -1,47 +1,43 @@
 # BOUN Intelligence
 
-**Site:** https://bounintelligence.github.io
+https://bounintelligence.github.io
+
+Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti tek bir sitede toplayan açık kaynak bir proje.
 
 **Yapan:** Ömer Cem Batırel
 
-Boğaziçi için tek dosyalık yardımcı: boş derslikler (final programı dahil), derslik ve hoca programları (ofis, e-posta),
-dersler ve finaller, çıkmış sorular (Bounot, NoteKnock), ders planlayıcı (çakışma kontrolü, saat filtresi, taslak program üreticisi),
-ring saatleri, akademik takvim ve resmi duyurular, Erasmus/Exchange rehberi.
+## Neler var
 
-Her şey `index.html` içinde: arayüz, veri ve veriyi yenileyen Python betiği. Sunucu yok.
+**Boş Derslikler:** Hangi dersliğin ne zaman boş olduğunu gösterir. Final döneminde final programına göre çalışır, sınav olan derslikleri o saatlerde dolu sayar. Dönemin başladığını ve bittiğini akademik takvimden kendisi anlar. (Ders ve final programı her sabah güncellenir.)
 
-- Yenileme: `.github/workflows/refresh.yml` her sabah veriyi tazeler, pazartesi syllabus linklerini de tarar,
-  duyuruları iki saatte bir yeniler. Ayrıntılar ve elle yenileme: [nasil-yapildi.md](nasil-yapildi.md).
-- Resmi değildir; kesin bilgi için OBİKAS'ı ve ilgili resmi sayfayı kontrol et.
+**Derslikler:** Bir derslikte hangi derslerin olduğunu haftalık program olarak gösterir. (Her sabah güncellenir.)
+
+**Hocalar:** Hocanın verdiği dersler, haftalık programı, e-posta adresi ve ofis numarası. Hocanın Boğaziçi Çim sayfasına tek tıkla gidilir. (Dersler her sabah, e-posta ve ofis bilgileri dönem başlarında güncellenir.)
+
+**Dersler:** Dersin final tarihi, saati ve dersliği, syllabusu, şubeleri, hocası, ön koşulları ve açtığı dersler. Her dersin altında Bounot ve NoteKnock'taki çıkmış sorular ve ders notları var. Syllabuslar registration'daki "Desc." kısmına, hoca isimleri ve ders kodları Boğaziçi Çim'e linklidir. (Dersler, final programı ve ön koşullar her sabah, syllabus linkleri her pazartesi, Bounot notları her gün güncellenir. NoteKnock listesi elle güncellenir.)
+
+**Ders Planlayıcı:** Gün ve saat seçip o aralıktaki dersleri bulma, çakışma kontrolü, çakışmasız taslak program önerisi, syllabus, ön koşul ve çıkmış sorular. Ömer Faruk Fidan'ın hazırladığı planlayıcının üstüne geliştirildi. (Ders listesi her sabah güncellenir.)
+
+**Ring Saatleri:** Kampüs seçince oradan kalkan ringlerin bütün saatleri ve sıradaki ringin kaç dakika sonra kalktığı. (Her sabah mekik sitesinden güncellenir.)
+
+**Takvim ve Duyurular:** Akademik takvim aylık takvim olarak, birimlerin duyuruları tek listede. Duyurular Boğaziçi'nin resmi sitelerine linklidir. (Duyurular iki saatte bir, takvim her sabah güncellenir.)
+
+**Erasmus/Exchange:** Uluslararası İlişkiler Ofisi duyuruları, Exchange ve Erasmus partner okulları. Dünya sıralaması, ülke, bölüm ve dil filtreleri. Okulların yurt imkânı, yaşam maliyeti ve önceki yıllarda kaç puanla gidildiği. BOUN Passport'ta hikâyesi olan okullarda hikâyenin kısa özeti ve linki. (Ofis duyuruları iki saatte bir, okul bilgileri her yıl yeni liste çıkınca güncellenir.)
+
+## Nasıl çalışıyor
+
+Her şey tek bir `index.html` dosyasında: arayüz, veri ve veriyi yenileyen Python betiği. Sunucu yok. Betik GitHub Actions'ta çalışıp veriyi okulun sitelerinden çeker. Ayrıntılar ve elle yenileme için [nasil-yapildi.md](nasil-yapildi.md).
+
+Resmi bir site değildir. Kesin bilgi için OBİKAS'a ve ilgili resmi sayfaya bak.
 
 ## Kaynaklar ve kaldırma talepleri
 
-BOUN Intelligence bir öğrenci projesidir; Boğaziçi Üniversitesi'nin resmi sitesi değildir ve üniversiteyle ya da aşağıdaki sitelerle bir bağı yoktur.
-Amacı, herkese açık olarak yayımlanan bilgileri tek yerde, kolay aranır hâlde göstermek ve kullanıcıyı asıl kaynağa yönlendirmektir.
+Veriler okulun herkese açık sayfalarından gelir: registration, akademik takvim, birimlerin duyuru sayfaları, mekik sitesi, bölüm sayfaları ve AVESİS. Çıkmış sorularda Bounot ve NoteKnock'taki notların sadece başlığı, ders kodu ve linki tutulur. Dosyalar indirilmez ve burada barındırılmaz. Erasmus/Exchange hikâyeleri BOUN Passport'tan kısaca özetlenmiştir. Siteye girenlerden kişisel veri toplanmaz, sadece çerezsiz ziyaret sayısı tutulur (Cloudflare Web Analytics).
 
-| Bilgi | Kaynak | Sitede ne tutuluyor |
-|---|---|---|
-| Ders programı, derslikler, final programı | registration.boun.edu.tr, registration.bogazici.edu.tr | Ders, şube, saat, derslik ve sınav bilgisi |
-| Syllabus | registration'daki ders açıklama sayfaları | Sadece dosyanın linki |
-| Akademik takvim, duyurular | akademiktakvim.bogazici.edu.tr, birimlerin duyuru sayfaları | Başlık, tarih ve link; içerik için resmi sayfa açılır |
-| Ring saatleri | mekik.bogazici.edu.tr | Duraklar ve kalkış saatleri |
-| Hoca ofis ve e-postaları | bogazici.edu.tr personel ve bölüm sayfaları, AVESİS | Üniversitenin yayımladığı kurumsal iletişim bilgisi |
-| Çıkmış sorular ve ders notları | Bounot, NoteKnock | Sadece başlık, ders kodu ve link; dosyalar indirilmez, kopyalanmaz, barındırılmaz. Açmak için o sitenin hesabı gerekir |
-| Erasmus/Exchange öğrenci deneyimleri | BOUN Passport | Kısa, kendi cümlelerimizle yazılmış özet ve asıl yazının linki |
-| Hoca ve ders yorumları | Boğaziçi Çim | Sadece link; siteden veri çekilmez |
-
-İlkeler:
-
-- Başkasının dosyası ya da yazısı kopyalanmaz; her kayıt asıl kaynağa link verir ve trafiği oraya yönlendirir.
-- Kaynak sitelere az ve seyrek istek atılır (çoğu günde bir, duyurular iki saatte bir).
-- Ziyaretçilerden kişisel veri toplanmaz. Sadece çerezsiz, kimliksiz ziyaret sayısı tutulur (Cloudflare Web Analytics); giriş, form ya da kayıt yoktur.
-
-**Kaldırma ya da düzeltme:** Bir sitenin sahibiyseniz, bir hocaysanız ya da kendinizle veya sitenizle ilgili bir bilginin kaldırılmasını
-veya düzeltilmesini istiyorsanız, lütfen [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) üzerinden yazın.
-Talepler en kısa sürede değerlendirilir ve istenen kayıt siteden kaldırılır.
+Bir bilginin kaldırılmasını ya da düzeltilmesini istiyorsanız [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) üzerinden yazın, kaldırılır.
 
 ## Teşekkür
 
-- **Ders planlayıcı:** arayüzü ve temel mantığı Ömer Faruk Fidan'ın "Ders Planlayıcı" taslağından uyarlanmıştır.
-- **Boş derslik ve veri:** ayrıştırma mantığı [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik) projesinden uyarlanmıştır.
-- **Erasmus/Exchange hikayeleri:** öğrenci deneyimleri [BOUN Passport](https://www.bounpassport.com)'tan özetlenmiştir.
+- Ders planlayıcı: Ömer Faruk Fidan'ın "Ders Planlayıcı" taslağı üzerine geliştirildi.
+- Boş derslik ve veri çekme: [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik) üzerine geliştirildi.
+- Erasmus/Exchange hikâyeleri: [BOUN Passport](https://www.bounpassport.com).
