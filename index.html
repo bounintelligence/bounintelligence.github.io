@@ -3811,7 +3811,9 @@ function renderCourseIndex(view, m, missing) {
     let list = [...m.sections.keys()];
     if (pre) list = list.filter(b => b.split(' ')[0] === pre);
     if (f) list = list.filter(b => { const hay = fold(`${b} ${m.t.courses[m.sections.get(b)[0]][0]}`); return squash(b).includes(sq) || f.split(/\s+/).every(t => hay.includes(t)); });
-    list.sort(collator.compare);
+    // Kodu yazılanla başlayanlar önce, sonra kodunda geçenler, sonra adında geçenler; kodlar karakter karakter (101 < 48S).
+    const rk = b => !sq ? 0 : squash(b).startsWith(sq) ? 0 : squash(b).includes(sq) ? 1 : 2;
+    list.sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en'));
     out.replaceChildren(); add(out,
       f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
       f || pre ? h('div', { class: 'list' }, list.slice(0, 200).map(b => {
@@ -3895,7 +3897,8 @@ function renderPlanner(view, _arg, _q, m) {
   function loadData(d){
     DATA = d;
     SEC = new Map(d.sections.map(s => [s.id, s]));
-    LIST = d.sections.slice().sort((a, b) => a.code.localeCompare(b.code, "tr", {numeric:true}) || a.sec.localeCompare(b.sec, "tr", {numeric:true}));
+    // Ders kodları sabit üç karakter (101, 48S, 58A): sayı gibi değil karakter karakter sıralanır, yoksa 48S 101'in önüne geçer.
+    LIST = d.sections.slice().sort((a, b) => a.code.localeCompare(b.code, "en") || a.sec.localeCompare(b.sec, "tr", {numeric:true}));
     for (const s of LIST) {
       s._hay = [s.disp, s.id, s.id.replace(" ", ""), s.code, s.name, s.instr, ...(s.extras || []).map(e => e.instr)].join(" ").toLocaleLowerCase("tr");
       const num = s.code.slice(s.prefix.length).trim();
@@ -4015,6 +4018,10 @@ function renderPlanner(view, _arg, _q, m) {
   function filtered(){
     const q = F.q.trim().toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
     const occ = F.hideConf ? occupancy(null) : null;
+    // Sıralama: kodu yazılanla başlayanlar önce (math -> MATH 101, 102, ...), sonra kodunda geçenler, en son adında/hocasında geçenler;
+    // her grup kendi içinde kod sırasında (küçükten büyüğe).
+    const qq = F.q.toLocaleLowerCase("tr").replace(/\s+/g, "");
+    const rank = s => { const c = s.code.replace(/\s+/g, "").toLocaleLowerCase("tr"); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : 2; };
     return LIST.filter(s => {
       if (F.hideNoTime && !s.meetings.length) return false;
       if (F.level && s._lvl !== F.level) return false;
@@ -4023,7 +4030,7 @@ function renderPlanner(view, _arg, _q, m) {
       if (!matchTime(s)) return false;
       if (occ && !plan().items.some(i => i.id === s.id) && conflictsWith(s.meetings, s.id, occ).size) return false;
       return true;
-    });
+    }).sort((x, y) => rank(x) - rank(y));
   }
 
   // ---------- Render: results ----------
