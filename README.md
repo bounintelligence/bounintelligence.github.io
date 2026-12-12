@@ -52,7 +52,7 @@ I keep working on it, adding new filters and new data whenever I or my friends n
 
 ## How it works
 
-There is no server. `index.html` holds the page layout, the styles and most of the data as a JSON block. `app.js` holds all of the interface code. Course descriptions and past instructor data live in `veri/`, one small file per department, and a file is only downloaded when you open a course or instructor page that needs it. That keeps the first load light. The site is hosted on GitHub Pages. The technical notes (in Turkish) are in [nasil-yapildi.md](nasil-yapildi.md).
+There is no server. `index.html` holds the page layout, the styles and most of the data as a JSON block. `app.js` holds all of the interface code. Course descriptions and past instructor data live in `veri/`, one small file per department, and a file is only downloaded when you open a course or instructor page that needs it. That keeps the first load light. The site is hosted on GitHub Pages. A plain-language walkthrough of how everything works, including where each piece of data comes from, is in [how-it-works.md](how-it-works.md).
 
 ## Data sources
 

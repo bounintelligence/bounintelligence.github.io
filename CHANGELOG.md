@@ -8,6 +8,7 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 - The site now keeps the last 60 announcements from each office instead of the last 14, so search reaches further back and keeps growing over time.
 - The README was rewritten in English, with the story behind the project and every data source.
 - This changelog was added.
+- The technical notes were rewritten in plain English as how-it-works.md.
 - Fixed the "BOUN Intelligence" logo text being cut off when the sidebar is narrow.
 
 ## v1.7 (December 2026)

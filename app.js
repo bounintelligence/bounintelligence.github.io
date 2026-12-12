@@ -269,7 +269,7 @@ function shell() {
   // Sol alt: verinin tarihi ve yapanın adı.
   const built = DATA.built ? new Date(DATA.built).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
   $('#sideFoot').replaceChildren(h('div', null, `Veri: ${built}`), h('div', { class: 'madeby' }, 'Ömer Cem Batırel'),
-    h('a', { class: 'howlink', href: 'https://github.com/bounintelligence/bounintelligence.github.io/blob/main/nasil-yapildi.md', target: '_blank', rel: 'noopener' }, 'Nasıl yapıldı ↗'));
+    h('a', { class: 'howlink', href: 'https://github.com/bounintelligence/bounintelligence.github.io/blob/main/how-it-works.md', target: '_blank', rel: 'noopener' }, 'Nasıl yapıldı ↗'));
 }
 function openAllSheet() {
   document.querySelector('.allsheet')?.remove();
@@ -301,7 +301,7 @@ function route() {
   if (r.view === 'ring') return renderRing(view);
   if (r.view === 'gno') return renderGpa(view);
   if (r.view === 'basvuru') return renderApply(view);
-  if (!state.term) return view.append(emptyState('Veri yok', 'Bu dosyada henüz veri yok. Depodaki nasil-yapildi.md dosyasındaki adımlarla doldurabilirsin.'));
+  if (!state.term) return view.append(emptyState('Veri yok', 'Bu dosyada henüz veri yok. Depodaki how-it-works.md dosyasındaki adımlarla doldurabilirsin.'));
   const m = model();
   if (r.view !== 'ders' && r.view !== 'plan' && !m.scheduled) {
     const other = TERMS.find(t => DATA.terms[t].m.length);
