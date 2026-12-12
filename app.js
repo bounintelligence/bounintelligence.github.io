@@ -1,0 +1,2321 @@
+// BOUN Intelligence: sitenin arayüz kodu. index.html bu dosyayı en sonda yükler; veri index.html'deki
+// <script id="bi-data"> bloğunda, Erasmus rehberi <script id="exchange-src"> bloğunda durur.
+'use strict';
+// =====================================================================
+// Sabitler
+// =====================================================================
+const DATA = JSON.parse(document.getElementById('bi-data').textContent || '{}');
+DATA.terms ??= {};
+DATA.offices ??= {};
+const TERMS = Object.keys(DATA.terms);
+const DAYS = [['M', 'Pazartesi', 'Pzt'], ['T', 'Salı', 'Sal'], ['W', 'Çarşamba', 'Çar'], ['Th', 'Perşembe', 'Per'], ['F', 'Cuma', 'Cum'], ['St', 'Cumartesi', 'Cmt']];
+const DAYNAME = Object.fromEntries(DAYS.map(([k, l]) => [k, l]));
+const DAYSHORT = Object.fromEntries(DAYS.map(([k, , s]) => [k, s]));
+const OTHER = 'Diğer';
+// Kaynak: bogazici.edu.tr/tr/pages/derslik-kisaltmalari-ve-acilimlari/127 (bos-derslik'ten)
+const BUILDINGS = {
+  HH: ['Hamlin Hall (Eski Erkek Yurdu)', 'Güney'],
+  'İB': ['Washburn Hall (İİBF)', 'Güney'],
+  JF: ['John Freely Binası', 'Güney'],
+  NB: ['Natuk Birkan Binası', 'Güney'],
+  SH: ['Sloane Hall (Sosyoloji–Psikoloji)', 'Güney'],
+  M: ['Perkins Hall (Mühendislik)', 'Güney'],
+  TB: ['Anderson Hall (Fen-Edebiyat)', 'Güney'],
+  'BİM': ['Bilgi İşlem', 'Güney'],
+  VB: ['Veri Bilimi ve Yapay Zekâ Enstitüsü', 'Güney'],
+  KYD: ['YADYOK II', 'Kuzey'],
+  EF: ['Eğitim Fakültesi', 'Kuzey'],
+  BM: ['Bilgisayar Mühendisliği', 'Kuzey'],
+  ET: ['ETA-B Blok', 'Kuzey'],
+  KB: ['Kare Blok (Fen ve Mühendislik)', 'Kuzey'],
+  KP: ['Kuzey Park Binası', 'Kuzey'],
+  NH: ['Yeni Bina', 'Kuzey'],
+  YYD: ['YADYOK I', 'Kuzey'],
+  HA: ['A Blok', 'Hisar'], HB: ['B Blok', 'Hisar'], HC: ['C Blok', 'Hisar'], HD: ['D Blok', 'Hisar'], HE: ['E Blok', 'Hisar'],
+  GKM: ['Garanti Kültür Merkezi', 'Uçaksavar'],
+  BME: ['Biyomedikal Mühendisliği Enstitüsü', 'Kandilli'],
+  SA: ['YADYOK', 'Kilyos'],
+};
+const ROOM_NAMES = { ALH: 'Albert Long Hall', 'ATA SEM': 'Atatürk Enstitüsü', 'BEDİ ZİVER SEM': 'Kimya', 'KONF.ENST': 'Konfüçyüs Enstitüsü' };
+// "Diğer" odaların kampüsü, ilk kelimeye göre.
+const OTHER_CAMPUS = { ALH: 'Güney', 'GÜNEY': 'Güney', 'HİSAR': 'Hisar', 'UÇAKSAVAR': 'Uçaksavar', ATA: 'Güney', 'MİTHAT': 'Güney', 'HÜLYA': 'Güney', SOC: 'Güney', KGYM: 'Güney', 'BEDİ': 'Kuzey' };
+// Başka kodla yazılan ama bilinen binadaki odalar.
+const ALIASES = { VYKM: 'M', AYHAN: 'GKM', 'KONF.ENST': 'KB' };
+const CAMPUS_ORDER = ['Güney', 'Kuzey', 'Hisar', 'Uçaksavar', 'Kandilli', 'Kilyos', OTHER];
+// Saat + yönelme eki: 12:00'ye, 16:00'ya …
+const SUF = { 9: 'a', 10: 'a', 11: 'e', 12: 'ye', 13: 'e', 14: 'e', 15: 'e', 16: 'ya', 17: 'ye', 18: 'e', 19: 'a', 20: 'ye', 21: 'e', 22: 'ye', 23: 'e' };
+
+// =====================================================================
+// Yardımcılar
+// =====================================================================
+const $ = (s, r = document) => r.querySelector(s);
+const pad = n => String(n).padStart(2, '0');
+const start = s => `${pad(8 + s)}:00`;
+const end = s => `${pad(8 + s)}:50`;
+const untilStart = s => `${start(s)}'${SUF[8 + s]} kadar`;
+const collator = new Intl.Collator('tr', { numeric: true });
+const fold = s => s.toLocaleUpperCase('tr').replace(/[ÇĞİÖŞÜÂÎÛ]/g, c => 'CGIOSUAIU'['ÇĞİÖŞÜÂÎÛ'.indexOf(c)]);
+const squash = s => fold(s).replace(/[^A-Z0-9]/g, '');
+// Boğaziçi Çim hoca sayfası: site adresi isimden üretir. Kelimeler tireyle birleşir, Türkçe harfler sadeleşir,
+// kelime başı/sonundaki noktalama atılır, içteki nokta kalır: "FAHRETTİN F. ÇAKIR" -> fahrettin-f-cakir,
+// "A.KEREM UĞUZ" -> a.kerem-uguz. Beklenmedik karakter varsa sitenin hoca aramasına gider.
+const cimSlug = n => n.trim().split(/\s+/).map(w => fold(w).toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')).filter(Boolean).join('-');
+const cimUrl = n => !n || /STAFF/.test(n) ? ''
+  : /^[A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû.\s-]+$/.test(n) ? `https://bogazicicim.com/teachers/${cimSlug(n)}`
+  : `https://bogazicicim.com/teachers?q=${encodeURIComponent(n)}`;
+// Hoca adı + küçük "Çim" etiketi: ikisi de Çim sayfasını yeni sekmede açar.
+const cimHTML = (n, esc) => { const u = cimUrl(n); return u ? `<a class="cimname" href="${esc(u)}" target="_blank" rel="noopener" title="Boğaziçi Çim'de ${esc(n)}">${esc(n)}<span class="cimtag">Çim</span></a>` : esc(n); };
+const cimLink = n => { const u = cimUrl(n); return u ? h('a', { class: 'cimname', href: u, target: '_blank', rel: 'noopener', title: `Boğaziçi Çim'de ${n}` }, n, h('span', { class: 'cimtag' }, 'Çim')) : h('span', { class: 'muted' }, n); };
+// Boğaziçi Çim ders sayfası: /courses/<KOD> (şube ve boşluk atılır: "CHEM 101.01" -> /courses/CHEM101).
+// Kod mavi olmaz; hoca adlarındaki gibi noktalı alt çizgili link olur.
+const cimCourseUrl = code => `https://bogazicicim.com/courses/${encodeURIComponent(code.replace(/\.\d+$/, '').replace(/\s+/g, ''))}`;
+const codeHTML = (code, esc) => `<a class="cimcode" href="${esc(cimCourseUrl(code))}" target="_blank" rel="noopener" title="Boğaziçi Çim'de ${esc(code.replace(/\.\d+$/, ''))}">${esc(code)}</a>`;
+const codeLink = (text, code = text) => h('a', { class: 'cimcode', href: cimCourseUrl(code), target: '_blank', rel: 'noopener', title: `Boğaziçi Çim'de ${code.replace(/\.\d+$/, '')}` }, text);
+const SYL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>';
+const sylHTML = (u, esc) => u ? `<a class="sylbtn" href="${esc(u)}" target="_blank" rel="noopener" title="Hocanın yüklediği syllabus (yeni sekmede)">${SYL_ICON}Syllabus</a>` : '';
+const sylLink = u => u ? h('a', { class: 'sylbtn', href: u, target: '_blank', rel: 'noopener', title: 'Hocanın yüklediği syllabus (yeni sekmede)', html: SYL_ICON + 'Syllabus' }) : null;
+
+// ---- Çıkmış sorular ve ders notları (bounot.com + noteknock.com.tr) ---------------------------
+// Veri: DATA.notes = { 'note/337/slug': [başlık, ders kodu, hoca, tarih] } (Bounot; yenileyici her gün yenileri ekler).
+//       DATA.noteknock = [[slug, başlık, fiyat ('' = ücretsiz), ders kodu, sınav türü]] (NoteKnock; elle alınmış liste).
+// Bir not, Bounot'ta seçilen dersine VE başlığında adı geçen her ders koduna bağlanır (ör. "MATH101 MT1 çıkmışları").
+// Havuz dersi ya da bölüm dersi ayrımı yok: kodu geçen her not o dersin sayfasında görünür. Dosyalar indirilmez, sadece link.
+const NOTE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 12l2 2 4-4"/></svg>';
+const NOTE_CODE = /(?<![A-Z])([A-Z]{2,5}) ?-?(\d{3}|\d{2}[A-Z])(?![0-9])/g;
+const pname = s => fold(s || '').replace(/\s+/g, ' ').trim();
+const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let NOTES_BY = null;
+function notesFor(code) {
+  if (!NOTES_BY) {
+    NOTES_BY = new Map();
+    for (const [p, [t, dc, ho, dt]] of Object.entries(DATA.notes || {})) {
+      const n = { url: 'https://www.bounot.com/' + p, t, ho, dt, src: 'Bounot' };
+      const codes = new Set([squash(dc)]);
+      for (const m of fold(t).matchAll(NOTE_CODE)) codes.add(m[1] + m[2]);
+      for (const c of codes) { if (!NOTES_BY.has(c)) NOTES_BY.set(c, []); NOTES_BY.get(c).push(n); }
+    }
+    for (const [slug, t, price, dc, typ] of DATA.noteknock || []) {
+      const n = { url: 'https://noteknock.com.tr/notes/' + slug, t, src: 'NoteKnock', price, typ };
+      const codes = new Set([squash(dc)]);
+      for (const m of fold(t).matchAll(NOTE_CODE)) codes.add(m[1] + m[2]);
+      for (const c of codes) { if (!NOTES_BY.has(c)) NOTES_BY.set(c, []); NOTES_BY.get(c).push(n); }
+    }
+    for (const l of NOTES_BY.values()) l.sort((a, b) => collator.compare(a.t, b.t));
+  }
+  return NOTES_BY.get(squash(code)) ?? [];
+}
+const noteTip = n => `${n.t}${n.typ ? ` · ${n.typ}` : ''}${n.ho ? ` · ${titleCase(n.ho)}` : ''}${n.dt ? ` · ${n.dt}` : ''} — ${n.src}'ta açılır; indirmek için ${n.src} hesabı gerekir${n.price ? ` (ücretli: ${n.price})` : ''}`;
+const noteSrcCount = l => [...groupBy(l, n => n.src)].map(([k, v]) => `${k} ${v.length}`).join(' · ');
+const noteLinks = (list, hoca) => h('div', { class: 'notes' }, list.map(n => h('a', { class: 'notebtn', href: n.url, target: '_blank', rel: 'noopener', title: noteTip(n) },
+  h('span', { html: NOTE_ICON, style: 'display:contents' }), h('span', { class: 't' }, n.t),
+  hoca && n.ho && pname(n.ho) === pname(hoca) ? h('span', { class: 'mine' }, 'bu hoca') : null,
+  h('span', { class: 'src' }, n.price ? `${n.src} · ${n.price}` : n.src))));
+const NOTE_FOOT = "Başlıklar Bounot ve NoteKnock'a yüklendiği haliyle; havuz derslerinde tüm şubelerin notları birlikte görünür. Açmak ve indirmek için o sitenin hesabı gerekir; fiyat yazanlar NoteKnock'ta ücretli.";
+const noteBtnHTML = code => { const n = notesFor(code).length; return n ? `<button class="notebtn small" type="button" data-notes="${escH(code)}" title="${escH(code)}: ${n} çıkmış soru / ders notu (Bounot, NoteKnock)">${NOTE_ICON}Çıkmış sorular</button>` : ''; };
+function openNotes(code) {
+  const list = notesFor(code);
+  const dlg = h('dialog', { class: 'notesdlg' },
+    h('div', { class: 'dh' }, h('h2', null, `${code} · Çıkmış sorular ve ders notları`), h('button', { class: 'btn small', type: 'button', onclick: () => dlg.close() }, 'Kapat')),
+    h('div', { class: 'db' }, h('p', { class: 'muted' }, `${list.length} dosya (${noteSrcCount(list)}). ${NOTE_FOOT}`), noteLinks(list), h('p', null, h('a', { href: `#/ders/${enc(code)}` , onclick: () => dlg.close() }, `${code} ders sayfası →`))));
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  document.body.append(dlg); dlg.showModal();
+}
+// Planlayıcı kartları innerHTML ile çizildiği için düğmeyi tek yerden (yakalama aşamasında) dinliyoruz.
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-notes]'); if (!b) return; e.preventDefault(); e.stopPropagation(); openNotes(b.dataset.notes); }, true);
+const push = (map, k, v) => (map.get(k) ?? map.set(k, []).get(k)).push(v);
+const groupBy = (arr, f) => arr.reduce((m, x) => (push(m, f(x), x), m), new Map());
+const enc = encodeURIComponent;
+// DOM append diziyi düzleştirmez ve null'u "null" yazar; bu sarmalayıcı ikisini de halleder.
+const add = (el, ...kids) => el.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'html') e.innerHTML = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+const icon = (id, cls = 'i') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', cls); s.innerHTML = `<use href="#${id}"/>`; return s; };
+
+const code = r => (c => ALIASES[c] ?? c)(r.split(/[ \d]/)[0]);
+const building = r => code(r) in BUILDINGS ? code(r) : OTHER;
+const campusOf = r => BUILDINGS[code(r)]?.[1] ?? OTHER_CAMPUS[code(r)] ?? OTHER;
+const roomLabel = r => ROOM_NAMES[r] ? `${r} · ${ROOM_NAMES[r]}` : r;
+const baseCode = c => c.replace(/\.\d+$/, '');
+// Başlıklar BÜYÜK HARF gelir. Türkçe harf içeriyorsa tr, yoksa en kurallarıyla küçült (I → ı / i sorunu).
+const titleCase = s => { const L = /[ÇĞİÖŞÜ]/.test(s) ? 'tr' : 'en'; return s.toLocaleLowerCase(L).replace(/(^|[\s(/-])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase(L))
+  .replace(/(?<=\s)(Ve|Ile|İle|Of|And|In|For|To|The|On|At|With)\b/g, w => w === 'İle' ? 'ile' : w.toLowerCase())
+  .replace(/\b(Ii|Iii|Iv|Vi|Vii|Viii)\b/g, w => w.toUpperCase()); };
+
+// Kullanılan slotlar: hiçbir dersin olmadığı saatler (ör. 22:00) tabloyu boş yere büyütmesin.
+const USED = new Set(Object.values(DATA.terms).flatMap(t => t.m.map(m => m[4])));
+const SLOTS = Array.from({ length: 14 }, (_, i) => i + 1).filter(s => USED.has(s));
+if (!SLOTS.length) SLOTS.push(...Array.from({ length: 12 }, (_, i) => i + 1));
+
+function nowIST() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    .formatToParts(new Date()).map(x => [x.type, x.value]));
+  const day = { Mon: 'M', Tue: 'T', Wed: 'W', Thu: 'Th', Fri: 'F', Sat: 'St' }[p.weekday] ?? null;
+  const slot = +p.hour - 8;
+  return { day, slot, time: `${pad(+p.hour)}:${pad(+p.minute)}`, live: !!day && slot >= 1 && slot <= 14 };
+}
+
+// =====================================================================
+// Model: dönem verisinden indeksler (ilk kullanımda kurulur)
+// =====================================================================
+const models = {};
+function model(term = state.term) {
+  if (models[term]) return models[term];
+  const t = DATA.terms[term];
+  const at = new Map(t.rooms.map(r => [r, new Map()])); // oda -> "M3" -> [toplantı]
+  const teach = new Map(), byCode = new Map(), sections = new Map(), taught = new Map(), deptOf = new Map();
+  for (const [c, kind, p, d, s, rs] of t.m) {
+    const mt = { code: c, kind, p, d, s, rooms: rs ? rs.split(', ') : [] };
+    for (const r of mt.rooms) {
+      if (!at.has(r)) at.set(r, new Map());
+      push(at.get(r), d + s, mt);
+    }
+    if (p >= 0) push(teach, p, mt);
+    push(byCode, c, mt);
+  }
+  for (const c of Object.keys(t.courses)) push(sections, baseCode(c), c);
+  const addTaught = (p, b) => { if (p < 0) return; const l = taught.get(p) ?? taught.set(p, []).get(p); if (!l.includes(b)) l.push(b); };
+  for (const [c, [, , , p]] of Object.entries(t.courses)) addTaught(p, baseCode(c));
+  for (const m of t.m) addTaught(m[2], baseCode(m[0]));
+  for (const [d, ps] of Object.entries(t.depts)) for (const p of ps) push(deptOf, p, d);
+  const rooms = [...at.keys()].sort(collator.compare);
+  return models[term] = {
+    t, at, teach, byCode, sections, taught, deptOf, rooms,
+    pidx: new Map(t.people.map((n, i) => [n, i])),
+    scheduled: t.m.length > 0,
+    busy: (r, d, s) => !!at.get(r)?.get(d + s)?.length,
+    nextBusy(r, d, after) { for (let s = after + 1; s <= 14; s++) if (this.busy(r, d, s)) return s; return null; },
+    nextFree(r, d, from) { for (let s = from; s <= 14; s++) if (!this.busy(r, d, s)) return s; return null; },
+    index: null,
+  };
+}
+// Dersler bütün dönemlerde birlikte aranır (güzde olmayan ders baharda da bulunur); her ders hangi dönemlerde açıldığını taşır.
+const TERM_NAME = t => ({ 1: 'Güz', 2: 'Bahar', 3: 'Yaz' })[String(t).at(-1)] ?? t;
+let ALLC = null;
+function allCourses() {
+  if (ALLC) return ALLC;
+  ALLC = new Map();
+  for (const t of TERMS) for (const [c, v] of Object.entries(DATA.terms[t].courses)) {
+    const b = baseCode(c), e = ALLC.get(b) ?? ALLC.set(b, { title: v[0], terms: [] }).get(b);
+    if (!e.terms.includes(t)) e.terms.push(t);
+  }
+  return ALLC;
+}
+const termTags = terms => TERMS.length > 1 ? terms.map(t => h('span', { class: `termtag tt${String(t).at(-1)}`, title: t }, TERM_NAME(t))) : null;
+function searchIndex(m) {
+  if (m.index) return m.index;
+  const e = [];
+  for (const r of m.rooms) e.push({ type: 'Derslik', label: r, sub: ROOM_NAMES[r] ?? BUILDINGS[code(r)]?.[0] ?? campusOf(r), href: `#/derslik/${enc(r)}` });
+  m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: DATA.offices[n] ? `Ofis ${DATA.offices[n]}` : (m.deptOf.get(i)?.[0] ?? ''), href: `#/hoca/${enc(n)}` }));
+  for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: titleCase(c.title) + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
+  for (const x of e) { x.f = fold(`${x.label} ${x.sub}`); x.fl = fold(x.label); x.sq = squash(x.label); }
+  return m.index = e;
+}
+function search(q, m, limit = 6) {
+  const f = fold(q.trim()), toks = f.split(/\s+/).filter(Boolean), sq = squash(q);
+  if (!toks.length) return [];
+  const hits = [];
+  for (const x of searchIndex(m)) {
+    const ok = toks.every(t => x.f.includes(t)) || (sq.length > 2 && x.sq.includes(sq));
+    if (!ok) continue;
+    const score = x.fl === f || x.sq === sq ? 0 : x.fl.startsWith(f) || x.sq.startsWith(sq) ? 1 : x.fl.split(' ').some(w => w.startsWith(toks[0])) ? 2 : 3;
+    hits.push([score, x]);
+  }
+  hits.sort((a, b) => a[0] - b[0] || collator.compare(a[1].label, b[1].label));
+  const out = new Map();
+  for (const [, x] of hits) { const l = out.get(x.type) ?? out.set(x.type, []).get(x.type); if (l.length < limit) l.push(x); }
+  return ['Derslik', 'Hoca', 'Ders'].filter(t => out.has(t)).map(t => [t, out.get(t)]);
+}
+
+// =====================================================================
+// Durum, yönlendirme, kabuk
+// =====================================================================
+const state = { term: null };
+{
+  const saved = store.get('bi-term');
+  state.term = TERMS.includes(saved) ? saved : TERMS.find(t => DATA.terms[t].m.length) ?? TERMS[0] ?? null;
+}
+const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['gno', 'GNO hesaplayıcı', 'GNO'], ['ring', 'Ring saatleri', 'Ring'], ['takvim', 'Takvim ve duyurular', 'Takvim'], ['basvuru', 'ÇAP / Yan Dal / Yatay', 'ÇAP'], ['exchange', 'Erasmus/Exchange', 'Erasmus']];
+function parseHash() {
+  const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
+  const [view, ...rest] = path.split('/');
+  return { view: ROUTES.some(r => r[0] === view) ? view : 'bos', arg: rest.length ? decodeURIComponent(rest.join('/')) : '', q: new URLSearchParams(qs ?? '') };
+}
+function shell() {
+  const mk = (cls) => ROUTES.map(([k, long, short]) => h('a', { href: `#/${k}`, 'data-k': k, title: long }, icon(`i-${k}`), h('span', { class: 'lbl' }, cls === 'tab' ? short : long)));
+  // Sol menü: bütün sayfalar sırayla (Erasmus/Exchange en sonda). Ana menüde BounÇim kısayolu yok;
+  // ders ve hoca sayfalarındaki Boğaziçi Çim linkleri duruyor.
+  $('#nav').replaceChildren(...mk('nav'));
+  $('#navBottom').replaceChildren();
+  // Telefon: altta en çok kullanılan dört sayfa ve "Tümü"; Tümü bütün sayfaları kareler halinde açar.
+  const TAB_MAIN = ['bos', 'ders', 'plan', 'takvim'];
+  $('#tabbar').replaceChildren(...mk('tab').filter(a => TAB_MAIN.includes(a.dataset.k)),
+    h('a', { href: '#', 'data-k': '__all', class: 'tabmore', onclick: e => { e.preventDefault(); openAllSheet(); } }, icon('i-grid'), h('span', { class: 'lbl' }, 'Tümü')));
+  const terms = $('#terms');
+  terms.replaceChildren(...TERMS.map(t => h('button', {
+    type: 'button', 'aria-pressed': String(t === state.term), title: DATA.terms[t].m.length ? '' : 'Ders saatleri henüz yayımlanmadı',
+    onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); },
+  }, h('span', { class: 'ty' }, t.replace(/^(\d{4})\/\d{2}(\d{2})-\d$/, '$1–$2 · ')), { 1: 'Güz', 2: 'Bahar', 3: 'Yaz' }[t.at(-1)] ?? t)));
+  // Sol alt: verinin tarihi ve yapanın adı.
+  const built = DATA.built ? new Date(DATA.built).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+  $('#sideFoot').replaceChildren(h('div', null, `Veri: ${built}`), h('div', { class: 'madeby' }, 'Ömer Cem Batırel'),
+    h('a', { class: 'howlink', href: 'https://github.com/bounintelligence/bounintelligence.github.io/blob/main/nasil-yapildi.md', target: '_blank', rel: 'noopener' }, 'Nasıl yapıldı ↗'));
+}
+function openAllSheet() {
+  document.querySelector('.allsheet')?.remove();
+  const cur = parseHash().view;
+  const sheet = h('div', { class: 'allsheet', role: 'dialog', 'aria-label': 'Bütün sayfalar', onclick: e => { if (e.target === sheet) sheet.remove(); } },
+    h('div', { class: 'allpanel' },
+      h('div', { class: 'allhead' }, h('b', null, 'BOUN Intelligence'), h('button', { class: 'btn small', type: 'button', onclick: () => sheet.remove() }, 'Kapat')),
+      h('div', { class: 'alltiles' }, ROUTES.map(([k, long]) => h('a', { href: `#/${k}`, class: k === cur ? 'on' : null, onclick: () => sheet.remove() }, icon(`i-${k}`), h('span', null, long))))));
+  document.body.append(sheet);
+}
+function route() {
+  const r = parseHash();
+  document.querySelector('.allsheet')?.remove();
+  for (const a of document.querySelectorAll('#nav a, #navBottom a, #tabbar a'))
+    if (a.dataset.k === r.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  // Alt çubukta olmayan bir sayfadaysak "Tümü" seçili görünür.
+  const more = document.querySelector('#tabbar .tabmore');
+  if (more && !['bos', 'ders', 'plan', 'takvim'].includes(r.view)) more.setAttribute('aria-current', 'page');
+  // Üstteki genel arama sadece derslik / hoca / ders sayfalarında; planlayıcı, Exchange ve rehberde gizli.
+  $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders'].includes(r.view);
+  const view = $('#view');
+  view.replaceChildren();
+  q.value = '';
+  closePop();
+  if (r.view === 'exchange') return renderExchange(view);
+  if (r.view === 'takvim') return renderCalendar(view);
+  if (r.view === 'ring') return renderRing(view);
+  if (r.view === 'gno') return renderGpa(view);
+  if (r.view === 'basvuru') return renderApply(view);
+  if (!state.term) return view.append(emptyState('Veri yok', 'Bu dosyada henüz veri yok. Depodaki nasil-yapildi.md dosyasındaki adımlarla doldurabilirsin.'));
+  const m = model();
+  if (r.view !== 'ders' && r.view !== 'plan' && !m.scheduled) {
+    const other = TERMS.find(t => DATA.terms[t].m.length);
+    return view.append(emptyState(`${state.term} ders saatleri henüz yayımlanmadı`,
+      'Registration sitesinde bu dönemin ders saatleri ve derslikleri yok. Ders kataloğu "Dersler" sekmesinde olabilir.',
+      other && h('button', { class: 'btn', type: 'button', onclick: () => { state.term = other; store.set('bi-term', other); shell(); route(); } }, `${other} dönemine geç`)));
+  }
+  ({ bos: renderFree, derslik: renderRoom, hoca: renderTeacher, ders: renderCourse, plan: renderPlanner })[r.view](view, r.arg, r.q, m);
+  document.title = `${r.arg ? r.arg + ' · ' : ''}BOUN Intelligence`;
+}
+const emptyState = (title, text, extra) => h('div', { class: 'empty-state fade' }, h('b', null, title), h('p', null, text), extra);
+// replaceState bazı gömülü görüntüleyicilerde yasak; olmazsa adres çubuğunu güncellemeden devam et.
+const go = (hash, replace = false) => { if (!replace) return void (location.hash = hash); try { history.replaceState(null, '', hash); } catch {} };
+
+// ---------- Arama kutusu ----------
+let popSel = 0;
+const q = $('#q'), pop = $('#pop');
+function closePop() { pop.hidden = true; }
+function renderPop() {
+  const groups = state.term ? search(q.value, model()) : [];
+  pop.replaceChildren();
+  if (!q.value.trim()) return closePop();
+  if (!groups.length) pop.append(h('div', { class: 'empty' }, `"${q.value.trim()}" için sonuç yok.`));
+  let i = 0;
+  for (const [type, items] of groups) {
+    pop.append(h('h6', null, type));
+    for (const x of items) pop.append(h('a', { href: x.href, class: i++ === popSel ? 'on' : '', onclick: () => { q.value = ''; q.blur(); } }, h('b', null, x.label), h('span', null, x.sub)));
+  }
+  pop.hidden = false;
+}
+q.addEventListener('input', () => { popSel = 0; renderPop(); });
+q.addEventListener('focus', () => q.value && renderPop());
+q.addEventListener('keydown', e => {
+  const links = [...pop.querySelectorAll('a')];
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    popSel = (popSel + (e.key === 'ArrowDown' ? 1 : -1) + links.length) % Math.max(links.length, 1);
+    links.forEach((a, i) => a.classList.toggle('on', i === popSel));
+    links[popSel]?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && links[popSel]) {
+    location.hash = links[popSel].getAttribute('href'); q.value = ''; q.blur(); closePop();
+  } else if (e.key === 'Escape') { q.value = ''; q.blur(); closePop(); }
+});
+document.addEventListener('click', e => { if (!$('#omni').contains(e.target)) closePop(); });
+document.addEventListener('keydown', e => {
+  if ($('#omni').hidden) return;
+  if ((e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) || (e.key === 'k' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); q.focus(); q.select(); }
+});
+$('#theme').addEventListener('click', () => {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  store.set('bi-theme', t);
+  document.querySelector('.xframe')?.contentWindow?.postMessage({ biTheme: t }, '*');
+});
+
+// =====================================================================
+// Sol menü genişliği (kenardan sürükle) ve tam ekran (odak) modu
+// =====================================================================
+const appEl = document.querySelector('.app');
+let lastSide = 244;
+function setSide(w, persist = true) {
+  w = w < 56 ? 0 : w < 150 ? 72 : Math.min(380, Math.round(w)); // <56: gizle, <150: sadece ikonlar
+  appEl.style.setProperty('--side-w', `${w}px`);
+  appEl.classList.toggle('side-mini', w === 72);
+  appEl.classList.toggle('side-hidden', w === 0);
+  if (w >= 150) lastSide = w;
+  if (persist) store.set('bi-side', String(w));
+}
+{
+  const saved = store.get('bi-side');
+  setSide(saved === null ? 244 : +saved, false);
+  const grip = $('#sideGrip');
+  grip.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = $('.side').getBoundingClientRect().width;
+    grip.setPointerCapture(e.pointerId); grip.classList.add('drag'); document.body.classList.add('dragging');
+    const move = ev => setSide(w0 + ev.clientX - x0, false);
+    const up = ev => {
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+      grip.classList.remove('drag'); document.body.classList.remove('dragging');
+      setSide(w0 + ev.clientX - x0);
+    };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+  grip.addEventListener('dblclick', () => setSide(0));
+  $('#sideOpen').addEventListener('click', () => setSide(lastSide));
+}
+const isFocus = () => document.documentElement.classList.contains('focus');
+function syncFocusButtons() {
+  const on = isFocus();
+  $('#focusExit').hidden = !on;
+  document.querySelectorAll('#pl-focus').forEach(b => { b.querySelector('use').setAttribute('href', on ? '#i-shrink' : '#i-expand'); b.querySelector('span').textContent = on ? 'Tam ekrandan çık' : 'Tam ekran'; });
+}
+function setFocus(on) {
+  document.documentElement.classList.toggle('focus', on);
+  syncFocusButtons();
+  // Tarayıcı tam ekranı da denenir; izin yoksa (ör. gömülü önizleme) sadece odak modu kalır.
+  try {
+    if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  } catch {}
+}
+$('#focusBtn').addEventListener('click', () => setFocus(true));
+$('#focusExit').addEventListener('click', () => setFocus(false));
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && isFocus()) setFocus(false); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && isFocus() && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) setFocus(false);
+});
+
+// =====================================================================
+// Görünüm: Boş derslik (saate göre)
+// =====================================================================
+function renderFree(view, _arg, qs, m) {
+  // Filtreler bos-derslik.pages.dev ile aynı: GÜN, KAMPÜS, BAŞLANGIÇ, BİTİŞ ve "Boş derslikleri göster".
+  // Tek gün seçilir (başka güne dokununca seçim o güne geçer, saatler korunur).
+  // Seçimler düğmeye basınca uygulanır. Bitiş, başlangıçtan önce seçilirse başlangıç ona çekilir.
+  const now = nowIST();
+  const clampSlot = s => SLOTS.includes(s) ? s : s < SLOTS[0] ? SLOTS[0] : s > SLOTS.at(-1) ? SLOTS.at(-1) : SLOTS.find(x => x > s);
+  const present = CAMPUS_ORDER.filter(c => m.rooms.some(r => campusOf(r) === c));
+  const dayOrder = d => DAYS.findIndex(x => x[0] === d);
+  // URL: ?s=T-8-8_W-6-6 (gün-başlangıç-bitiş). Eski ?g=&a=&b= bağlantıları da açılır.
+  let sel = (qs.get('s') ?? '').split('_').map(x => x.split('-')).filter(([d, a, b]) => DAYNAME[d] && +a && +b)
+    .map(([d, a, b]) => { const A = clampSlot(+a); return { d, a: A, b: Math.max(A, clampSlot(+b)) }; });
+  if (!sel.length) {
+    const d = DAYNAME[qs.get('g')] ? qs.get('g') : now.day ?? 'M', A = clampSlot(+qs.get('a') || now.slot);
+    sel = [{ d, a: A, b: Math.max(A, clampSlot(+qs.get('b') || A)) }];
+  }
+  sel = sel.slice(0, 1); // eski çok günlü bağlantılar ilk günle açılır
+  const st = { sel, act: sel[0].d, k: qs.get('k') ? qs.get('k').split(',').filter(c => present.includes(c)) : present };
+  const cur = () => st.sel.find(x => x.d === st.act);
+  const sorted = () => [...st.sel].sort((x, y) => dayOrder(x.d) - dayOrder(y.d));
+
+  const press = (box, on) => { for (const b of box.children) b.setAttribute('aria-pressed', String(on(b.dataset.v))); };
+  const days = h('div', { class: 'rpills rdays', role: 'group', 'aria-label': 'Gün' },
+    DAYS.map(([k, , short]) => h('button', { type: 'button', 'data-v': k, onclick: () => pickDay(k) }, short)));
+  const camps = h('div', { class: 'rpills rcampus', role: 'group', 'aria-label': 'Kampüs' },
+    present.map(c => h('button', { type: 'button', 'data-v': c, onclick: () => {
+      st.k = st.k.includes(c) ? st.k.filter(x => x !== c) : [...st.k, c];
+      press(camps, v => st.k.includes(v));
+    } }, c)));
+  const fromSel = h('select', { id: 'from' }, SLOTS.map(s => h('option', { value: s }, start(s))));
+  const toSel = h('select', { id: 'to' }, SLOTS.map(s => h('option', { value: s }, end(s))));
+  fromSel.onchange = () => { const c = cur(); c.a = +fromSel.value; if (c.b < c.a) c.b = c.a; drawDays(); };
+  toSel.onchange = () => { const c = cur(); c.b = +toSel.value; if (c.a > c.b) c.a = c.b; drawDays(); };
+  const selLine = h('div', { class: 'rsel' });
+
+  // Tek gün: dokunulan gün seçilir, saat aralığı aynı kalır.
+  function pickDay(d) {
+    const c = cur();
+    st.sel = [{ d, a: c.a, b: c.b }]; st.act = d;
+    drawDays();
+  }
+  function drawDays() {
+    for (const b of days.children) {
+      const on = st.sel.some(x => x.d === b.dataset.v);
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.toggle('act', on && st.sel.length > 1 && b.dataset.v === st.act);
+    }
+    const c = cur();
+    fromSel.value = c.a; toSel.value = c.b;
+    selLine.replaceChildren();
+  }
+  const card = h('section', { class: 'ref ref-hero' },
+    h('h1', null, 'Boş derslikler'),
+    h('nav', { class: 'rpills rmode', 'aria-label': 'Arama türü' },
+      [['bos', 'Saate göre', 'Saat'], ['derslik', 'Dersliğe göre', 'Derslik']].map(([k, lg, sm]) =>
+        h('a', { href: `#/${k}`, 'aria-current': k === 'bos' ? 'page' : null }, h('span', { class: 'lg' }, lg), h('span', { class: 'sm' }, sm)))),
+    h('span', { class: 'rlegend' }, 'GÜN'), days,
+    h('span', { class: 'rlegend', style: 'margin-top:1.5rem' }, 'KAMPÜS'), camps,
+    h('div', { class: 'rrow' },
+      h('div', { class: 'rfield' }, h('label', { class: 'rlegend', for: 'from' }, 'BAŞLANGIÇ'), fromSel),
+      h('div', { class: 'rfield' }, h('label', { class: 'rlegend', for: 'to' }, 'BİTİŞ'), toSel),
+      h('button', { class: 'go', type: 'button', onclick: () => show(true) }, 'Boş derslikleri göster')),
+    selLine);
+  const count = h('p', { class: 'count', 'aria-live': 'polite' });
+  const results = h('div', { class: 'grid-cards' });
+  add(view, card, count, results);
+
+  function show(scroll) {
+    if (!st.k.length) st.k = [...present];
+    press(camps, v => st.k.includes(v));
+    drawDays();
+    const list = sorted();
+    const slots = list.flatMap(x => Array.from({ length: x.b - x.a + 1 }, (_, i) => [x.d, x.a + i]));
+    const one = list.length === 1 ? list[0] : null;
+    // Final haftası: seçilen günün bugünden sonraki ilk tarihinde final programı varsa, sınav olan derslikler o slotlarda dolu sayılır.
+    const fdate = one ? dateForDay(one.d) : null, fOn = fdate ? finalsOn(fdate) : new Map();
+    // Ders dönemi dışında (final haftası, tatil) normal ders programı dolu sayılmaz; sadece final programı sayılır.
+    const ses = fdate ? classesOn(fdate) : { on: true, why: '' };
+    const regBusy = (r, d, s) => ses.on && m.busy(r, d, s);
+    const inFinal = r => fOn.size && slots.some(([, s]) => finalAt(fdate, r, s));
+    const nextFinal = (r, after) => { for (let s = after + 1; s <= 14; s++) if (finalAt(fdate, r, s)) return s; return null; };
+    const camp = m.rooms.filter(r => st.k.includes(campusOf(r)) && slots.every(([d, s]) => !regBusy(r, d, s)));
+    const byFinal = camp.filter(inFinal).length;
+    const free = camp.filter(r => !inFinal(r))
+      .map(r => { if (!one) return { r }; const a = ses.on ? m.nextBusy(r, one.d, one.b) : null, b = fOn.size ? nextFinal(r, one.b) : null; return { r, until: a && b ? Math.min(a, b) : a || b }; });
+    const groups = [...groupBy(free, x => building(x.r))].sort(([x], [y]) => (x === OTHER) - (y === OTHER) || collator.compare(x, y));
+    const isNow = one && now.live && one.d === now.day && one.a === one.b && one.a === clampSlot(now.slot);
+    const when = list.map(x => `${one ? DAYNAME[x.d] : DAYSHORT[x.d]} ${start(x.a)}–${end(x.b)}`).join(' + ');
+    count.replaceChildren(`${when}${isNow ? ' (şu an)' : ''} için `, h('b', null, `${free.length} boş derslik`),
+      free.length ? ` · ${groups.length} binada` + (one ? ' · oda yanındaki saat, dolacağı ilk saat' : ' · hepsi seçili tüm saatlerde boş') : '',
+      !ses.on ? h('span', { class: 'finalnote' }, ` · ${fmtISO(fdate)}: ${ses.why}, normal ders programı sayılmıyor`) : '',
+      fOn.size ? h('span', { class: 'finalnote' }, ` · final programı dahil: ${byFinal} derslik o saatlerde sınavda`) : '');
+    results.replaceChildren(...groups.map(([bld, rooms]) => {
+      rooms.sort((x, y) => collator.compare(x.r, y.r));
+      const info = BUILDINGS[bld];
+      return h('article', { class: 'card bld fade' },
+        h('div', { class: 'head' }, h('span', { class: 'badge', 'data-c': bld === OTHER ? OTHER : info[1] }, bld === OTHER ? '…' : bld),
+          h('div', null, h('b', null, bld === OTHER ? 'Diğer derslikler' : info[0]), h('small', null, bld === OTHER ? 'Bina kodu tanınmayan odalar' : `${info[1]} Kampüs`)),
+          h('span', { class: 'n' }, rooms.length)),
+        h('div', { class: 'rooms' }, rooms.map(({ r, until }) => h('a', {
+          class: 'room', href: `#/derslik/${enc(r)}`,
+          title: !one ? `${roomLabel(r)}: ${when} boş` : until ? `${roomLabel(r)}: ${untilStart(until)} boş` : `${roomLabel(r)}: gün sonuna kadar boş`,
+        }, roomLabel(r), one ? h('em', null, until ? `→${start(until)}` : '→ akşam') : null))));
+    }));
+    if (!free.length) results.replaceChildren(emptyState(one ? 'Bu aralıkta boş derslik yok' : 'Seçili saatlerin hepsinde boş derslik yok',
+      one ? 'Aralığı daraltmayı ya da başka kampüs seçmeyi dene.' : 'Bir günü çıkarmayı, aralığı daraltmayı ya da başka kampüs seçmeyi dene.'));
+    const p = new URLSearchParams({ s: list.map(x => `${x.d}-${x.a}-${x.b}`).join('_') });
+    if (st.k.length !== present.length) p.set('k', st.k.join(','));
+    go(`#/bos?${p}`, true);
+    if (scroll) count.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  show();
+}
+
+// =====================================================================
+// Haftalık tablo: oda, hoca ve PNG için ortak
+// =====================================================================
+// cell(d, s) -> { key, cls, nodes, title?, href? }; aynı key'li art arda saatler tek hücrede birleşir.
+// İki tablo üretilir: masaüstünde satır=gün (colspan), telefonda satır=saat (rowspan). CSS biri gösterir.
+function weekTable(cell) {
+  const now = nowIST();
+  const isCur = (d, s) => now.live && d === now.day && s === now.slot;
+  const runs = DAYS.map(([d]) => {
+    const out = [];
+    SLOTS.forEach((s, i) => {
+      const c = cell(d, s), last = out.at(-1);
+      if (last && c.key && last.c.key === c.key && SLOTS[i - 1] === s - 1) last.len++;
+      else out.push({ i, len: 1, c });
+    });
+    for (const r of out) {
+      const cur = SLOTS.slice(r.i, r.i + r.len).some(s => isCur(d, s));
+      const inner = () => r.c.href ? h('a', { href: r.c.href }, r.c.nodes.map(n => n.cloneNode(true))) : r.c.nodes.map(n => n.cloneNode(true));
+      const attrs = span => ({ class: `${r.c.cls}${cur ? ' cur' : ''}`, title: r.c.title ?? null, ...span });
+      r.wh = h('td', attrs({ colspan: r.len > 1 ? r.len : null }), inner());
+      r.wv = h('td', attrs({ rowspan: r.len > 1 ? r.len : null }), inner());
+    }
+    return out;
+  });
+  const wh = h('table', { class: 'week wh' },
+    h('thead', null, h('tr', null, h('td'), SLOTS.map(s => h('th', { class: now.live && s === now.slot ? 'now' : '' }, start(s))))),
+    h('tbody', null, DAYS.map(([d, name], di) => h('tr', null, h('th', { class: d === now.day ? 'now' : '', scope: 'row' }, name), runs[di].map(r => r.wh)))));
+  const wv = h('table', { class: 'week wv' },
+    h('thead', null, h('tr', null, h('td'), DAYS.map(([d, , short]) => h('th', { class: d === now.day ? 'now' : '' }, short)))),
+    h('tbody', null, SLOTS.map((s, i) => h('tr', null, h('th', { class: now.live && s === now.slot ? 'now' : '', scope: 'row' }, pad(8 + s)),
+      DAYS.map((_, di) => runs[di].find(r => r.i === i)?.wv)))));
+  return h('div', { class: 'scroller' }, wh, wv);
+}
+
+// =====================================================================
+// Görünüm: Derslikler
+// =====================================================================
+function renderRoom(view, room, _q, m) {
+  if (!room || !m.at.has(room)) return renderRoomIndex(view, m, room);
+  const now = nowIST(), bld = building(room), info = BUILDINGS[bld];
+  const status = (() => {
+    if (!now.live) return h('span', { class: 'pill' }, h('span', { class: 'dot' }), 'Şu an ders saatleri dışında');
+    if (m.busy(room, now.day, now.slot)) {
+      const mt = m.at.get(room).get(now.day + now.slot)[0];
+      const fr = m.nextFree(room, now.day, now.slot);
+      return h('span', { class: 'pill busy' }, h('span', { class: 'dot' }), `Şu an dolu · ${baseCode(mt.code)}${fr ? ` · ${untilStart(fr)}` : ''}`);
+    }
+    const nb = m.nextBusy(room, now.day, now.slot);
+    return h('span', { class: 'pill free' }, h('span', { class: 'dot' }), nb ? `Şu an boş · ${untilStart(nb)}` : 'Şu an boş · gün sonuna kadar');
+  })();
+  const label = mts => [...new Set(mts.map(x => baseCode(x.code) + (x.kind ? ` ${x.kind}` : '')))];
+  const table = weekTable((d, s) => {
+    const mts = m.at.get(room).get(d + s) ?? [];
+    if (!mts.length) return { key: 'free', cls: 'free', nodes: [] };
+    const labels = label(mts), people = [...new Set(mts.filter(x => x.p >= 0).map(x => m.t.people[x.p]))];
+    const title = `${DAYNAME[d]} ${start(s)} · ${labels.join(', ')}${people.length ? ' · ' + people.join(', ') : ''}\n${titleCase(m.t.courses[mts[0].code]?.[0] ?? '')}`;
+    return { key: labels.join('|'), cls: 'busy', title, href: `#/ders/${enc(baseCode(mts[0].code))}`,
+      nodes: [h('div', { class: 'c' }, labels[0]), h('div', { class: 'r' }, labels.length > 1 ? `+${labels.length - 1} ders` : people[0] ? people[0].split(' ').at(-1) : '')] };
+  });
+  const free = DAYS.reduce((n, [d]) => n + SLOTS.filter(s => !m.busy(room, d, s)).length, 0);
+  const courses = [...new Set([...m.at.get(room).values()].flat().map(x => baseCode(x.code)))].sort(collator.compare);
+  const pngBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    const blob = await roomPng(room, m);
+    const a = h('a', { href: URL.createObjectURL(blob), download: `${room} ${state.term.replace('/', '-')}.png` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } }, icon('i-dl'), 'PNG');
+  const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    try { await navigator.clipboard?.write([new ClipboardItem({ 'image/png': roomPng(room, m) })]); copyBtn.lastChild.textContent = 'Kopyalandı'; }
+    catch { copyBtn.lastChild.textContent = 'Kopyalanamadı'; }
+    setTimeout(() => copyBtn.lastChild.textContent = 'Kopyala', 1500);
+  } }, icon('i-copy'), h('span', null, 'Kopyala'));
+  add(view,
+    h('nav', { class: 'crumbs' }, h('a', { href: '#/derslik' }, 'Derslikler'), '/', h('span', null, bld === OTHER ? OTHER : `${bld} · ${info[1]}`)),
+    h('h1', { class: 'title fade' }, roomLabel(room)),
+    h('div', { class: 'meta' }, status, info && h('span', { class: 'pill' }, info[0]),
+      h('span', { class: 'pill' }, `Haftada ${free} boş saat / ${DAYS.length * SLOTS.length}`)),
+    h('h2', { class: 'sec' }, 'Haftalık program', h('small', null, 'yeşil = boş, hücreye tıkla → ders')),
+    table,
+    h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--free-soft);border:1px solid var(--free-line)' }), 'Boş'),
+      h('span', null, h('i', { style: 'background:var(--busy)' }), 'Dolu'), h('span', null, h('i', { style: 'outline:2px solid var(--accent)' }), 'Şu an'),
+      h('span', { class: 'grow' }), copyBtn, pngBtn),
+    courses.length ? h('h2', { class: 'sec' }, 'Bu derslikteki dersler', h('small', null, courses.length)) : null,
+    h('div', { class: 'chips' }, courses.map(c => h('a', { class: 'chip', href: `#/ders/${enc(c)}`, title: titleCase(m.t.courses[m.sections.get(c)?.[0]]?.[0] ?? '') }, c))),
+  );
+}
+
+function renderRoomIndex(view, m, missing) {
+  const now = nowIST();
+  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Oda süz… (A2, 1171, KB)', style: 'width:min(100%,320px)' });
+  const body = h('div');
+  add(view,
+    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${state.term} · ${m.rooms.length} derslik`),
+    h('h1', { class: 'title' }, 'Derslikler'),
+    missing ? h('p', { class: 'muted' }, `"${missing}" bu dönemin programında yok.`) : null,
+    h('div', { class: 'meta' }, filter, now.live ? h('span', { class: 'muted', style: 'font-size:13px' }, h('span', { class: 'dot', style: 'display:inline-block;color:var(--free);margin-right:6px' }), 'yeşil nokta = şu an boş') : null),
+    body);
+  const draw = () => {
+    const f = squash(filter.value);
+    const rooms = m.rooms.filter(r => !f || squash(roomLabel(r)).includes(f));
+    const byCampus = groupBy(rooms, campusOf);
+    body.replaceChildren(...CAMPUS_ORDER.filter(c => byCampus.has(c)).map(c => {
+      const blds = [...groupBy(byCampus.get(c), building)].sort(([x], [y]) => (x === OTHER) - (y === OTHER) || collator.compare(x, y));
+      return h('section', null, h('h2', { class: 'sec' }, c === OTHER ? OTHER : `${c} Kampüs`, h('small', null, byCampus.get(c).length)),
+        h('div', { class: 'grid-cards' }, blds.map(([b, list]) => h('article', { class: 'card bld' },
+          h('div', { class: 'head' }, h('span', { class: 'badge', 'data-c': b === OTHER ? OTHER : BUILDINGS[b][1] }, b === OTHER ? '…' : b), h('div', null, h('b', null, b === OTHER ? 'Diğer' : BUILDINGS[b][0])), h('span', { class: 'n muted' }, list.length)),
+          h('div', { class: 'rooms' }, list.map(r => h('a', { class: 'room plain', href: `#/derslik/${enc(r)}` },
+            now.live ? h('span', { class: `dot${m.busy(r, now.day, now.slot) ? '' : ' on'}` }) : null, roomLabel(r))))))));
+    }));
+    if (!rooms.length) body.append(emptyState('Eşleşen oda yok', ''));
+  };
+  filter.addEventListener('input', draw);
+  draw();
+}
+
+// Odanın haftalık tablosunu PNG olarak çiz (paylaşmak için).
+async function roomPng(room, m) {
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const S = 2, P = 32, LW = 110, CW = 62, CH = 40, G = 6, TOP = 110;
+  const w = P * 2 + LW + SLOTS.length * (CW + G) - G, hh = TOP + DAYS.length * (CH + G) - G + 60;
+  const cv = h('canvas', { width: w * S, height: hh * S }), ctx = cv.getContext('2d');
+  ctx.scale(S, S);
+  const font = getComputedStyle(document.body).fontFamily, mono = css('--mono');
+  const box = (x, y, bw, bh, c, r = 8) => { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, r); ctx.fill(); };
+  ctx.fillStyle = css('--panel'); ctx.fillRect(0, 0, w, hh);
+  ctx.fillStyle = css('--text'); ctx.font = `800 26px ${font}`; ctx.fillText(roomLabel(room), P, P + 24);
+  ctx.fillStyle = css('--muted'); ctx.font = `600 13px ${font}`; ctx.fillText(`${state.term} · haftalık program · BOUN Intelligence`, P, P + 48);
+  ctx.textAlign = 'center'; ctx.font = `600 12px ${mono}`;
+  SLOTS.forEach((s, i) => ctx.fillText(start(s), P + LW + i * (CW + G) + CW / 2, TOP - 12));
+  const freeC = css('--free'), busyC = css('--busy');
+  DAYS.forEach(([d, name], row) => {
+    const y = TOP + row * (CH + G);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = css('--muted'); ctx.font = `700 14px ${font}`; ctx.fillText(name, P, y + CH / 2);
+    SLOTS.forEach((s, i) => {
+      const x = P + LW + i * (CW + G), mts = m.at.get(room).get(d + s);
+      ctx.globalAlpha = mts?.length ? 1 : .28; box(x, y, CW, CH, mts?.length ? busyC : freeC); ctx.globalAlpha = 1;
+      if (mts?.length) { ctx.fillStyle = css('--text'); ctx.font = `700 10.5px ${mono}`; ctx.textAlign = 'center'; ctx.fillText(baseCode(mts[0].code), x + CW / 2, y + CH / 2, CW - 6); }
+    });
+    ctx.textBaseline = 'alphabetic';
+  });
+  ctx.textAlign = 'right'; ctx.fillStyle = css('--muted'); ctx.font = `600 12px ${font}`;
+  ctx.fillText('yeşil = boş · gri = dolu', w - P, hh - 24);
+  return new Promise(res => cv.toBlob(res, 'image/png'));
+}
+
+// =====================================================================
+// Görünüm: Hocalar
+// =====================================================================
+function renderTeacher(view, name, _q, m) {
+  const p = m.pidx.get(name);
+  if (p == null && name) return renderTeacherArchive(view, name, m); // bu yıl ders vermeyen hoca: geçmiş dersleri
+  if (p == null) return renderTeacherIndex(view, m, name);
+  const mts = m.teach.get(p) ?? [];
+  const office = DATA.offices[name], depts = m.deptOf.get(p) ?? [];
+  const hours = new Set(mts.map(x => x.d + x.s)).size;
+  const taught = (m.taught.get(p) ?? []).sort(collator.compare);
+  const now = nowIST();
+  let nowLine = null;
+  if (now.live) {
+    const cur = mts.find(x => x.d === now.day && x.s === now.slot);
+    const next = mts.filter(x => x.d === now.day && x.s > now.slot).sort((a, b) => a.s - b.s)[0];
+    nowLine = cur ? h('span', { class: 'pill busy' }, h('span', { class: 'dot' }), `Şu an derste · ${baseCode(cur.code)} · ${cur.rooms.join(', ') || 'oda belirsiz'}`)
+      : next ? h('span', { class: 'pill' }, h('span', { class: 'dot' }), `Bugün sıradaki: ${start(next.s)} ${baseCode(next.code)} · ${next.rooms.join(', ') || '—'}`) : null;
+  }
+  const table = weekTable((d, s) => {
+    const here = mts.filter(x => x.d === d && x.s === s);
+    if (!here.length) return { key: '', cls: 'none', nodes: [] };
+    const lbl = [...new Set(here.map(x => baseCode(x.code) + (x.kind ? ` ${x.kind}` : '')))];
+    const rooms = [...new Set(here.flatMap(x => x.rooms))];
+    return { key: lbl.join('|') + '@' + rooms.join(), cls: 'mine', href: `#/ders/${enc(baseCode(here[0].code))}`,
+      title: `${lbl.join(', ')} · ${rooms.join(', ') || 'oda belirsiz'}\n${titleCase(m.t.courses[here[0].code]?.[0] ?? '')}`,
+      nodes: [h('div', { class: 'c' }, lbl.join(', ')), h('div', { class: 'r' }, rooms.join(', ') || '—')] };
+  });
+  // Günlük liste (mobilde tablodan okunaklı): ardışık aynı ders+oda tek satır.
+  const dayList = DAYS.flatMap(([d, dn]) => {
+    const runs = [];
+    for (const x of mts.filter(x => x.d === d).sort((a, b) => a.s - b.s)) {
+      const lbl = baseCode(x.code) + (x.kind ? ` ${x.kind}` : ''), rm = x.rooms.join(', ');
+      const last = runs.find(r => r.b === x.s - 1 && r.lbl === lbl && r.rm === rm);
+      if (last) last.b = x.s; else if (!runs.some(r => r.lbl === lbl && r.rm === rm && x.s >= r.a && x.s <= r.b)) runs.push({ a: x.s, b: x.s, lbl, rm, code: x.code });
+    }
+    return runs.map(r => h('a', { href: `#/ders/${enc(baseCode(r.code))}` }, h('span', { class: 'k' }, DAYSHORT[d]), h('span', { class: 'k' }, `${start(r.a)}–${end(r.b)}`), h('span', { class: 'v' }, `${r.lbl} · ${titleCase(m.t.courses[r.code]?.[0] ?? '')}`), h('span', { class: 'x' }, r.rm || '—')));
+  });
+  add(view,
+    h('nav', { class: 'crumbs' }, h('a', { href: '#/hoca' }, 'Hocalar'), '/', h('span', null, depts[0] ?? '')),
+    h('h1', { class: 'title fade' }, cimUrl(name) ? h('a', { class: 'cimtitle', href: cimUrl(name), target: '_blank', rel: 'noopener', title: "Boğaziçi Çim'de aç" }, name) : name),
+    h('div', { class: 'meta' }, cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null, office ? h('span', { class: 'pill acc' }, h('b', null, 'Ofis'), ' ', office) : h('span', { class: 'pill' }, 'Ofis bilgisi yok'),
+      DATA.emails?.[name] ? h('a', { class: 'pill', href: `mailto:${DATA.emails[name]}`, title: 'E-posta (bölüm sayfaları ve AVESİS)' }, h('b', null, 'E-posta'), ' ', DATA.emails[name]) : null,
+      depts.map(d => h('span', { class: 'pill' }, d)), nowLine),
+    h('div', { class: 'stats' }, h('div', null, h('b', null, hours), h('span', null, 'saat / hafta')), h('div', null, h('b', null, taught.length), h('span', null, 'ders')),
+      h('div', null, h('b', null, new Set(mts.map(x => x.d)).size), h('span', null, 'gün kampüste'))),
+    mts.length ? [h('h2', { class: 'sec' }, 'Haftalık program'), table, h('h2', { class: 'sec' }, 'Gün gün'), h('div', { class: 'list' }, dayList)]
+      : h('p', { class: 'muted', style: 'margin-top:24px' }, 'Bu dönem programda ders saati görünmüyor.'),
+    taught.length ? h('h2', { class: 'sec' }, 'Verdiği dersler') : null,
+    h('div', { class: 'list' }, taught.map(b => {
+      const secs = (m.sections.get(b) ?? []).filter(c => m.t.courses[c][3] === p || (m.byCode.get(c) ?? []).some(x => x.p === p));
+      const exam = secs.map(c => m.t.courses[c][2]).find(Boolean);
+      return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(m.t.courses[m.sections.get(b)?.[0]]?.[0] ?? '')),
+        h('span', { class: 'x' }, secs.map(c => c.split('.').at(-1)).join(', ') + (exam ? ` · final ${exam}` : '')));
+    })),
+    teacherHistory(name, new Set(taught)),
+    (() => {
+      // Verdiği derslerin notları + bu hocanın adıyla yüklenmiş ama bu dönem vermediği derslerin notları
+      const groups = taught.map(b => [b, notesFor(b)]).filter(([, l]) => l.length);
+      const own = new Map();
+      for (const [p2, [t, dc, ho, dt]] of Object.entries(DATA.notes || {})) {
+        if (!ho || pname(ho) !== pname(name) || taught.some(b => squash(b) === squash(dc))) continue;
+        const k = dc.replace(/^([A-Z]+)(\d)/, '$1 $2');
+        if (!own.has(k)) own.set(k, []);
+        own.get(k).push({ url: 'https://www.bounot.com/' + p2, t, ho, dt, src: 'Bounot' });
+      }
+      const all = [...groups, ...[...own].sort(([a], [b2]) => collator.compare(a, b2))];
+      return all.length ? [h('h2', { class: 'sec' }, 'Çıkmış sorular ve ders notları', h('small', null, `${all.reduce((n, [, l]) => n + l.length, 0)} dosya · ${noteSrcCount(all.flatMap(([, l]) => l))}`)),
+        all.map(([b, l]) => h('div', { class: 'notegrp' }, h('h3', null, m.sections.has(b) ? h('a', { href: `#/ders/${enc(b)}` }, b) : b,
+          m.sections.has(b) ? h('span', { class: 'muted', style: 'font-weight:500' }, ` · ${titleCase(m.t.courses[m.sections.get(b)[0]][0])}`) : null), noteLinks(l, name))),
+        h('p', { class: 'muted', style: 'font-size:13px;margin-top:10px' }, '"bu hoca" etiketi, notu yükleyenin bu hocayı seçtiği dosyaları gösterir. ' + NOTE_FOOT)] : null;
+    })(),
+  );
+}
+
+function renderTeacherIndex(view, m, missing) {
+  const input = h('input', { class: 'input', type: 'search', placeholder: 'Ad ya da soyad yaz…', style: 'flex:1;min-width:220px', value: missing ?? '' });
+  const dept = h('select', { 'aria-label': 'Bölüm' }, h('option', { value: '' }, 'Bölüm seç…'), Object.keys(m.t.depts).sort(collator.compare).map(d => h('option', { value: d }, d)));
+  const out = h('div');
+  add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${state.term} · ${m.t.people.length} hoca`), h('h1', { class: 'title' }, 'Hocalar'),
+    h('div', { class: 'meta' }, input, dept), out);
+  const card = n => {
+    const i = m.pidx.get(n), sub = DATA.offices[n] ? `Ofis ${DATA.offices[n]}` : (m.taught.get(i) ?? []).slice(0, 3).join(', ');
+    return h('a', { href: `#/hoca/${enc(n)}` }, n, h('small', null, sub || '—'));
+  };
+  const draw = () => {
+    const f = fold(input.value.trim());
+    let names = [];
+    if (f) names = m.t.people.filter(n => fold(n).includes(f) || f.split(/\s+/).every(t => fold(n).includes(t)));
+    else if (dept.value) names = m.t.depts[dept.value].map(i => m.t.people[i]);
+    names.sort(collator.compare);
+    out.replaceChildren(
+      f || dept.value ? h('h2', { class: 'sec' }, `${names.length} hoca`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'İsim yaz ya da bölümden seç. Üstteki genel arama da hocaları bulur.'),
+      h('div', { class: 'people' }, names.slice(0, 300).map(card)));
+  };
+  input.addEventListener('input', () => { dept.value = ''; draw(); });
+  dept.addEventListener('change', () => { input.value = ''; draw(); });
+  draw();
+  if (!missing) setTimeout(() => input.focus(), 0);
+}
+
+// =====================================================================
+// Görünüm: Dersler
+// =====================================================================
+function examInfo(str) {
+  const mm = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(str ?? '');
+  if (!mm) return null;
+  const date = new Date(+mm[3], +mm[2] - 1, +mm[1]);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.round((date - today) / 864e5);
+  const rel = days === 0 ? 'bugün' : days === 1 ? 'yarın' : days > 0 ? `${days} gün sonra` : 'geçti';
+  return { text: date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' }), rel, days };
+}
+
+// =====================================================================
+// Ders geçmişi ve açıklamaları: veri/dersler/<BÖLÜM>.json ve veri/hocalar.json (bot pazartesi günceller).
+// index.html'e gömülmez; ders ya da hoca sayfası açılınca sadece gereken dosya iner (?v=sürüm ile).
+// =====================================================================
+const VERI = {};
+const veri = f => VERI[f] ??= fetch(`veri/${f}?v=${DATA.hv || ''}`).then(r => r.ok ? r.json() : null).catch(() => null);
+const deptFile = b => veri(`dersler/${b.split(' ')[0]}.json`);
+const hocaFile = () => veri('hocalar.json');
+// "FATİH F.YILMAZ" -> "Fatih Yılmaz": registration'daki tekrar eden baş harf atılır, ad soyad Türkçe harf kurallarıyla yazılır.
+const personName = n => {
+  const t = String(n).replace(/\./g, '. ').split(/\s+/).filter(Boolean), first = t.find(x => !x.endsWith('.')) ?? '';
+  return t.filter((x, i) => !(i > 0 && x.endsWith('.') && x[0] === first[0]))
+    .map(w => w.toLocaleLowerCase('tr').replace(/^\p{L}/u, c => c.toLocaleUpperCase('tr'))).join(' ');
+};
+const personLink = n => h('a', { class: 'plink', href: `#/hoca/${enc(n)}`, title: n }, personName(n));
+const termLabel = s => `${TERM_NAME(s)} 20${s.slice(0, 2)}–${s.slice(3, 5)}`; // "19/20-1" -> "Güz 2019–20"
+// Ders sayfası ekleri: katalog açıklaması ve dönem dönem kim verdi. Yer tutucular hemen, içerik dosya gelince dolar.
+function courseExtra(b) {
+  const desc = h('div'), hist = h('div');
+  deptFile(b).then(f => {
+    const c = f?.[b];
+    if (!c || !desc.isConnected && !hist.isConnected) return;
+    const d = c.d;
+    if (d) desc.replaceChildren(h('article', { class: 'card cdesc fade' },
+      h('div', { class: 'cdh' }, h('b', null, d[0]), d[1] ? h('span', { class: 'muted' }, d[1]) : null,
+        h('span', { class: 'muted cdm' }, [d[2] && `${d[2]} saat`, d[3] && `${d[3]} kredi`, d[4] && `${d[4]} AKTS`].filter(Boolean).join(' · '))),
+      d[5] ? h('p', null, d[5]) : null,
+      d[6] ? h('p', { class: 'muted', style: 'font-size:13px;margin:0' }, h('b', null, 'Katalogdaki ön koşul: '), d[6]) : null,
+      h('p', { class: 'muted', style: 'font-size:12px;margin:0' }, 'Açıklama bölümün bogazici.edu.tr sayfasındaki ders kataloğundan.')));
+    const rows = c.h ?? [];
+    if (rows.length) hist.replaceChildren(
+      h('h2', { class: 'sec' }, 'Dönem dönem kim verdi', h('small', null, `2019–20'den bu yana ${rows.length} dönemde açıldı`)),
+      h('div', { class: 'histrows fade' }, rows.map(([t, ...ppl]) => [h('span', { class: 'ht' }, termLabel(t)),
+        h('span', { class: 'hp' }, ppl.length ? ppl.map((n, i) => [i ? ', ' : '', personLink(n)]) : h('span', { class: 'muted' }, 'hoca belirtilmemiş (STAFF)'))])),
+      h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, 'Kaynak: registration ders programı arşivi, bütün şubeler.'));
+  });
+  return { desc, hist };
+}
+// Bu yıl açılmayan ama geçmişte açılmış bir ders: arşiv sayfası (yoksa ders listesine düşer).
+function renderCourseArchive(view, b, m) {
+  const box = h('div', { class: 'muted', style: 'margin-top:22px' }, 'Yükleniyor…');
+  view.append(box);
+  deptFile(b).then(f => {
+    if (!box.isConnected) return;
+    const c = f?.[b];
+    if (!c) { view.replaceChildren(); return renderCourseIndex(view, m, b); }
+    const ext = courseExtra(b), dept = b.split(' ')[0];
+    view.replaceChildren();
+    add(view,
+      h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
+      h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
+      h('h1', { class: 'title fade' }, c.d?.[0] || titleCase(c.n || b)),
+      h('div', { class: 'meta' }, h('span', { class: 'pill' }, 'Bu yıl açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null),
+      ext.desc, reqBlock(b, m), ext.hist);
+  });
+}
+// Hoca sayfası eki: geçmiş dönemlerde verdiği dersler (hocalar.json + derslerin adları için ilgili bölüm dosyaları).
+function teacherHistory(name, now = new Set()) {
+  const box = h('div');
+  hocaFile().then(async hf => {
+    const list = hf?.p?.[name];
+    if (!list?.length || !box.isConnected) return;
+    const files = Object.fromEntries(await Promise.all([...new Set(list.map(([b]) => b.split(' ')[0]))].map(async d => [d, await deptFile(d + ' ')])));
+    const T = hf.terms, rows = list.map(([b, ...ti]) => ({ b, ti: ti.sort((x, y) => x - y) })).sort((x, y) => x.ti[0] - y.ti[0] || collator.compare(x.b, y.b));
+    if (!box.isConnected) return;
+    box.replaceChildren(h('h2', { class: 'sec' }, now.size ? 'Bütün dönemlerde verdiği dersler' : 'Verdiği dersler', h('small', null, `2019–20'den bu yana · ${rows.length} ders`)),
+      h('div', { class: 'list' }, rows.map(({ b, ti }) => {
+        const c = files[b.split(' ')[0]]?.[b];
+        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, c?.d?.[0] || titleCase(c?.n || '')),
+          h('span', { class: 'x' }, `${ti.length} dönem · en son ${termLabel(T[ti[0]])}${ti.length > 1 ? ` · ilk ${termLabel(T[ti.at(-1)])}` : ''}`));
+      })),
+      h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, 'Kaynak: registration ders programı arşivi (2019–20 güzünden bu yana).'));
+  });
+  return box;
+}
+// Bu yıl ders vermeyen ama geçmişte vermiş bir hoca: arşiv sayfası (yoksa hoca listesine düşer).
+function renderTeacherArchive(view, name, m) {
+  const box = h('div', { class: 'muted', style: 'margin-top:22px' }, 'Yükleniyor…');
+  view.append(box);
+  hocaFile().then(hf => {
+    if (!box.isConnected) return;
+    if (!hf?.p?.[name]) { view.replaceChildren(); return renderTeacherIndex(view, m, name); }
+    view.replaceChildren();
+    add(view,
+      h('nav', { class: 'crumbs' }, h('a', { href: '#/hoca' }, 'Hocalar')),
+      h('h1', { class: 'title fade' }, personName(name)),
+      h('div', { class: 'meta' }, h('span', { class: 'pill' }, 'Bu yıl ders vermiyor'),
+        cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null,
+        DATA.emails?.[name] ? h('a', { class: 'pill', href: `mailto:${DATA.emails[name]}` }, h('b', null, 'E-posta'), ' ', DATA.emails[name]) : null),
+      teacherHistory(name));
+  });
+}
+function renderCourse(view, arg, _q, m) {
+  const b = baseCode(arg);
+  const ac = b ? allCourses().get(b) : null;
+  if (b && !m.sections.has(b) && ac) { state.term = ac.terms[0]; shell(); return route(); } // ders bu dönemde yok: açıldığı döneme geç
+  if (b && !m.sections.has(b) && /^[A-Z]{1,6} \w{2,4}$/.test(b)) return renderCourseArchive(view, b, m); // bu yıl açılmayan ders
+  if (!b || !m.sections.has(b)) return renderCourseIndex(view, m, arg);
+  const ext = courseExtra(b);
+  const secs = m.sections.get(b).sort(collator.compare);
+  const [title, cr] = m.t.courses[secs[0]];
+  const exams = [...new Set(secs.map(c => m.t.courses[c][2]).filter(Boolean))];
+  const dept = b.split(' ')[0];
+  add(view,
+    h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
+    h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
+    h('h1', { class: 'title fade' }, titleCase(title)),
+    h('div', { class: 'meta' }, TERMS.length > 1 ? h('div', { class: 'seg termseg', role: 'group', 'aria-label': 'Dönem' }, TERMS.map(t => h('button', {
+        type: 'button', 'aria-pressed': String(t === state.term), disabled: !ac.terms.includes(t), title: ac.terms.includes(t) ? t : `${t} döneminde açılmıyor`,
+        onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); } }, TERM_NAME(t) + (ac.terms.includes(t) ? '' : ' · yok')))) : null,
+      cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} şube`),
+      exams.map(e => { const x = examInfo(e); return h('span', { class: `pill ${x && x.days >= 0 && x.days <= 14 ? 'acc' : ''}` }, `Final: ${x ? `${x.text} · ${x.rel}` : e}`); })),
+    ext.desc,
+    reqBlock(b, m),
+    (() => {
+      const fr = finalsFor(b);
+      return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${DATA.finals.term} final programı`)),
+        h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, fr.map(([d, a, e, , who, raw, rooms, tag]) => [
+          h('dt', null, fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' })),
+          h('dd', null, `${a}–${e} · `, rooms?.length ? rooms.map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (raw || 'derslik açıklanmadı'),
+            who ? ` · ${who}` : '', tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)])),
+          h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
+    })(),
+    h('h2', { class: 'sec' }, 'Şubeler'),
+    h('div', { class: 'grid-cards' }, secs.map(c => {
+      const [, , exam, p] = m.t.courses[c];
+      const mts = (m.byCode.get(c) ?? []);
+      const kinds = groupBy(mts, x => x.kind);
+      const rows = [...kinds].sort(([x], [y]) => (x !== '') - (y !== '') || collator.compare(x, y)).flatMap(([kind, list]) => {
+        // Ardışık saatleri birleştir: Pzt 13:00–14:50 · NH 401
+        const runs = [];
+        for (const x of [...list].sort((a, b2) => DAYS.findIndex(d => d[0] === a.d) - DAYS.findIndex(d => d[0] === b2.d) || a.s - b2.s)) {
+          const rm = x.rooms.join(', '), last = runs.at(-1);
+          if (last && last.d === x.d && last.b === x.s - 1 && last.rm === rm && last.p === x.p) last.b = x.s;
+          else if (!(last && last.d === x.d && last.rm === rm && x.s <= last.b)) runs.push({ d: x.d, a: x.s, b: x.s, rm, p: x.p });
+        }
+        return runs.map(r => [h('dt', null, kind || DAYSHORT[r.d]), h('dd', null, kind ? `${DAYSHORT[r.d]} ` : '', `${start(r.a)}–${end(r.b)} · `,
+          r.rm ? r.rm.split(', ').map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : 'oda belirsiz',
+          r.p >= 0 && r.p !== p ? [' · ', cimLink(m.t.people[r.p])] : null)]);
+      });
+      return h('article', { class: 'card section fade' },
+        h('div', { class: 'sh' }, h('b', null, codeLink(c)), p >= 0 ? cimLink(m.t.people[p]) : h('span', { class: 'muted' }, 'STAFF'),
+          p >= 0 ? h('a', { class: 'tolink', href: `#/hoca/${enc(m.t.people[p])}`, title: 'Hocanın BOUN Intelligence sayfası (program, ofis)' }, 'program') : null,
+          sylLink(m.t.syl?.[c])),
+        rows.length ? h('dl', { class: 'meet' }, rows) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders saati yayımlanmamış / çevrim içi'),
+        exam ? h('div', { class: 'muted', style: 'font-size:13px' }, `Final: ${exam}`) : null);
+    })),
+    ext.hist,
+    (() => { const l = notesFor(b); return l.length ? [h('h2', { class: 'sec' }, 'Çıkmış sorular ve ders notları', h('small', null, `${l.length} dosya · ${noteSrcCount(l)}`)), noteLinks(l),
+      h('p', { class: 'muted', style: 'font-size:13px;margin-top:10px' }, NOTE_FOOT)] : null; })(),
+  );
+}
+
+function renderCourseIndex(view, m, missing) {
+  const AC = allCourses();
+  const prefixes = [...new Set([...AC.keys()].map(b => b.split(' ')[0]))].sort(collator.compare);
+  const qs = parseHash().q;
+  const input = h('input', { class: 'input', type: 'search', placeholder: 'Kod ya da ad: cmpe 150, linear algebra…', style: 'flex:1;min-width:240px', value: missing ?? '' });
+  let pre = prefixes.includes(qs.get('p')) ? qs.get('p') : '';
+  const chips = h('div', { class: 'chips scrollx', style: 'margin-top:14px' });
+  const out = h('div');
+  const exams = h('div');
+  add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${TERMS.map(t => `${TERM_NAME(t)} ${t.slice(0, 9)}`).join(' + ')} · ${AC.size} ders`),
+    h('h1', { class: 'title' }, 'Dersler'), h('div', { class: 'meta' }, input), chips, out, exams);
+  const draw = () => {
+    chips.replaceChildren(...prefixes.map(p => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(p === pre), onclick: () => { pre = pre === p ? '' : p; go(pre ? `#/ders?p=${enc(pre)}` : '#/ders', true); draw(); } }, p)));
+    const f = fold(input.value.trim()), sq = squash(input.value);
+    let list = [...AC.keys()];
+    if (pre) list = list.filter(b => b.split(' ')[0] === pre);
+    if (f) list = list.filter(b => { const hay = fold(`${b} ${AC.get(b).title}`); return squash(b).includes(sq) || f.split(/\s+/).every(t => hay.includes(t)); });
+    // Kodu yazılanla başlayanlar önce, sonra kodunda geçenler, sonra adında geçenler; kodlar karakter karakter (101 < 48S).
+    const rk = b => !sq ? 0 : squash(b).startsWith(sq) ? 0 : squash(b).includes(sq) ? 1 : 2;
+    list.sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en'));
+    out.replaceChildren(); add(out,
+      f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
+      f || pre ? h('div', { class: 'list' }, list.slice(0, 200).map(b => {
+        const terms = AC.get(b).terms, mm = model(terms.includes(state.term) ? state.term : terms[0]);
+        const secs = mm.sections.get(b), [t, cr, ex] = mm.t.courses[secs[0]];
+        const hasSyl = secs.some(c => mm.t.syl?.[c]);
+        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(t)), termTags(terms), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} şube${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
+      })) : null);
+    // Yaklaşan finaller (bölüm seçiliyse o bölümün)
+    const soon = [...m.sections.keys()].filter(b => !pre || b.startsWith(pre + ' ')).map(b => [b, examInfo(m.t.courses[m.sections.get(b)[0]][2])])
+      .filter(([, x]) => x && x.days >= 0 && x.days <= 21).sort((x, y) => x[1].days - y[1].days || collator.compare(x[0], y[0]));
+    exams.replaceChildren(...(soon.length && !f ? [h('h2', { class: 'sec' }, 'Yaklaşan finaller', h('small', null, pre || 'tümü · 3 hafta')),
+      h('div', { class: 'list' }, soon.slice(0, pre ? 200 : 40).map(([b, x]) => h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(m.t.courses[m.sections.get(b)[0]][0])), h('span', { class: 'x' }, `${x.text} · ${x.rel}`))))] : []));
+  };
+  input.addEventListener('input', draw);
+  draw();
+}
+
+// =====================================================================
+// Görünüm: Ders planlayıcı
+// Arayüz ve mantık Ömer Faruk Fidan'ın "Ders Planlayıcı" taslağından (index.html) alındı; veri artık
+// gömülü dönem verisinden gelir (JSON yükleme adımı yok). Ekler: taslak program üreticisi,
+// final sınavı aynı gün uyarısı, aday dersler.
+// =====================================================================
+function plannerData(t) {
+  // Gömülü dönem verisinden planlayıcının bölüm (section) biçimi:
+  // { id, disp, code, prefix, sec, name, cr, ects, instr, exam, req, meetings:[{d,s,r}], extras:[{type,instr,rooms,meetings}] }
+  const main = new Map();
+  for (const [c, k, , d, s, r] of t.m) if (!k) {
+    const l = main.get(c) ?? main.set(c, []).get(c);
+    if (!l.some(x => x.d === d && x.s === s)) l.push({ d, s, r });
+  }
+  const who = p => p >= 0 ? t.people[p] : 'STAFF';
+  return {
+    semester: state.term,
+    sections: Object.entries(t.courses).map(([id, [name, cr, exam, p, ects, req]]) => {
+      const [code, sec = ''] = id.split('.');
+      return {
+        id, disp: id, code, prefix: code.split(' ')[0], sec, name, cr, ects: ects ?? '', instr: who(p), exam: exam ?? '', req: req ?? '',
+        syl: t.syl?.[id] ?? '', // hocanın registration'a yüklediği syllabus dosyasının linki (varsa)
+        meetings: main.get(id) ?? [],
+        extras: (t.ex?.[id] ?? []).map(([type, pi, ms]) => ({
+          type, instr: who(pi), rooms: [...new Set(ms.map(x => x[2]).filter(Boolean))].join(', '),
+          meetings: ms.map(([d, s, r]) => ({ d, s, r })),
+        })),
+      };
+    }),
+  };
+}
+
+let plWindowWired = false, plDragEnd = () => {};
+function renderPlanner(view, _arg, _q, m) {
+  view.append(document.getElementById('planner-tpl').content.cloneNode(true));
+  const root = view.querySelector('.planner');
+  {
+    // Sütun ayıraçları ve yükseklik tutamacı: sürükleyince genişlik/yükseklik değişir, çift tık varsayılana döner.
+    const papp = root.querySelector('.papp');
+    const sz = (() => { try { return JSON.parse(store.get('bi-plsize') || '{}'); } catch { return {}; } })();
+    const apply = () => { for (const [k, v] of Object.entries({ lw: sz.lw, rw: sz.rw, ph: sz.ph })) papp.style[v ? 'setProperty' : 'removeProperty'](`--${k}`, v ? v + 'px' : ''); };
+    apply();
+    const drag = (el, key, calc) => {
+      el.addEventListener('pointerdown', e => {
+        e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag'); root.classList.add('resizing');
+        const start = { x: e.clientX, y: e.clientY, lw: root.querySelector('.papp > .left').offsetWidth, rw: root.querySelector('.papp > .right').offsetWidth, ph: papp.offsetHeight };
+        const move = ev => { sz[key] = calc(start, ev); apply(); };
+        const up = () => { el.classList.remove('drag'); root.classList.remove('resizing'); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); store.set('bi-plsize', JSON.stringify(sz)); window.dispatchEvent(new Event('resize')); };
+        el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+      });
+      el.addEventListener('dblclick', () => { delete sz[key]; apply(); store.set('bi-plsize', JSON.stringify(sz)); window.dispatchEvent(new Event('resize')); });
+    };
+    const cl = (v, a, b) => Math.round(Math.max(a, Math.min(b, v)));
+    drag(root.querySelector('.psplit[data-s="l"]'), 'lw', (s, e) => cl(s.lw + e.clientX - s.x, 240, papp.offsetWidth - s.rw - 400));
+    drag(root.querySelector('.psplit[data-s="r"]'), 'rw', (s, e) => cl(s.rw - (e.clientX - s.x), 220, papp.offsetWidth - s.lw - 400));
+    drag(root.querySelector('.phsplit'), 'ph', (s, e) => cl(s.ph + e.clientY - s.y, 600, 2400));
+  }
+  const DAYS = [["M","Pzt","Pazartesi"],["T","Sal","Salı"],["W","Çar","Çarşamba"],["Th","Per","Perşembe"],["F","Cum","Cuma"],["St","Cmt","Cumartesi"]];
+  const DAYNAME = Object.fromEntries(DAYS.map(d => [d[0], d[1]])); DAYNAME.Su = "Paz";
+  const DAYORDER = {M:0,T:1,W:2,Th:3,F:4,St:5,Su:6};
+  const SLOTS = Array.from({length:14}, (_, i) => i + 1);
+  const hh = s => String(s + 8).padStart(2, "0");
+  const tStart = s => `${hh(s)}:00`, tEnd = s => `${hh(s)}:50`;
+  const PALETTE = [
+    ["#DCEBFA","#2F6DB5"],["#DDF2E6","#2F8A57"],["#FBE9D3","#C77A1E"],["#EDE3F8","#7A4FB8"],
+    ["#FADDE6","#BE3F68"],["#D9F1F2","#1F8A8F"],["#F3EFD2","#9A8A1C"],["#E6E9EE","#56657A"],
+    ["#FBE1D6","#C4552E"],["#E0F0D8","#5A8A2E"]
+  ];
+  const $ = id => root.querySelector('#pl-' + id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  // ---------- Storage (dönem başına) ----------
+  const LS_KEY = "boun-planner-state-v1:" + state.term;
+  let st = { plans: [{ id: "p1", name: "Plan A", items: [] }], active: "p1", allowConflict: false, cands: [] };
+  try { const s = JSON.parse(store.get(LS_KEY)); if (s && Array.isArray(s.plans) && s.plans.length) st = Object.assign(st, s); } catch (e) {}
+  st.cands ||= [];
+  const save = () => store.set(LS_KEY, JSON.stringify(st));
+  const plan = () => st.plans.find(p => p.id === st.active) || st.plans[0];
+
+  // ---------- Data ----------
+  let DATA = null, SEC = new Map(), LIST = [];
+  const F = { q: "", pref: [], level: "", cells: new Set(), mode: "any", useEx: false, hideConf: false, hideNoTime: true };
+  let previewId = null, shown = 150;
+
+  function loadData(d){
+    DATA = d;
+    SEC = new Map(d.sections.map(s => [s.id, s]));
+    // Ders kodları sabit üç karakter (101, 48S, 58A): sayı gibi değil karakter karakter sıralanır, yoksa 48S 101'in önüne geçer.
+    LIST = d.sections.slice().sort((a, b) => a.code.localeCompare(b.code, "en") || a.sec.localeCompare(b.sec, "tr", {numeric:true}));
+    for (const s of LIST) {
+      s._hay = [s.disp, s.id, s.id.replace(" ", ""), s.code, s.name, s.instr, ...(s.extras || []).map(e => e.instr)].join(" ").toLocaleLowerCase("tr");
+      const num = s.code.slice(s.prefix.length).trim();
+      s._lvl = /^[1-4]/.test(num) ? "ug" : /^[5-9]/.test(num) ? "g" : "";
+    }
+    const timed = d.sections.filter(s => s.meetings.length).length;
+    $("semLabel").textContent = `${d.semester} · ${d.sections.length} section${timed ? "" : " · saatler henüz yok"}`;
+    renderAll();
+  }
+
+  // ---------- Helpers ----------
+  const key = (d, s) => `${d}-${s}`;
+  function mergeRuns(ms){
+    const byDay = {};
+    for (const m of ms) (byDay[m.d] ||= []).push(m);
+    const out = [];
+    for (const d of Object.keys(byDay).sort((a, b) => DAYORDER[a] - DAYORDER[b])) {
+      const arr = byDay[d].slice().sort((a, b) => a.s - b.s);
+      let cur = null;
+      for (const m of arr) {
+        if (cur && m.s <= cur.end + 1) { cur.end = Math.max(cur.end, m.s); if (m.r && !cur.rooms.includes(m.r)) cur.rooms.push(m.r); }
+        else { cur = { d, start: m.s, end: m.s, rooms: m.r ? [m.r] : [] }; out.push(cur); }
+      }
+    }
+    return out;
+  }
+  const fmt = ms => mergeRuns(ms).map(r => `${DAYNAME[r.d]} ${tStart(r.start)}–${tEnd(r.end)}`).join(", ");
+
+  // ---------- Kampüs ----------
+  // Her oturumun kampüsü dersliğinden çıkar. Arka arkaya iki ders (aradaki 10 dakikalık teneffüsle) farklı kampüsteyse uyarılır.
+  const CAMP_SHORT = { "Güney": "G", "Kuzey": "K", "Hisar": "H", "Uçaksavar": "U", "Kandilli": "Ka", "Kilyos": "Ki" };
+  const campsOf = rooms => [...new Set(rooms.filter(Boolean).flatMap(r => r.split(/,\s*/)).map(campusOf).filter(c => c in CAMP_SHORT))];
+  const fmtC = ms => mergeRuns(ms).map(r => { const cs = campsOf(r.rooms); return `${DAYNAME[r.d]} ${tStart(r.start)}–${tEnd(r.end)}${cs.length ? " · " + cs.join("/") : ""}`; }).join(", ");
+  function campusHops(items){
+    const runs = [];
+    for (const it of items) {
+      const sec = SEC.get(it.id); if (!sec) continue;
+      const parts = [["", sec.meetings]];
+      for (const [t, idx] of Object.entries(it.extras || {})) if (sec.extras[idx]) parts.push([t, sec.extras[idx].meetings]);
+      for (const [part, ms] of parts) for (const r of mergeRuns(ms)) runs.push({ ...r, id: it.id, part, camps: campsOf(r.rooms) });
+    }
+    const hops = [];
+    for (const a of runs) for (const b of runs) {
+      if (a === b || a.d !== b.d || b.start !== a.end + 1) continue;
+      if (!a.camps.length || !b.camps.length || a.camps.some(c => b.camps.includes(c))) continue;
+      hops.push({ d: a.d, s: a.end, a, b });
+    }
+    return hops.sort((x, y) => DAYORDER[x.d] - DAYORDER[y.d] || x.s - y.s);
+  }
+  const hopFar = x => [x.a.camps[0], x.b.camps[0]].sort().join("-") !== "Güney-Kuzey";
+  const hopText = x => `${DAYNAME[x.d]} ${tEnd(x.s)} ${disp(x.a.id)}${x.a.part ? " " + x.a.part : ""} (${x.a.camps.join("/")}, ${x.a.rooms.join(", ")}) → ${tStart(x.s + 1)} ${disp(x.b.id)}${x.b.part ? " " + x.b.part : ""} (${x.b.camps.join("/")}, ${x.b.rooms.join(", ")})`;
+  const hopNote = x => hopFar(x) ? "10 dakikalık arada yetişmek çok zor" : "10 dakikada yürünür ama sıkı";
+
+  function extraGroups(sec){
+    const g = new Map();
+    (sec.extras || []).forEach((e, i) => { const t = e.type || "EK"; if (!g.has(t)) g.set(t, []); g.get(t).push(i); });
+    return g;
+  }
+  function itemMeetings(item){
+    const sec = SEC.get(item.id); if (!sec) return [];
+    const ms = sec.meetings.map(m => ({ ...m, part: "" }));
+    for (const [type, idx] of Object.entries(item.extras || {})) {
+      const e = sec.extras[idx]; if (e) ms.push(...e.meetings.map(m => ({ ...m, part: type })));
+    }
+    return ms;
+  }
+  function occupancy(excludeId){
+    const occ = new Map();
+    for (const it of plan().items) {
+      if (it.id === excludeId) continue;
+      for (const m of itemMeetings(it)) { const k = key(m.d, m.s); if (!occ.has(k)) occ.set(k, new Set()); occ.get(k).add(it.id); }
+    }
+    return occ;
+  }
+  function conflictsWith(ms, excludeId, occ){
+    occ = occ || occupancy(excludeId);
+    const out = new Set();
+    for (const m of ms) for (const id of occ.get(key(m.d, m.s)) || []) if (id !== excludeId) out.add(id);
+    return out;
+  }
+  function conflictDetail(ms, excludeId, occ){
+    occ = occ || occupancy(excludeId);
+    const out = new Map();
+    for (const m of ms) for (const id of occ.get(key(m.d, m.s)) || []) {
+      if (id === excludeId) continue;
+      if (!out.has(id)) out.set(id, []);
+      if (!out.get(id).some(x => x.d === m.d && x.s === m.s)) out.get(id).push({ d: m.d, s: m.s });
+    }
+    return out;
+  }
+  const confText = det => [...det].map(([id, ms]) => `${disp(id)} (${fmt(ms)})`).join(", ");
+  const disp = id => (SEC.get(id) || {}).disp || id;
+  const colorOf = id => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
+
+  let toastT;
+  function toast(msg, err){ const t = $("toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : ""); clearTimeout(toastT); toastT = setTimeout(() => t.className = "toast", 3200); }
+
+  // ---------- Actions ----------
+  function addSection(id){
+    const p = plan(); if (p.items.some(i => i.id === id)) return;
+    const sec = SEC.get(id);
+    const conf = conflictsWith(sec.meetings, id);
+    if (conf.size && !st.allowConflict) { toast(`${sec.disp} eklenmedi, çakışıyor: ${confText(conflictDetail(sec.meetings, id))}. İzin vermek için üstteki kutuyu işaretle.`, true); return; }
+    p.items.push({ id, extras: {} });
+    save(); renderAll();
+    toast(conf.size ? `${sec.disp} eklendi (çakışmalı)` : `${sec.disp} eklendi`);
+  }
+  function removeSection(id){ const p = plan(); p.items = p.items.filter(i => i.id !== id); save(); renderAll(); }
+  function toggleExtra(id, type, idx){
+    const it = plan().items.find(i => i.id === id); if (!it) return;
+    it.extras ||= {};
+    if (it.extras[type] === idx) { delete it.extras[type]; save(); renderAll(); return; }
+    const e = SEC.get(id).extras[idx];
+    const conf = conflictsWith(e.meetings, id);
+    if (conf.size && !st.allowConflict) { toast(`Bu ${type} saati ${[...conf].map(disp).join(", ")} ile çakışıyor.`, true); return; }
+    it.extras[type] = idx; save(); renderAll();
+  }
+  function toggleCells(keys, force){
+    const addMode = force !== undefined ? force : !keys.every(k => F.cells.has(k));
+    for (const k of keys) addMode ? F.cells.add(k) : F.cells.delete(k);
+    shown = 150; renderCells(); renderResults(); renderDrafts();
+  }
+  function toggleCand(code){
+    st.cands = st.cands.includes(code) ? st.cands.filter(c => c !== code) : [...st.cands, code];
+    drafts = []; save(); renderResults(); renderDrafts();
+  }
+
+  // ---------- Filtering ----------
+  function inCells(ms){ return ms.some(m => F.cells.has(key(m.d, m.s))); }
+  function allInCells(ms){ return ms.length > 0 && ms.every(m => F.cells.has(key(m.d, m.s))); }
+  function matchTime(s){
+    if (!F.cells.size) return true;
+    const ex = F.useEx ? (s.extras || []) : [];
+    if (F.mode === "any") return inCells(s.meetings) || ex.some(e => inCells(e.meetings));
+    if (F.mode === "none") {
+      // Seçime değmeyen: ders saatlerinin hiçbiri seçili hücrelerde değil; LAB/P.S. hesaba katılıyorsa her gruptan en az bir seçenek de değmemeli.
+      if (inCells(s.meetings)) return false;
+      if (!F.useEx) return true;
+      for (const idxs of extraGroups(s).values()) if (!idxs.some(i => !inCells(s.extras[i].meetings))) return false;
+      return true;
+    }
+    if (!allInCells(s.meetings)) return false;
+    if (!F.useEx) return true;
+    for (const idxs of extraGroups(s).values()) {
+      if (!idxs.some(i => allInCells(s.extras[i].meetings))) return false;
+    }
+    return true;
+  }
+  function filtered(){
+    const q = F.q.trim().toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
+    const occ = F.hideConf ? occupancy(null) : null;
+    // Sıralama: kodu yazılanla başlayanlar önce (math -> MATH 101, 102, ...), sonra kodunda geçenler, en son adında/hocasında geçenler;
+    // her grup kendi içinde kod sırasında (küçükten büyüğe).
+    const qq = F.q.toLocaleLowerCase("tr").replace(/\s+/g, "");
+    const rank = s => { const c = s.code.replace(/\s+/g, "").toLocaleLowerCase("tr"); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : 2; };
+    return LIST.filter(s => {
+      if (F.hideNoTime && !s.meetings.length) return false;
+      if (F.level && s._lvl !== F.level) return false;
+      if (F.pref.length && !F.pref.some(p => s.id.replace(" ", "").toUpperCase().startsWith(p))) return false;
+      if (q.length && !q.every(w => s._hay.includes(w))) return false;
+      if (!matchTime(s)) return false;
+      if (occ && !plan().items.some(i => i.id === s.id) && conflictsWith(s.meetings, s.id, occ).size) return false;
+      return true;
+    }).sort((x, y) => rank(x) - rank(y));
+  }
+
+  // ---------- Render: results ----------
+  function renderResults(){
+    if (!DATA) return;
+    const res = filtered();
+    const inPlan = new Set(plan().items.map(i => i.id));
+    const occ = occupancy(null);
+    if (previewId && !res.slice(0, shown).some(s => s.id === previewId)) { previewId = null; renderCal(); }
+    $("resCount").textContent = `${res.length} section bulundu`;
+    const html = res.slice(0, shown).map(s => {
+      const has = inPlan.has(s.id), cand = st.cands.includes(s.code);
+      const conf = has ? new Map() : conflictDetail(s.meetings, s.id, occ);
+      const g = extraGroups(s);
+      const ex = [...g].map(([t, a]) => `${a.length} ${esc(t)}`).join(", ");
+      return `<div class="card${has ? " inplan" : ""}" data-id="${esc(s.id)}">
+        <div class="top"><span class="code">${codeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${noteBtnHTML(s.code)}</div>
+        <div class="act">
+          <button class="btn small star${cand ? " on" : ""}" data-act="cand" title="${cand ? "Adaylardan çıkar" : "Taslak program için adaylara ekle (tüm şubeleri)"}" aria-pressed="${cand}">${cand ? "★" : "☆"}</button>
+          <button class="btn small ${has ? "danger" : "primary"}" data-act="${has ? "rm" : "add"}">${has ? "Çıkar" : "Ekle"}</button>
+        </div>
+        <div class="name">${esc(s.name)}</div>
+        <div class="ins">${cimHTML(s.instr, esc)}</div>
+        <div class="when">${s.meetings.length ? esc(fmtC(s.meetings)) : "Saat bilgisi yok"}</div>
+        ${ex ? `<div class="ex">Ek oturum seçenekleri: ${ex}</div>` : ""}
+        ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `Zorunlu: ${esc(s.req)}` : ""}</div>` : ""}
+        ${reqPlain(s.code) ? `<div class="ex">Ön koşul: ${esc(reqPlain(s.code))}</div>` : ""}
+        ${conf.size ? `<div class="warn">Çakışıyor: ${esc(confText(conf))}</div>` : ""}
+        ${!has && plan().items.length ? campusHops([...plan().items, { id: s.id }]).filter(x => x.a.id === s.id || x.b.id === s.id).map(x => `<div class="warn hop">Kampüs geçişi: ${esc(hopText(x))}</div>`).join("") : ""}
+      </div>`;
+    }).join("");
+    $("results").innerHTML = (html || `<div class="empty" style="padding:16px">Bu filtrelere uyan ders yok. Saat seçimini genişletmeyi ya da bölüm kodunu kontrol etmeyi dene.</div>`) +
+      (res.length > shown ? `<button class="btn more" id="pl-moreBtn">${res.length - shown} section daha göster</button>` : "");
+  }
+
+  // ---------- Render: calendar ----------
+  function buildCal(){
+    const cal = $("cal");
+    let h = `<div class="corner"></div>` + DAYS.map(d => `<div class="dh" data-day="${d[0]}" title="${d[2]} gününün tamamını seç">${d[1]}</div>`).join("");
+    h += `<div class="times">` + SLOTS.map(s => `<div class="tl" data-slot="${s}" title="Bu saati tüm günlerde seç"><b>${tStart(s)}</b><span>slot ${s}</span></div>`).join("") + `</div>`;
+    h += DAYS.map(d => `<div class="day" data-d="${d[0]}">` + SLOTS.map(s => `<div class="cell${s === 4 ? " lunch" : ""}" data-k="${key(d[0], s)}"></div>`).join("") + `</div>`).join("");
+    cal.innerHTML = h;
+  }
+  function renderCells(){
+    root.querySelectorAll("#pl-cal .cell").forEach(c => c.classList.toggle("sel", F.cells.has(c.dataset.k)));
+    const n = F.cells.size;
+    $("selInfo").classList.toggle("off", !n);
+    $("selClear").classList.toggle("hidden", !n);
+    if (!n) { $("selText").textContent = "Saat seçilmedi. Takvimde hücrelere tıklayıp sürükleyerek de seçebilirsin."; return; }
+    const ms = [...F.cells].map(k => { const [d, s] = k.split("-"); return { d, s: +s }; });
+    const txt = fmt(ms);
+    $("selText").textContent = txt.length > 90 ? `${n} saat seçili` : txt;
+  }
+  function layoutDay(blocks){
+    blocks.sort((a, b) => a.start - b.start || b.end - a.end);
+    let cluster = [], cEnd = -1;
+    const flush = () => { const cols = Math.max(...cluster.map(b => b.col)) + 1; cluster.forEach(b => b.cols = cols); cluster = []; };
+    const colEnds = [];
+    for (const b of blocks) {
+      if (cluster.length && b.start > cEnd) { flush(); colEnds.length = 0; }
+      let c = colEnds.findIndex(e => e < b.start);
+      if (c < 0) { c = colEnds.length; colEnds.push(b.end); } else colEnds[c] = b.end;
+      b.col = c; cluster.push(b); cEnd = Math.max(cEnd, b.end);
+    }
+    if (cluster.length) flush();
+  }
+  function renderCal(){
+    root.querySelectorAll("#pl-cal .blk").forEach(b => b.remove());
+    if (!DATA) return;
+    const blocks = [];
+    // Taslak önizlemesi: programın yerine taslağın dersleri kesik çizgiyle gösterilir.
+    const items = draftPrev ? draftPrev.items : plan().items;
+    for (const it of items) {
+      const sec = SEC.get(it.id); if (!sec) continue;
+      const parts = [["", sec.meetings]];
+      for (const [t, idx] of Object.entries(it.extras || {})) if (sec.extras[idx]) parts.push([t, sec.extras[idx].meetings]);
+      for (const [part, ms] of parts) for (const r of mergeRuns(ms)) blocks.push({ ...r, id: it.id, part, sec, prev: !!draftPrev });
+    }
+    if (!draftPrev && previewId && SEC.get(previewId) && !plan().items.some(i => i.id === previewId)) {
+      const sec = SEC.get(previewId);
+      for (const r of mergeRuns(sec.meetings)) blocks.push({ ...r, id: previewId, part: "", sec, prev: true });
+    }
+    const real = blocks.filter(b => !b.prev || draftPrev);
+    for (const b of blocks) {
+      b.conf = real.some(o => o !== b && o.id !== b.id && o.d === b.d && o.start <= b.end && b.start <= o.end);
+    }
+    const hops = campusHops(items);
+    for (const b of blocks) {
+      b.camps = campsOf(b.rooms);
+      b.hop = hops.filter(x => x.d === b.d && ((x.a.id === b.id && x.a.part === b.part && x.a.end === b.end) || (x.b.id === b.id && x.b.part === b.part && x.b.start === b.start)));
+    }
+    const row = parseFloat(getComputedStyle(root).getPropertyValue("--row")) || 40;
+    // Çakışma olan gün, yan yana düşen ders sayısı kadar genişler (her blok en az ~78px); takvim gerekirse yatay kayar.
+    const width = {};
+    for (const [d] of DAYS) { const bs = blocks.filter(b => b.d === d); if (bs.length) { layoutDay(bs); width[d] = Math.max(...bs.map(b => b.cols)); } }
+    $("cal").style.gridTemplateColumns = "62px " + DAYS.map(([d]) => { const n = width[d] || 1; return n > 1 ? `minmax(${n * 74}px, ${1 + (n - 1) / 2}fr)` : "minmax(52px, 1fr)"; }).join(" ");
+    for (const [d] of DAYS) {
+      const bs = blocks.filter(b => b.d === d); if (!bs.length) continue;
+      const col = root.querySelector(`#pl-cal .day[data-d="${d}"]`);
+      for (const b of bs) {
+        const [bg, fg] = colorOf(b.id);
+        const el = document.createElement("div");
+        el.className = "blk" + (b.conf ? " conf" : "") + (b.hop.length ? " hop" : "") + (b.prev && !draftPrev ? " prev" : "") + (draftPrev ? " draft" : "");
+        const w = 100 / b.cols;
+        el.title = `${b.sec.disp}${b.part ? " " + b.part : ""}  ${b.sec.name}\n${DAYNAME[b.d]} ${tStart(b.start)}–${tEnd(b.end)}${b.rooms.length ? "  " + b.rooms.join(", ") : ""}\n${b.sec.instr}${b.camps.length ? "\nKampüs: " + b.camps.join(", ") : ""}${b.conf ? "\nÇAKIŞIYOR" : ""}${b.hop.map(x => "\nKAMPÜS GEÇİŞİ: " + hopText(x) + " (" + hopNote(x) + ")").join("")}${b.prev ? "" : "\n(Takvimde saat seçmek için tıklayabilirsin)"}`;
+        el.style.cssText = `top:${(b.start - 1) * row + 2}px;height:${(b.end - b.start + 1) * row - 4}px;left:calc(${b.col * w}% + 2px);width:calc(${w}% - 4px);background:${bg};border-left-color:${fg};color:#1b2430`;
+        el.innerHTML = (b.camps.length ? `<span class="cmp">${esc(b.camps.map(c => CAMP_SHORT[c]).join("/"))}</span>` : "") +
+          `<b style="color:${b.prev && !draftPrev ? "inherit" : fg}">${esc(b.sec.disp)}${b.part ? " " + esc(b.part) : ""}</b>` +
+          `<i>${tStart(b.start)}–${tEnd(b.end)}</i>` +
+          (b.end > b.start ? `<i>${esc(b.rooms.join(", "))}</i>` : "") +
+          (b.prev ? "" : `<button class="x" data-rm="${esc(b.id)}" title="${esc(b.sec.disp)} programdan çıkar" aria-label="Çıkar">✕</button>`);
+        col.appendChild(el);
+      }
+    }
+    $("calTitle").textContent = draftPrev ? `${draftPrev.name} (önizleme)` : plan().name;
+  }
+
+  // ---------- Render: plan panel ----------
+  function examClashes(items){
+    // Aynı gün final: tarih -> dersler
+    const by = new Map();
+    for (const it of items) { const s = SEC.get(it.id); if (s?.exam) { if (!by.has(s.exam)) by.set(s.exam, []); by.get(s.exam).push(s.disp); } }
+    return [...by].filter(([, l]) => l.length > 1);
+  }
+  function renderPlan(){
+    const p = plan();
+    const sel = $("planSel");
+    sel.innerHTML = st.plans.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? " selected" : ""}>${esc(x.name)} (${x.items.length})</option>`).join("");
+    $("allowConf").checked = !!st.allowConflict;
+    $("calTitle").textContent = p.name;
+    if (!DATA) { $("plan").innerHTML = ""; return; }
+
+    let cr = 0, ects = 0;
+    const missing = [];
+    for (const it of p.items) {
+      const s = SEC.get(it.id);
+      if (!s) { missing.push(it.id); continue; }
+      cr += parseFloat(s.cr) || 0; ects += parseFloat(s.ects) || 0;
+    }
+    const items = p.items.filter(i => SEC.has(i.id));
+    const slotUse = new Map();
+    for (const it of items) for (const m of itemMeetings(it)) {
+      const k = key(m.d, m.s); if (!slotUse.has(k)) slotUse.set(k, new Set()); slotUse.get(k).add(it.id);
+    }
+    const confSlots = [...slotUse].filter(([, ids]) => ids.size > 1);
+    const confSummary = mergeRuns(confSlots.map(([k]) => { const [d, s2] = k.split("-"); return { d, s: +s2 }; }))
+      .map(r => {
+        const ids = new Set();
+        for (let x = r.start; x <= r.end; x++) (slotUse.get(key(r.d, x)) || []).forEach(i => ids.add(i));
+        return `${DAYNAME[r.d]} ${tStart(r.start)}–${tEnd(r.end)}: ${[...ids].map(disp).join(" ve ")}`;
+      });
+    const exams = examClashes(items);
+    const hops = campusHops(items);
+    let h = `<h2>Programım</h2>
+      <div class="totals">
+        <div><b>${items.length}</b><span>ders</span></div>
+        <div><b>${cr}</b><span>kredi</span></div>
+        <div><b>${ects}</b><span>AKTS</span></div>
+        <div class="${confSlots.length ? "bad" : ""}"><b>${confSlots.length}</b><span>çakışan saat</span></div>
+      </div>
+      ${confSummary.length ? `<div class="confbox"><b>Çakışmalar</b>${confSummary.map(t => `<div>${esc(t)}</div>`).join("")}</div>` : ""}
+      ${hops.length ? `<div class="confbox hopbox"><b>Arka arkaya farklı kampüs</b>${hops.map(x => `<div>${esc(hopText(x))}: ${esc(hopNote(x))}</div>`).join("")}</div>` : ""}
+      ${exams.length ? `<div class="confbox exam"><b>Aynı gün final</b>${exams.map(([d, l]) => `<div>${esc(d)}: ${esc(l.join(", "))}</div>`).join("")}</div>` : ""}
+      <div class="pbar">
+        <button class="btn small" id="pl-copyList"${items.length ? "" : " disabled"}>Listeyi kopyala</button>
+        <button class="btn small danger" id="pl-clearPlan"${items.length ? "" : " disabled"}>Planı boşalt</button>
+      </div>`;
+    if (missing.length) h += `<div class="empty" style="color:var(--red)">Bu dönemin verisinde bulunamadı: ${missing.map(esc).join(", ")} <button class="btn small" id="pl-dropMissing">Kaldır</button></div>`;
+    if (!items.length) h += `<div class="empty">Henüz ders eklemedin. Soldaki listeden <b>Ekle</b>'ye bas. Üzerine geldiğin ders takvimde kesik çizgiyle önizlenir.</div>`;
+    for (const it of items) {
+      const s = SEC.get(it.id);
+      const [, fg] = colorOf(it.id);
+      const conf = conflictDetail(itemMeetings(it), it.id);
+      let xg = "";
+      for (const [t, idxs] of extraGroups(s)) {
+        const occ = occupancy(it.id);
+        xg += `<div class="xgroup"><div class="gl">${esc(t)} seç</div><div class="chips">` + idxs.map(i => {
+          const e = s.extras[i];
+          const on = (it.extras || {})[t] === i;
+          const bad = conflictsWith(e.meetings, it.id, occ).size > 0;
+          const base = e.meetings.length ? fmt(e.meetings) : "saat yok";
+          const dup = idxs.filter(j => (s.extras[j].meetings.length ? fmt(s.extras[j].meetings) : "saat yok") === base).length > 1;
+          const label = dup ? `${base} (${e.instr || idxs.indexOf(i) + 1})` : base;
+          return `<button class="chip${bad ? " bad" : ""}" aria-pressed="${on}" data-x="${esc(it.id)}" data-t="${esc(t)}" data-i="${i}" title="${esc(e.instr)}${e.rooms ? " / " + esc(e.rooms) : ""}">${esc(label)}</button>`;
+        }).join("") + `</div></div>`;
+      }
+      h += `<div class="item${conf.size ? " conf" : ""}" style="--c:${fg}">
+        <div class="ih"><span class="code">${codeHTML(s.disp, esc)} ${sylHTML(s.syl, esc)}${noteBtnHTML(s.code)}</span><button class="btn small danger" data-rm="${esc(s.id)}">Çıkar</button></div>
+        <div class="nm">${esc(s.name)}</div>
+        <div class="meta">${cimHTML(s.instr, esc)}</div>
+        <div class="meta">${esc(fmtC(s.meetings) || "Saat bilgisi yok")}  (${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS)${s.exam ? ` · Final ${esc(s.exam)}` : ""}</div>
+        ${conf.size ? `<div class="cw">Çakışıyor: ${esc(confText(conf))}</div>` : ""}
+        ${hops.filter(x => x.a.id === it.id || x.b.id === it.id).map(x => `<div class="cw hop">Kampüs geçişi: ${esc(hopText(x))}</div>`).join("")}
+        ${xg}
+      </div>`;
+    }
+    $("plan").innerHTML = h;
+  }
+
+  // ---------- Taslak programlar ----------
+  // Aday derslerin (her birinin tüm şubeleri ve LAB/P.S. seçenekleri) çakışmasız bütün kombinasyonlarını arar,
+  // en az gün / en az boşluk olanları sıralar. İsteğe bağlı: sadece takvimde seçili saatler, boş kalacak günler,
+  // mevcut programı koruma.
+  let drafts = [], draftPrev = null, draftMsg = "";
+  const DOPT = { inCells: false, keep: true, freeDays: new Set() };
+  function draftOptions(s, fixed){
+    const ok = ms => ms.every(m => !DOPT.freeDays.has(m.d) && (!DOPT.inCells || !F.cells.size || F.cells.has(key(m.d, m.s))) && !fixed.has(key(m.d, m.s)));
+    if (!ok(s.meetings)) return [];
+    let combos = [{ extras: {}, ms: s.meetings.slice() }];
+    for (const [t, idxs] of extraGroups(s)) {
+      const next = [];
+      for (const c of combos) for (const i of idxs) {
+        const em = s.extras[i].meetings;
+        if (!ok(em) || em.some(m => c.ms.some(x => x.d === m.d && x.s === m.s))) continue;
+        next.push({ extras: { ...c.extras, [t]: i }, ms: [...c.ms, ...em] });
+      }
+      combos = next.slice(0, 16);
+    }
+    return combos.map(c => ({ id: s.id, ...c }));
+  }
+  function generate(){
+    drafts = []; draftPrev = null; draftMsg = "";
+    const cands = st.cands.filter(c => LIST.some(s => s.code === c));
+    if (!cands.length) { draftMsg = "Önce sonuç listesindeki ☆ ile aday ders ekle."; return renderDrafts(); }
+    const keepItems = DOPT.keep ? plan().items.filter(i => SEC.has(i.id) && !cands.includes(SEC.get(i.id).code)) : [];
+    const fixed = new Set(keepItems.flatMap(it => itemMeetings(it).map(m => key(m.d, m.s))));
+    const opts = cands.map(c => ({ c, list: LIST.filter(s => s.code === c).flatMap(s => draftOptions(s, fixed)) }));
+    const none = opts.filter(o => !o.list.length).map(o => o.c);
+    if (none.length) { draftMsg = `Şu dersin seçeneklerine uygun şube yok: ${none.join(", ")}. Saat/gün kısıtını gevşet ya da adaylardan çıkar.`; return renderDrafts(); }
+    opts.sort((a, b) => a.list.length - b.list.length);
+    const sols = [], used = new Set(), pick = [];
+    let nodes = 0;
+    (function dfs(i){
+      if (sols.length >= 400 || ++nodes > 60000) return;
+      if (i === opts.length) { sols.push(pick.slice()); return; }
+      for (const o of opts[i].list) {
+        const ks = o.ms.map(m => key(m.d, m.s));
+        if (ks.some(k => used.has(k))) continue;
+        ks.forEach(k => used.add(k)); pick.push(o);
+        dfs(i + 1);
+        pick.pop(); ks.forEach(k => used.delete(k));
+      }
+    })(0);
+    if (!sols.length) { draftMsg = "Bu adaylarla çakışmasız program bulunamadı. Bir dersi çıkarmayı ya da kısıtları gevşetmeyi dene."; return renderDrafts(); }
+    const score = sol => {
+      const all = [...keepItems.flatMap(itemMeetings), ...sol.flatMap(o => o.ms)];
+      const byDay = new Map();
+      for (const m of all) { if (!byDay.has(m.d)) byDay.set(m.d, new Set()); byDay.get(m.d).add(m.s); }
+      let gaps = 0;
+      for (const ss of byDay.values()) { const a = Math.min(...ss), b = Math.max(...ss); gaps += b - a + 1 - ss.size; }
+      return { days: byDay.size, gaps, score: byDay.size * 100 + gaps * 10 };
+    };
+    const seen = new Set();
+    drafts = sols.map(sol => ({ sol, ...score(sol) })).sort((a, b) => a.score - b.score)
+      // Aynı saatlerde olan şubeler (ör. HIST 105.11 ile .12) aynı taslak sayılır; farklı saat düzenleri öne çıksın.
+      .filter(d => { const k = d.sol.flatMap(o => o.ms.map(m => key(m.d, m.s))).sort().join(); if (seen.has(k)) return false; seen.add(k); return true; })
+      .slice(0, 6)
+      .map((d, i) => ({ ...d, name: `Taslak ${i + 1}`, items: [...keepItems.map(x => ({ id: x.id, extras: { ...x.extras } })), ...d.sol.map(o => ({ id: o.id, extras: o.extras }))] }));
+    draftMsg = `${sols.length >= 400 ? "400+" : sols.length} çakışmasız kombinasyon bulundu; birbirinden farklı saat düzenindeki en iyi ${drafts.length} tanesi (en az gün, en az boşluk):`;
+    renderDrafts();
+  }
+  function renderDrafts(){
+    const box = $("drafts"); if (!box || !DATA) return;
+    const dayBtns = DAYS.map(d => `<button class="chip" data-fd="${d[0]}" aria-pressed="${DOPT.freeDays.has(d[0])}">${d[1]}</button>`).join("");
+    box.innerHTML = `<h2>Taslak programlar</h2>
+      <p class="empty" style="padding:0 0 8px">Listeden derslerin yanındaki <b>☆</b> ile aday ekle. Üretici her adayın uygun bir şubesini ve LAB/P.S. oturumunu seçip çakışmasız programlar kurar.</p>
+      <div class="chips cands">${st.cands.length ? st.cands.map(c => `<button class="chip" aria-pressed="true" data-cand="${esc(c)}" title="Adaylardan çıkar">${esc(c)} ✕</button>`).join("") : `<span class="empty">Aday yok.</span>`}</div>
+      <div class="checks" style="margin:10px 0 6px">
+        <label class="toggle"><input type="checkbox" id="pl-dKeep"${DOPT.keep ? " checked" : ""}> Mevcut programımdaki dersleri koru</label>
+        <label class="toggle"><input type="checkbox" id="pl-dCells"${DOPT.inCells ? " checked" : ""}${F.cells.size ? "" : " disabled"}> Sadece takvimde seçili saatleri kullan${F.cells.size ? "" : " (önce saat seç)"}</label>
+      </div>
+      <div class="gl">Boş kalsın</div><div class="chips" style="margin-bottom:10px">${dayBtns}</div>
+      <button class="btn primary" id="pl-gen"${st.cands.length ? "" : " disabled"}>Taslak oluştur</button>
+      ${draftMsg ? `<div class="empty" style="margin-top:8px">${esc(draftMsg)}</div>` : ""}
+      <div class="dlist">${drafts.map((d, i) => {
+        const cr = d.items.reduce((a, it) => a + (parseFloat(SEC.get(it.id)?.cr) || 0), 0);
+        return `<div class="draft${draftPrev === d ? " on" : ""}" data-di="${i}">
+          <div class="ih"><b>${esc(d.name)}</b><span class="meta">${d.days} gün · ${d.gaps} boş saat · ${cr} kr</span></div>
+          <div class="meta">${d.sol.map(o => esc(SEC.get(o.id).disp) + Object.keys(o.extras).map(t => ` +${esc(t)}`).join("")).join(" · ")}</div>
+          <div class="pbar" style="margin:6px 0 0"><button class="btn small" data-dprev="${i}">${draftPrev === d ? "Önizlemeyi kapat" : "Takvimde gör"}</button><button class="btn small primary" data-dapply="${i}">Yeni plan olarak kaydet</button></div>
+        </div>`;
+      }).join("")}</div>`;
+  }
+
+  function renderAll(){ renderPlan(); renderCells(); renderCal(); renderResults(); renderDrafts(); }
+
+  // ---------- Events ----------
+  function setupRange(){
+    $("rDay").innerHTML = `<option value="*">Her gün</option>` + DAYS.map(d => `<option value="${d[0]}">${d[2]}</option>`).join("");
+    $("rFrom").innerHTML = SLOTS.map(s => `<option value="${s}">${tStart(s)}</option>`).join("");
+    $("rTo").innerHTML = SLOTS.map(s => `<option value="${s}">${tEnd(s)}</option>`).join("");
+    $("rDay").value = "T"; $("rFrom").value = "1"; $("rTo").value = "3";
+    $("rAdd").onclick = () => {
+      const a = +$("rFrom").value, b = +$("rTo").value;
+      const [lo, hi] = a <= b ? [a, b] : [b, a];
+      const days = $("rDay").value === "*" ? DAYS.map(d => d[0]) : [$("rDay").value];
+      const ks = []; for (const d of days) for (let s = lo; s <= hi; s++) ks.push(key(d, s));
+      toggleCells(ks, true);
+    };
+  }
+
+  let dragging = false, dragMode = true, lastK = null;
+  function cellAt(e){
+    const day = e.target.closest(".day"); if (!day) return null;
+    const row = day.getBoundingClientRect().height / 14;
+    const slot = Math.min(14, Math.max(1, Math.floor((e.clientY - day.getBoundingClientRect().top) / row) + 1));
+    return key(day.dataset.d, slot);
+  }
+  function bindCal(){
+    const cal = $("cal");
+    cal.addEventListener("pointerdown", e => {
+      if (e.target.closest(".x")) return;
+      if (previewId) { previewId = null; renderCal(); }
+      const k = cellAt(e);
+      if (k) { e.preventDefault(); dragging = true; lastK = k; dragMode = !F.cells.has(k); toggleCells([k], dragMode); return; }
+      const dh = e.target.closest(".dh");
+      if (dh) toggleCells(SLOTS.map(s => key(dh.dataset.day, s)));
+      const tl = e.target.closest(".tl");
+      if (tl) toggleCells(DAYS.map(d => key(d[0], +tl.dataset.slot)));
+    });
+    cal.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      // Dokunmatikte parmak hedefin dışına çıkınca da doğru hücreyi bul.
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const k = el && root.contains(el) ? cellAt({ target: el, clientY: e.clientY }) : null;
+      if (k && k !== lastK) { lastK = k; if (F.cells.has(k) !== dragMode) toggleCells([k], dragMode); }
+    });
+    plDragEnd = () => dragging = false;
+    if (!plWindowWired) { plWindowWired = true; window.addEventListener("pointerup", () => plDragEnd()); }
+    cal.addEventListener("click", e => { const x = e.target.closest(".x"); if (x) removeSection(x.dataset.rm); });
+  }
+
+  function bind(){
+    let qt;
+    $("q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; shown = 150; renderResults(); }, 120); });
+    $("pref").addEventListener("input", e => { F.pref = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); shown = 150; renderResults(); });
+    $("level").onchange = e => { F.level = e.target.value; shown = 150; renderResults(); };
+    $("useEx").onchange = e => { F.useEx = e.target.checked; renderResults(); };
+    $("hideConf").onchange = e => { F.hideConf = e.target.checked; renderResults(); };
+    $("hideNoTime").onchange = e => { F.hideNoTime = e.target.checked; renderResults(); };
+    const setMode = m => { F.mode = m; $("mAny").setAttribute("aria-pressed", m === "any"); $("mAll").setAttribute("aria-pressed", m === "all"); $("mNone").setAttribute("aria-pressed", m === "none"); renderResults(); };
+    $("mAny").onclick = () => setMode("any"); $("mAll").onclick = () => setMode("all"); $("mNone").onclick = () => setMode("none");
+    $("selClear").onclick = () => toggleCells([...F.cells], false);
+    $("resetF").onclick = () => {
+      Object.assign(F, { q: "", pref: [], level: "", mode: "any", useEx: false, hideConf: false, hideNoTime: true }); F.cells.clear();
+      $("q").value = ""; $("pref").value = ""; $("level").value = ""; $("useEx").checked = false; $("hideConf").checked = false; $("hideNoTime").checked = true;
+      setMode("any"); renderCells(); renderDrafts();
+    };
+
+    const res = $("results");
+    res.addEventListener("click", e => {
+      if (e.target.id === "pl-moreBtn") { shown += 300; renderResults(); return; }
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      const id = b.closest(".card").dataset.id;
+      if (b.dataset.act === "cand") return toggleCand(SEC.get(id).code);
+      previewId = null;
+      b.dataset.act === "add" ? addSection(id) : removeSection(id);
+    });
+    res.addEventListener("mouseover", e => {
+      if (draftPrev) return;
+      const c = e.target.closest(".card"); const id = c ? c.dataset.id : null;
+      if (id !== previewId) { previewId = id; renderCal(); }
+    });
+    res.addEventListener("mouseleave", () => { if (previewId) { previewId = null; renderCal(); } });
+
+    $("plan").addEventListener("click", e => {
+      const rm = e.target.closest("[data-rm]"); if (rm) return removeSection(rm.dataset.rm);
+      const x = e.target.closest("[data-x]"); if (x) return toggleExtra(x.dataset.x, x.dataset.t, +x.dataset.i);
+      if (e.target.id === "pl-clearPlan" && confirm(`"${plan().name}" içindeki tüm dersler kaldırılsın mı?`)) { plan().items = []; save(); renderAll(); }
+      if (e.target.id === "pl-dropMissing") { plan().items = plan().items.filter(i => SEC.has(i.id)); save(); renderAll(); }
+      if (e.target.id === "pl-copyList") {
+        const lines = plan().items.filter(i => SEC.has(i.id)).map(i => {
+          const s = SEC.get(i.id);
+          const ex = Object.entries(i.extras || {}).map(([t, idx]) => `  ${t}: ${fmt(s.extras[idx].meetings)}`).join("\n");
+          return `${s.disp}  ${s.name}  ${fmt(s.meetings)}${ex ? "\n" + ex : ""}`;
+        });
+        (navigator.clipboard?.writeText(lines.join("\n")) ?? Promise.reject()).then(() => toast("Liste panoya kopyalandı"), () => toast("Kopyalanamadı", true));
+      }
+    });
+    $("drafts").addEventListener("click", e => {
+      const c = e.target.closest("[data-cand]"); if (c) return toggleCand(c.dataset.cand);
+      const fd = e.target.closest("[data-fd]");
+      if (fd) { DOPT.freeDays.has(fd.dataset.fd) ? DOPT.freeDays.delete(fd.dataset.fd) : DOPT.freeDays.add(fd.dataset.fd); return renderDrafts(); }
+      if (e.target.id === "pl-gen") return generate();
+      const pv = e.target.closest("[data-dprev]");
+      if (pv) { const d = drafts[+pv.dataset.dprev]; draftPrev = draftPrev === d ? null : d; renderCal(); renderDrafts(); return; }
+      const ap = e.target.closest("[data-dapply]");
+      if (ap) {
+        const d = drafts[+ap.dataset.dapply];
+        const id = "p" + Date.now();
+        st.plans.push({ id, name: d.name, items: JSON.parse(JSON.stringify(d.items)) }); st.active = id;
+        draftPrev = null; save(); renderAll(); toast(`${d.name} yeni plan olarak kaydedildi`);
+      }
+    });
+    $("drafts").addEventListener("change", e => {
+      if (e.target.id === "pl-dKeep") DOPT.keep = e.target.checked;
+      if (e.target.id === "pl-dCells") DOPT.inCells = e.target.checked;
+    });
+
+    $("allowConf").onchange = e => { st.allowConflict = e.target.checked; save(); };
+    $("planSel").onchange = e => { st.active = e.target.value; draftPrev = null; save(); renderAll(); };
+    $("planNew").onclick = () => {
+      const name = prompt("Yeni planın adı:", `Plan ${String.fromCharCode(65 + st.plans.length)}`); if (!name) return;
+      const id = "p" + Date.now(); st.plans.push({ id, name, items: [] }); st.active = id; save(); renderAll();
+    };
+    $("focus").onclick = () => setFocus(!isFocus());
+    syncFocusButtons();
+    $("planMenu").onclick = () => {
+      const c = prompt(`"${plan().name}" için işlem yaz:\n1 = Kopyasını oluştur\n2 = Yeniden adlandır\n3 = Sil`, "1");
+      if (c === "1") { const p = plan(); const id = "p" + Date.now(); st.plans.push({ id, name: p.name + " (kopya)", items: JSON.parse(JSON.stringify(p.items)) }); st.active = id; }
+      else if (c === "2") { const n = prompt("Yeni ad:", plan().name); if (n) plan().name = n; }
+      else if (c === "3") {
+        if (st.plans.length === 1) { toast("Son plan silinemez. İçini boşaltmak için Planı boşalt'ı kullan.", true); return; }
+        if (!confirm(`"${plan().name}" silinsin mi?`)) return;
+        st.plans = st.plans.filter(p => p.id !== st.active); st.active = st.plans[0].id;
+      } else return;
+      save(); renderAll();
+    };
+  }
+
+  // ---------- Init ----------
+  buildCal(); setupRange(); bindCal(); bind(); renderPlan();
+  loadData(plannerData(m.t));
+  document.title = 'Ders planlayıcı · BOUN Intelligence';
+}
+
+// =====================================================================
+// Görünüm: Exchange rehberi (iframe içinde; kendi sekmeleri ve hafızası yalıtılmış)
+// =====================================================================
+function renderExchange(view) {
+  const src = document.getElementById('exchange-src').textContent.replaceAll('<@/script', '</script').replaceAll('<@!--', '<!--');
+  const theme = document.documentElement.dataset.theme || 'light';
+  const f = h('iframe', { class: 'xframe', title: 'BOUN Exchange ve Erasmus Rehberi' });
+  f.srcdoc = src.replace('<html lang="tr">', `<html lang="tr" data-theme="${theme}">`);
+  const intl = (DATA.news?.items?.intl ?? []).slice(0, 6).map(x => [...x, 'intl']);
+  add(view, intl.length ? h('section', { class: 'xnews' },
+    h('h2', { class: 'sec', style: 'margin-top:8px' }, 'Uluslararası İlişkiler Ofisi duyuruları', h('small', null, h('a', { href: DATA.news.src.intl[1], target: '_blank', rel: 'noopener' }, 'tümü ↗'))),
+    newsList(intl, false)) : null, f);
+  document.title = 'Erasmus/Exchange · BOUN Intelligence';
+}
+addEventListener('message', e => {
+  const f = document.querySelector('.xframe');
+  if (f && e.source === f.contentWindow && e.data?.biExchangeHeight) f.style.height = `${e.data.biExchangeHeight}px`;
+});
+
+// =====================================================================
+// Final sınavları (registration final programı) ve tarih yardımcıları
+// =====================================================================
+// DATA.finals = { term, rows: [[tarih, başlangıç, bitiş, ders, hoca (kişi), derslik yazısı, [derslikler]]], ex: E/mazeret aynı biçim }
+// Sınavın slotun tamamını kullandığı varsayılır (ne zaman bittiği bilinmiyor).
+const isoIST = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(d);
+const isoAdd = (iso, n) => { const t = new Date(iso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const isoDiff = (a, b) => Math.round((new Date(a + 'T12:00:00Z') - new Date(b + 'T12:00:00Z')) / 864e5);
+const fmtISO = (iso, o = { day: 'numeric', month: 'long' }) => new Date(iso + 'T12:00:00Z').toLocaleDateString('tr-TR', { ...o, timeZone: 'UTC' });
+const fmtRange = (a, b) => !b || b === a ? fmtISO(a) : a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}–${fmtISO(b)}` : `${fmtISO(a)} – ${fmtISO(b)}`;
+const relDays = n => n === 0 ? 'bugün' : n === 1 ? 'yarın' : n === -1 ? 'dün' : n > 0 ? `${n} gün sonra` : `${-n} gün önce`;
+// Seçilen hafta gününün bugünden itibaren ilk tarihi (bugün o günse bugün).
+const WDNUM = { M: 1, T: 2, W: 3, Th: 4, F: 5, St: 6 };
+const dateForDay = d => { const t = isoIST(); return isoAdd(t, (WDNUM[d] - new Date(t + 'T12:00:00Z').getUTCDay() + 7) % 7); };
+let FINAL_AT = null;
+function finalsOn(date) {
+  if (!FINAL_AT) {
+    FINAL_AT = new Map();
+    const hm = x => +x.slice(0, 2) + +x.slice(3) / 60;
+    for (const [d, a, b, code, , , rooms] of [...(DATA.finals?.rows ?? []), ...(DATA.finals?.ex ?? [])]) {
+      if (!FINAL_AT.has(d)) FINAL_AT.set(d, new Map());
+      for (const r of rooms ?? []) push(FINAL_AT.get(d), r, { a: hm(a), b: hm(b), code });
+    }
+  }
+  return FINAL_AT.get(date) ?? new Map();
+}
+// Saatlik slot s (8+s:00–8+s:50) o gün o derslikteki bir sınavla çakışıyor mu?
+const finalAt = (date, r, s) => finalsOn(date).get(r)?.find(x => 8 + s < x.b && 8 + s + 50 / 60 > x.a) ?? null;
+const finalsFor = code => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ...(DATA.finals?.ex ?? []).map(x => [...x, 'E / mazeret'])]
+  .filter(x => squash(x[3]) === squash(code)).sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));
+
+// Ders dönemi mi? Akademik takvimden otomatik: "Derslerin başlaması" -> dersler var; "Derslerin son günü"nün ertesi günü ve
+// "Yarıyıl sonu sınavları" başlangıcı -> dersler bitti; "(Tatil)" günleri -> ders yok. Tarihten önceki en son sınır karar verir.
+// Takvimde hiç sınır yoksa dersler var sayılır. YADYOK'a özel satırlar hesaba katılmaz.
+function classesOn(date) {
+  const evs = Object.values(DATA.cal ?? {});
+  const hol = evs.find(([t, a, b]) => /\(tatil\)/i.test(t) && a <= date && date <= (b || a));
+  if (hol) return { on: false, why: hol[0].replace(/\s*\(tatil\)/i, '') + ' tatili' };
+  const bounds = evs.flatMap(([t, a]) => {
+    if (/^yadyok/i.test(t)) return [];
+    if (/derslerin(in)? başlaması/i.test(t)) return [[a, true, t]];
+    if (/derslerin(in)? son günü/i.test(t)) return [[isoAdd(a, 1), false, 'dersler bitti']];
+    if (/(yarıyıl|dönem) sonu sınavları/i.test(t)) return [[a, false, 'final dönemi, dersler bitti']];
+    return [];
+  }).filter(x => x[0] <= date).sort((x, y) => x[0].localeCompare(y[0]));
+  const last = bounds.at(-1);
+  return last ? { on: last[1], why: last[2] } : { on: true, why: '' };
+}
+
+// =====================================================================
+// Görünüm: Takvim ve duyurular
+// =====================================================================
+// DATA.cal = { id: [başlık, başlangıç, bitiş ('' tek gün), tür, yol] } (akademiktakvim.bogazici.edu.tr, her gün yenilenir)
+// DATA.news = { src: { anahtar: [ad, liste adresi] }, items: { anahtar: [[tarih, başlık, link], ...] } } (iki saatte bir yenilenir)
+const TAKVIM_URL = 'https://akademiktakvim.bogazici.edu.tr/';
+function newsList(items, showSrc = true) {
+  const today = isoIST();
+  return h('div', { class: 'list wrap' }, items.map(([d, t, u, src]) => h('a', { href: u, target: '_blank', rel: 'noopener', title: `${t} (resmi sayfada açılır)` },
+    h('span', { class: 'k' }, d ? fmtISO(d, { day: 'numeric', month: 'short' }) : '—'), h('span', { class: 'v' }, t),
+    h('span', { class: 'x' }, [showSrc ? DATA.news.src[src]?.[0] : null, d && isoDiff(d, today) >= -2 ? relDays(isoDiff(d, today)) : null].filter(Boolean).join(' · ')))));
+}
+// =====================================================================
+// Ön koşullar (registration "Online Prerequisite Check" tablosu, her gün)
+// =====================================================================
+// DATA.req = { 'CMPE 250': { p: ['CMPE 160;CMPE 210;IE 201'], g: [GNO, son sınıf, 3. sınıf, onay VE, onay VEYA], c: ['BIO 252'] } }
+// Birden çok ders (ayrı satırlar ya da ';') hepsi gerekli demek (VE); "OR" yazanlarda biri yeter (VEYA).
+const reqFor = code => DATA.req?.[baseCode(code)] ?? null;
+const REQ_CODE = /\b([A-Z]{2,5}) (\d{3}|\d{2}[A-Z])\b/g;
+// Bütün satırlar tek ifade: satırlar ve ';' -> "ve", "OR" -> "veya"; OR'lu satır başka şartla birlikteyse parantez içinde.
+function reqParts(rows) {
+  const groups = rows.flatMap(row => row.split(/\s*;\s*/).filter(Boolean)).map(g => g.split(/\s+OR\s+/));
+  const out = [];
+  groups.forEach((alts, i) => {
+    if (i) out.push({ sep: ' ve ' });
+    const par = alts.length > 1 && groups.length > 1;
+    if (par) out.push({ sep: '(' });
+    alts.forEach((t, j) => { if (j) out.push({ sep: ' veya ' }); out.push({ t }); });
+    if (par) out.push({ sep: ')' });
+  });
+  return out;
+}
+const reqCond = g => !g ? [] : [g[0] > 0 ? `GNO en az ${g[0]}` : '', g[1] ? 'son sınıf olmak' : '', g[2] ? '3. sınıf olmak' : '', g[3] ? 'hoca onayı da gerekli' : '', g[4] ? 'ya da hoca onayıyla' : ''].filter(Boolean);
+const reqPlain = code => { const r = reqFor(code); if (!r) return ''; return [r.p?.length ? reqParts(r.p).map(x => x.sep ?? x.t).join('') : '', ...reqCond(r.g)].filter(Boolean).join(' · '); };
+let REQ_REV = null;
+const reqUnlocks = code => {
+  if (!REQ_REV) { REQ_REV = new Map(); for (const [c, r] of Object.entries(DATA.req ?? {})) for (const row of r.p ?? []) for (const m of row.matchAll(REQ_CODE)) push(REQ_REV, `${m[1]} ${m[2]}`, c); }
+  return [...new Set(REQ_REV.get(baseCode(code)) ?? [])].sort((a, b) => a.localeCompare(b, 'en'));
+};
+function reqBlock(code, m) {
+  const r = reqFor(code), next = reqUnlocks(code);
+  if (!r && !next.length) return null;
+  const link = t => t.split(REQ_CODE).length > 1 ? t.replace(REQ_CODE, '\u0000$1 $2\u0000').split('\u0000').filter(Boolean).map(x => /^[A-Z]{2,5} \w{3}$/.test(x) && m.sections.has(x) ? h('a', { href: `#/ders/${enc(x)}` }, x) : x) : t;
+  const dl = [];
+  if (r?.p?.length) dl.push(h('dt', null, 'Ön koşul'), h('dd', null, reqParts(r.p).map(x => x.sep ? h('span', { class: 'muted' }, x.sep) : link(x.t))));
+  if (reqCond(r?.g).length) dl.push(h('dt', null, 'Şart'), h('dd', null, reqCond(r.g).join(' · ')));
+  for (const c of r?.c ?? []) dl.push(h('dt', null, 'Eş koşul'), h('dd', null, link(c), h('span', { class: 'muted' }, ' · aynı dönemde ya da daha önce')));
+  if (next.length) dl.push(h('dt', null, 'Açtığı dersler'), h('dd', null, next.flatMap((c, i) => [i ? ', ' : '', m.sections.has(c) ? h('a', { href: `#/ders/${enc(c)}` }, c) : c])));
+  return [h('h2', { class: 'sec' }, 'Ön koşullar', h('small', null, 'registration ön koşul kontrolü')),
+    h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, dl),
+      h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration ön koşul kontrolü. "ve" ile yazılanların hepsi, "veya" ile yazılanlardan biri gerekir.'))];
+}
+
+// =====================================================================
+// Görünüm: GNO hesaplayıcı (çok dönemlik)
+// =====================================================================
+// Öğrenci OBİKAS'taki Academic Records sayfasını kopyalayıp yapıştırır; dönemler, dersler, krediler ve notlar burada ayıklanır.
+// Her şey tarayıcıda kalır (yalnızca bu cihazda, 'bi-gno' anahtarında). Tekrar edilen derslerde en son not sayılır.
+const GP = { AA: 4, BA: 3.5, BB: 3, CB: 2.5, CC: 2, DC: 1.5, DD: 1, F: 0 };
+const GRADES = [...Object.keys(GP), 'P']; // P: geçer; kredisi tamamlanır, ortalamaya girmez (Lisans Yönetmeliği md. 23, 28)
+const gpaCode = c => { const m = /^([A-Z]{2,5})\s*(\w{3})$/.exec(c.replace(/\s*\.\d+\s*$/, '').trim().toUpperCase()); return m ? `${m[1]} ${m[2]}` : c.trim(); };
+const numTR = x => x == null ? null : +String(x).replace(',', '.');
+function parseTranscript(txt) {
+  const sems = []; let cur = null;
+  const newSem = term => { cur = { term, gpa: null, spa: null, rows: [] }; sems.push(cur); };
+  for (const raw of txt.replace(/ /g, ' ').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || /^Code\.Section/i.test(line)) continue;
+    const sm = /Semester\s*:\s*(\d{4}\/\d{4}-\d)/i.exec(line);
+    if (sm) { newSem(sm[1]); cur.gpa = numTR(/GPA\s*:\s*([\d.,]+)/i.exec(line)?.[1]); continue; }
+    if (/Status\s*:|SPA\s*:/i.test(line)) { if (cur) cur.spa = numTR(/SPA\s*:\s*([\d.,]+)/i.exec(line)?.[1]); continue; }
+    let code, name, grade, credit, rep = '';
+    const cols = raw.split('\t').map(x => x.trim());
+    if (cols.length >= 5 && /^[A-Z]{2,5}\s*\w{3}\s*\.\d+$/i.test(cols[0])) {
+      [code, name, grade, credit] = [cols[0], cols[1], cols[2], cols[3]]; rep = cols[6] ?? '';
+    } else {
+      const m = /^([A-Z]{2,5}\s*\w{3})\s*\.?\s*\d{1,2}\s+(.+?)\s+(AA|BA|BB|CB|CC|DC|DD|F|P|W|I|T|NP|EX|S|U|-)?\s*(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)\b(.*)$/.exec(line);
+      if (!m) continue;
+      [code, name, grade, credit] = [m[1], m[2], m[3] ?? '', m[4]];
+    }
+    if (!cur) newSem('');
+    cur.rows.push({ code: gpaCode(code), name, grade: (grade || '').toUpperCase(), credit: numTR(credit) || 0, rep });
+  }
+  // OBİKAS en yeni dönemi en üstte gösteriyor; başlığı kopyalanmamış grup en yeni dönem sayılır. Hesap için eskiden yeniye sırala.
+  return sems.filter(x => x.rows.length).sort((a, b) => (a.term || '9999') .localeCompare(b.term || '9999'));
+}
+// Dönem dönem GNO: tekrar edilen dersin son notu sayılır, harf notu olmayanlar (P, W, I, T...) hesaba girmez.
+function gpaRun(sems, edits) {
+  const best = new Map(); const out = [];
+  sems.forEach((sm, i) => {
+    let sc = 0, sp = 0;
+    for (const r of sm.rows) {
+      const g = edits[`${sm.term}|${r.code}`] ?? r.grade;
+      if (!(g in GP) || !r.credit) continue;
+      sc += r.credit; sp += r.credit * GP[g];
+      best.set(r.code, { c: r.credit, p: r.credit * GP[g] });
+    }
+    let C = 0, P = 0; for (const v of best.values()) { C += v.c; P += v.p; }
+    out.push({ spa: sc ? sp / sc : null, gpa: C ? P / C : null, credits: sc, totalC: C, totalP: P });
+  });
+  return { per: out, best };
+}
+const f2 = x => x == null ? '—' : (Math.round(x * 100) / 100).toFixed(2);
+// Ekran görüntüsünden okuma: Tesseract.js sadece gerektiğinde yüklenir ve resmi tarayıcıda okur (resim hiçbir yere gönderilmez).
+let tessLoad = null;
+const loadTess = () => tessLoad ??= new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; sc.onload = () => ok(window.Tesseract); sc.onerror = () => { tessLoad = null; no(new Error('Yazı tanıma yüklenemedi')); }; document.head.append(sc); });
+async function ocrImage(file, onProgress) {
+  const T = await loadTess();
+  const w = await T.createWorker('eng', 1, { logger: m => m.status === 'recognizing text' && onProgress?.(Math.round(m.progress * 100)) });
+  try { return (await w.recognize(file)).data.text; } finally { await w.terminate(); }
+}
+// Kutudaki gri örnek (uydurma notlar): kullanıcı ne yapıştıracağını görsün diye. Hesaba hiç girmez.
+const GPA_SAMPLE = [
+  'Semester :  2025/2026-2 \tGPA :  3,10 \tOverall Attempted : 35 +0',
+  'Status :  COURSE / NORMAL \tSPA :  3,17',
+  'Code.Section \tCourse Name \tGrade \tCredit \tEcts \tType \tRepeat',
+  'MATH102 .02 \tCALCULUS II \tCB   \t4 \t6 \t\t',
+  'PHYS102 .01 \tPHYSICS II \tBB   \t4 \t7 \t\t',
+  'CMPE160 .01 \tINTRODUCTION TO OBJECT ORIENTED PROGRAMMING \tBA   \t4 \t7 \t\t',
+  'HIST106 .03 \tTHE MAKING OF THE MODERN WORLD II \tAA   \t3 \t5 \t\t',
+  'AE 102 .07 \tCRITICAL SKILLS IN ENGLISH II \tBB   \t3 \t4 \t\t',
+  '',
+  'Semester :  2025/2026-1 \tGPA :  3,03 \tOverall Attempted : 17 +0',
+  'Status :  COURSE / NORMAL \tSPA :  3,03',
+  'Code.Section \tCourse Name \tGrade \tCredit \tEcts \tType \tRepeat',
+  'MATH101 .05 \tCALCULUS I \tCC   \t4 \t6 \t\t',
+  'PHYS101 .02 \tPHYSICS I \tBB   \t4 \t7 \t\t',
+  'CMPE150 .01 \tINTRODUCTION TO COMPUTING \tAA   \t3 \t5 \t\t',
+  'HIST105 .04 \tTHE MAKING OF THE MODERN WORLD I \tBA   \t3 \t5 \t\t',
+  'AE 101 .07 \tCRITICAL SKILLS IN ENGLISH I \tBB   \t3 \t4 \t\t',
+].join('\n');
+function renderGpa(view) {
+  document.title = 'GNO hesaplayıcı · BOUN Intelligence';
+  let st = { txt: '', edits: {}, future: [], target: '' };
+  // Eski sürümün kaydı ('bi-gno') okunmaz ve silinir; yeni kayıt 'bi-gno-v2'. Kayıt yoksa uydurma notlu örnek görünür.
+  try { localStorage.removeItem('bi-gno'); } catch {}
+  try { st = { ...st, ...JSON.parse(store.get('bi-gno-v2') || '{}') }; } catch {}
+  if (st.sim) { if (!st.future.length && st.sim.length) st.future = [{ rows: st.sim }]; delete st.sim; }
+  const save = () => store.set('bi-gno-v2', JSON.stringify(st));
+  const credOf = code => { for (const t of [...TERMS].reverse()) { const k = Object.keys(DATA.terms[t].courses).find(c => baseCode(c) === code); if (k) return +DATA.terms[t].courses[k][1] || 0; } return 0; };
+  const allCodes = [...new Set(TERMS.flatMap(t => Object.keys(DATA.terms[t].courses).map(baseCode)))].sort((a, b) => a.localeCompare(b, 'en'));
+  const ta = h('textarea', { class: 'input gnota', rows: 8, placeholder: 'Örnek (uydurma notlar):\n\n' + GPA_SAMPLE.replace(/ \t/g, '   ') });
+  ta.value = st.txt;
+  // Kutu elle boşaltılırsa kayıt da silinir; sayfa yeniden açılınca örnek görünür.
+  ta.addEventListener('input', () => { if (!ta.value.trim() && st.txt) { st.txt = ''; st.edits = {}; save(); draw(); } });
+  const out = h('div');
+  const ocrMsg = h('span', { class: 'muted', style: 'font-size:13px' });
+  const fromImage = async file => {
+    if (!file) return;
+    ocrMsg.textContent = 'Resim okunuyor…';
+    try {
+      const txt = await ocrImage(file, p => { ocrMsg.textContent = `Resim okunuyor… %${p}`; });
+      ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt; st.txt = ta.value; st.edits = {}; save(); draw();
+      ocrMsg.textContent = 'Okundu. Yazı tanıma hata yapabilir; dersleri ve notları aşağıda kontrol et, gerekirse kutuda düzeltip Oku\'ya bas.';
+    } catch (e) { ocrMsg.textContent = `Olmadı: ${e.message}`; }
+  };
+  const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async e => { for (const f of e.target.files) await fromImage(f); e.target.value = ''; } });
+  const gradeSel = (val, on, blank = false) => {
+    const sel = h('select', { class: 'gsel', onchange: e => on(e.target.value) }, blank ? h('option', { value: '' }, '—') : null, ...GRADES.map(g => h('option', { value: g }, g)));
+    sel.value = GRADES.includes(val) ? val : (blank ? '' : 'BB'); return sel;
+  };
+  const draw = () => {
+    out.replaceChildren();
+    const demo = false;
+    const sems = parseTranscript(st.txt);
+    const run = gpaRun(sems, st.edits);
+    const last = run.per.at(-1);
+    // Gelecek dönemler sırayla uygulanır; tekrar alınan ders eski notun yerine geçer. Kodsuz satırlar (seçmeli) ayrı sayılır.
+    const keyOf = (x, fi, ri) => x.code || `#${fi}-${ri}`;
+    const cur = new Map(run.best);
+    const plan = st.future.map((fs, fi) => {
+      let sc = 0, sp = 0;
+      fs.rows.forEach((x, ri) => { if (!(x.grade in GP) || !x.credit) return; sc += x.credit; sp += x.credit * GP[x.grade]; cur.set(keyOf(x, fi, ri), { c: x.credit, p: x.credit * GP[x.grade] }); });
+      let C = 0, P = 0; for (const v of cur.values()) { C += v.c; P += v.p; }
+      return { spa: sc ? sp / sc : null, gpa: C ? P / C : null, credits: sc };
+    });
+    const futKeys = new Set(st.future.flatMap((fs, fi) => fs.rows.map((x, ri) => keyOf(x, fi, ri))));
+    const base = new Map(run.best); for (const k of futKeys) base.delete(k);
+    let Cb = 0, Pb = 0; for (const v of base.values()) { Cb += v.c; Pb += v.p; }
+    let Cs = 0; { const fm = new Map(); st.future.forEach((fs, fi) => fs.rows.forEach((x, ri) => { if (x.grade in GP && x.credit) fm.set(keyOf(x, fi, ri), x.credit); })); for (const c of fm.values()) Cs += c; }
+    const endGpa = plan.at(-1)?.gpa ?? null;
+    const semLabel = i => i === 0 ? 'Bu dönem' : i === 1 ? 'Sonraki dönem' : `${i} dönem sonra`;
+    // Hazır bölüm programı: tek açılır liste, program > dönem; seçince o dönemin bütün dersleri eklenir.
+    const currSel = fs => {
+      const sel = h('select', { class: 'gsel gcurr', onchange: e => {
+        const [prog, no] = e.target.value.split('|'); e.target.value = '';
+        const semx = (DATA.curr?.[prog] ?? []).find(x => String(x[0]) === no);
+        for (const [code, name, cr] of semx?.[1] ?? []) if (!code || !fs.rows.some(x => x.code === code)) fs.rows.push({ code, name: code ? '' : name, credit: cr || credOf(code), grade: 'BB' });
+        save(); draw();
+      } }, h('option', { value: '' }, 'Hazır bölüm programı ekle…'),
+        Object.keys(DATA.curr ?? {}).sort((a, b) => a.localeCompare(b, 'tr')).map(prog => h('optgroup', { label: prog },
+          DATA.curr[prog].map(([no, cs]) => h('option', { value: `${prog}|${no}` }, `${no}. dönem · ${cs.length} ders · ${cs.reduce((t, c) => t + c[2], 0)} kredi`)))));
+      return Object.keys(DATA.curr ?? {}).length ? sel : null;
+    };
+    const pullPlan = fs => {
+      const got = [];
+      for (const t of [...TERMS].reverse()) {
+        let ps = null; try { ps = JSON.parse(localStorage.getItem('boun-planner-state-v1:' + t) || 'null'); } catch {}
+        const pl = ps?.plans?.find(p => p.id === ps.active) ?? ps?.plans?.[0];
+        if (pl?.items?.length) { for (const it of pl.items) got.push(baseCode(it.id)); break; }
+      }
+      if (!got.length) return alert('Planlayıcıda kayıtlı bir plan bulunamadı.');
+      for (const c of got) if (!fs.rows.some(x => x.code === c)) fs.rows.push({ code: c, credit: credOf(c), grade: 'BB' });
+      save(); draw();
+    };
+    const prevHas = (fi, code) => !!code && (run.best.has(code) || st.future.slice(0, fi).some(f => f.rows.some(x => x.code === code)));
+    // Onur / yüksek onur mezuniyette GNO'ya göre verilir (md. 34): 3.00–3.49 onur, 3.50+ yüksek onur; normal sürede ve disiplin cezası almadan.
+    const honor = x => x == null ? null : x >= 3.5 ? h('span', { class: 'pill acc', title: 'Mezuniyette GNO 3.50 ve üstü yüksek onur (normal sürede, disiplin cezası almadan)' }, 'Yüksek onur düzeyi')
+      : x >= 3 ? h('span', { class: 'pill', title: 'Mezuniyette GNO 3.00–3.49 onur (normal sürede, disiplin cezası almadan)' }, 'Onur düzeyi') : null;
+    add(out,
+      sems.length ? h('div', { class: 'stats' },
+        h('div', null, h('b', null, f2(last?.gpa)), h('span', null, 'genel GNO')),
+        h('div', null, h('b', null, last?.totalC ?? 0), h('span', null, 'GNO kredisi')),
+        h('div', null, h('b', null, sems.length), h('span', null, 'dönem')),
+        endGpa != null ? h('div', null, h('b', null, f2(endGpa)), h('span', null, st.future.length > 1 ? 'planın sonunda' : 'bu dönemle')) : null) : null,
+      // ---- Bu dönem ve sonraki dönemler
+      h('h2', { class: 'sec' }, 'Bu dönem ve sonrası', h('small', null, 'alacağın dersler ve beklediğin notlar')),
+      (st.future.length ? st.future : [{ rows: [] }]).map((fs, fi) => {
+        if (!st.future.length) st.future.push(fs);
+        const r = plan[fi] ?? {};
+        return h('article', { class: 'card gsim' },
+          h('div', { class: 'gsh' }, h('b', null, semLabel(fi)),
+            st.future.length > 1 ? h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: () => { st.future.splice(fi, 1); save(); draw(); } }, 'Dönemi sil') : null),
+          fs.rows.length ? h('div', { class: 'grows' }, fs.rows.map((x, i) => h('div', { class: 'grow' },
+            h('input', { class: 'input', list: 'gnoCodes', value: x.code || x.name || '', placeholder: 'Ders kodu (ör. MATH 102)', title: x.name || '',
+              onchange: e => { const v = e.target.value.trim(); if (/^[A-Z]{2,5}\s*\w{3}$/i.test(v)) { x.code = gpaCode(v); x.name = ''; x.credit = credOf(x.code) || x.credit; } else { x.code = ''; x.name = v; } save(); draw(); } }),
+            h('input', { class: 'input gcr', type: 'number', min: 0, step: 1, value: x.credit || '', placeholder: 'kredi', title: 'Kredi', onchange: e => { x.credit = +e.target.value || 0; save(); draw(); } }),
+            gradeSel(x.grade, g => { x.grade = g; save(); draw(); }),
+            prevHas(fi, x.code) ? h('span', { class: 'muted gnote' }, 'tekrar: eski notun yerine geçer') : h('span', { class: 'gnote muted' }, x.code ? '' : 'seçmeli'),
+            h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sil', onclick: () => { fs.rows.splice(i, 1); save(); draw(); } }, '×')))) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders ekle, hazır bölüm programı seç ya da planlayıcıdaki planını getir.'),
+          h('div', { class: 'gbtns' },
+            h('button', { class: 'btn small', type: 'button', onclick: () => { fs.rows.push({ code: '', credit: 0, grade: 'BB' }); save(); draw(); } }, '+ Ders ekle'),
+            currSel(fs),
+            fi === 0 ? h('button', { class: 'btn small', type: 'button', onclick: () => pullPlan(fs) }, 'Planımdaki dersleri getir') : null,
+            fs.rows.length ? h('button', { class: 'btn small', type: 'button', onclick: () => { fs.rows = []; save(); draw(); } }, 'Temizle') : null),
+          r.credits ? h('div', { class: 'gres' },
+            h('div', null, h('span', { class: 'muted' }, 'Dönem ortalaması'), h('b', null, f2(r.spa))),
+            h('div', null, h('span', { class: 'muted' }, 'Dönem sonunda GNO'), h('b', null, f2(r.gpa)), honor(r.gpa),
+              (fi ? plan[fi - 1]?.gpa : last?.gpa) != null && r.gpa != null ? (d => h('span', { class: d >= 0 ? 'gup' : 'gdown' }, `${d >= 0 ? '+' : ''}${f2(d)}`))(r.gpa - (fi ? plan[fi - 1].gpa : last.gpa)) : null)) : null);
+      }),
+      h('button', { class: 'gaddsem', type: 'button', onclick: () => { st.future.push({ rows: [] }); save(); draw(); } }, '+ Sonraki dönemi ekle'),
+      Cs ? (() => {
+        const tin = h('input', { class: 'input gcr', type: 'number', min: 0, max: 4, step: 0.01, value: st.target, placeholder: '3.00', onchange: e => { st.target = e.target.value; save(); draw(); } });
+        const T = +st.target; const span = st.future.filter(f => f.rows.length).length > 1 ? 'planladığın dönemlerde' : 'bu dönem';
+        let msg = 'Bir hedef GNO yaz.';
+        if (T > 0) { const need = (T * (Cb + Cs) - Pb) / Cs; msg = need > 4 ? `Bu derslerle ${f2(T)} olmuyor (gereken ${f2(need)} > 4.00).` : need <= 0 ? `${span[0].toUpperCase() + span.slice(1)} ne alırsan al ${f2(T)} üstünde kalıyorsun.` : `GNO ${f2(T)} için ${span} en az ${f2(need)} ortalama gerekiyor.`; }
+        return h('article', { class: 'card gtarget' }, h('span', { class: 'muted' }, 'Hedef GNO'), tin, h('span', null, msg));
+      })() : null,
+      // ---- Dönemler
+      sems.length ? [h('h2', { class: 'sec' }, 'Dönemler', h('small', null, 'notu değiştirip "ya şöyle olsaydı" diye bakabilirsin')),
+        ...[...sems].map((sm, i) => [sm, run.per[i], i]).reverse().map(([sm, r, i]) => h('article', { class: 'card gsem' },
+          h('div', { class: 'gsh' }, h('b', null, sm.term || 'Son dönem (başlığı kopyalanmamış)'),
+            h('span', null, `SPA ${f2(r.spa)} · GNO ${f2(r.gpa)}`), honor(r.gpa),
+            sm.gpa != null && r.gpa != null && !Object.keys(st.edits).some(k => k.startsWith(sm.term + '|')) ? h('span', { class: Math.abs(sm.gpa - r.gpa) < 0.006 ? 'gok' : 'gwarn', title: 'OBİKAS\'taki GPA ile karşılaştırma' }, Math.abs(sm.gpa - r.gpa) < 0.006 ? 'OBİKAS ile aynı' : `OBİKAS: ${f2(sm.gpa)}`) : null),
+          h('div', { class: 'grows' }, sm.rows.map(row => {
+            const key = `${sm.term}|${row.code}`, g = st.edits[key] ?? row.grade;
+            const later = sems.slice(i + 1).some(s2 => s2.rows.some(x => x.code === row.code && (st.edits[`${s2.term}|${x.code}`] ?? x.grade) in GP));
+            return h('div', { class: `grow${later ? ' gold' : ''}`, title: later ? 'Sonra tekrar alındı; GNO\'ya son not giriyor' : '' },
+              h('span', { class: 'gcode' }, row.code), h('span', { class: 'gname' }, titleCase(row.name)), h('span', { class: 'muted' }, `${row.credit} kr`),
+              !demo && (row.grade in GP || st.edits[key]) ? gradeSel(g, v => { if (v === row.grade) delete st.edits[key]; else st.edits[key] = v; save(); draw(); }) : h('span', { class: 'muted' }, row.grade || 'not yok'),
+              st.edits[key] ? h('span', { class: 'gedit' }, `asıl: ${row.grade || '—'}`) : null);
+          })))),
+        Object.keys(st.edits).length ? h('button', { class: 'btn small', type: 'button', style: 'margin-top:10px', onclick: () => { st.edits = {}; save(); draw(); } }, 'Değiştirdiğim notları geri al') : null] : null,
+      h('p', { class: 'muted', style: 'font-size:13px;margin-top:20px' }, 'Notlar: AA 4 · BA 3.5 · BB 3 · CB 2.5 · CC 2 · DC 1.5 · DD 1 · F 0. P (geçer) notu alınan dersin kredisi tamamlanır ama ortalamaya girmez; W ve NC de ortalamaya girmez. Tekrar edilen derste son not geçerlidir. Onur ve yüksek onur mezuniyetteki GNO\'ya göre verilir: 3.00–3.49 onur, 3.50 ve üstü yüksek onur (normal sürede bitirmek ve disiplin cezası almamak şartıyla). Kaynak: Boğaziçi Üniversitesi Lisans Eğitim-Öğretim Yönetmeliği, madde 23, 27, 28 ve 34. Yapıştırdığın transkript sadece bu tarayıcıda kalır, hiçbir yere gönderilmez.'),
+      h('datalist', { id: 'gnoCodes' }, allCodes.map(c => h('option', { value: c }))));
+  };
+  add(view,
+    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, 'Çok dönemlik'),
+    h('h1', { class: 'title' }, 'GNO hesaplayıcı'),
+    h('article', { class: 'card gpaste' },
+      h('p', { style: 'margin:0 0 8px' }, h('a', { href: 'https://registration.bogazici.edu.tr/', target: '_blank', rel: 'noopener' }, 'registration.bogazici.edu.tr'), "'de (OBİKAS) ", h('b', null, 'Academic Records'), ' sayfasını aç, ', h('b', null, 'Ctrl+A'), ' ile hepsini seç, ', h('b', null, 'Ctrl+C'), ' ile kopyala ve buraya yapıştır. Bütün dönemler, krediler ve notlar kendiliğinden okunur. Ekran görüntüsü de olur: dosyayı seç ya da görüntüyü kutuya yapıştır.'),
+      ta,
+      h('div', { class: 'gbtns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { st.txt = ta.value; st.edits = {}; save(); draw(); } }, 'Oku'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => fileIn.click(), title: 'Transkriptin ekran görüntüsünü seç ya da kutuya yapıştır' }, 'Ekran görüntüsünden oku'), fileIn,
+        h('button', { class: 'btn small', type: 'button', onclick: () => { ta.value = ''; st.txt = ''; st.edits = {}; save(); draw(); } }, 'Transkripti sil')),
+      ocrMsg),
+    out);
+  ta.addEventListener('paste', e => {
+    const img = [...(e.clipboardData?.items ?? [])].find(it => it.type.startsWith('image/'));
+    if (img) { e.preventDefault(); return fromImage(img.getAsFile()); }
+    setTimeout(() => { st.txt = ta.value; st.edits = {}; save(); draw(); }, 0);
+  });
+  draw();
+}
+
+// =====================================================================
+// Görünüm: ÇAP / Yan Dal / Yatay Geçiş
+// =====================================================================
+// DATA.apply = { news: [[tarih, başlık, link, tür (cap|yandal|yatay), [[ad, pdf]], başvuru tarihleri]],
+//                transfer: { t: başlık, url, rows: [{ f, p, u, k2, k3, kt, gno, tno, diger, iletisim }] } } (her gün)
+// DATA.apply.quota = { cap|yandal|yatay: { src: [tarih, duyuru, duyuru linki, pdf, başvuru tarihi], rows } }:
+// okulun "Kontenjan ve Başvuru Koşulları" PDF'lerinden bot tarafından okunan tablolar (iki saatte bir kontrol edilir).
+const trT = s => String(s ?? '').toLocaleLowerCase('tr').replace(/(^|[\s(/&-])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase('tr')).replace(/ (Ve|İle) /g, (m, w) => ` ${w.toLocaleLowerCase('tr')} `);
+function renderApply(view) {
+  document.title = 'ÇAP / Yan Dal / Yatay Geçiş · BOUN Intelligence';
+  const A = DATA.apply ?? {}, news = A.news ?? [], tr = A.transfer ?? {}, Q = A.quota ?? {};
+  const KIND = { cap: 'Çift Ana Dal', yandal: 'Yan Dal', yatay: 'Yatay Geçiş' };
+  const st = { k: '', q: '', f: '', g: store.get('bi-gnomine') || '', m: store.get('bi-anadal') || '', z: store.get('bi-hidezero') === '1' };
+  const gnum = x => parseFloat(String(x).replace(',', '.')) || 0;
+  const capRows = Q.cap?.rows ?? [], ydRows = Q.yandal?.rows ?? [];
+  const yRows = Q.yatay?.rows?.length
+    ? Q.yatay.rows.map(r => ({ f: r[0], p: trT(r[1]), from: r[2], k2: r[3], k3: r[4], gno: r[5], yks: r[6], kredi: r[7], tno: r[8], diger: r[9], belge: r[10], iletisim: r[11] }))
+    : (tr.rows ?? []);
+  const majors = [...new Set([...capRows.flatMap(r => [r[1], ...r[2]]), ...(Q.yatay?.rows ?? []).map(r => r[1])])].filter(x => x && !/^tüm/i.test(x)).sort((a, b) => a.localeCompare(b, 'tr'));
+  const facs = [...new Set([...capRows, ...ydRows].map(r => r[0]).concat(yRows.map(r => r.f)))].filter(Boolean);
+  const chips = h('div', { class: 'chips scrollx' }), facChips = h('div', { class: 'chips scrollx', style: 'margin-top:8px' });
+  const out = h('div'), qBox = h('div');
+  const majorSel = h('select', { class: 'gsel', onchange: e => { st.m = e.target.value; store.set('bi-anadal', st.m); drawRows(); } },
+    h('option', { value: '' }, 'Hepsi'), majors.map(m => h('option', { value: m }, trT(m))));
+  majorSel.value = st.m;
+  const ctl = h('div', { class: 'qctl' },
+    h('input', { class: 'input', type: 'search', placeholder: 'Program ara', value: st.q, oninput: e => { st.q = e.target.value; drawRows(); } }),
+    majors.length ? h('label', { class: 'qlbl' }, 'Ana dalım', majorSel) : null,
+    h('label', { class: 'qlbl' }, 'GNO\'m', h('input', { class: 'input', type: 'number', step: 0.01, min: 0, max: 4, value: st.g, style: 'width:90px', oninput: e => { st.g = e.target.value; store.set('bi-gnomine', st.g); drawRows(); } })),
+    h('label', { class: 'qlbl qchk' }, h('input', { type: 'checkbox', checked: st.z, onchange: e => { st.z = e.target.checked; store.set('bi-hidezero', st.z ? '1' : ''); drawRows(); } }), 'Kontenjanı 0 olanları gizle'));
+  const draw = () => {
+    chips.replaceChildren(...[['', 'Hepsi'], ...Object.entries(KIND)].map(([k, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(st.k === k), onclick: () => { st.k = k; draw(); } }, l)));
+    facChips.replaceChildren(...[['', 'Bütün fakülteler'], ...facs.map(f => [f, f.replace(' Fakültesi', '')])].map(([f, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(st.f === f), onclick: () => { st.f = f; draw(); } }, l)));
+    const list = news.filter(x => !st.k || x[3] === st.k);
+    const today = isoIST();
+    const fresh = list.filter(x => /koşul|kontenjan|başvuru/i.test(x[1]) && !/sonuç|kabul/i.test(x[1]) && isoDiff(today, x[0]) <= 120).slice(0, 6);
+    const results = list.filter(x => !fresh.includes(x)).slice(0, 12);
+    const card = ([d, t, u, k, pdfs, when]) => h('article', { class: 'card applycard' },
+      h('div', { class: 'ahead' }, h('span', { class: 'pill' }, KIND[k]), h('span', { class: 'muted' }, fmtISO(d, { day: 'numeric', month: 'long', year: 'numeric' }))),
+      h('a', { class: 'atitle', href: u, target: '_blank', rel: 'noopener' }, t),
+      when ? h('div', { class: 'awhen' }, h('b', null, 'Başvuru: '), when) : null,
+      pdfs.length ? h('div', { class: 'notes' }, pdfs.map(([l, href]) => h('a', { class: 'sylbtn', href, target: '_blank', rel: 'noopener', html: SYL_ICON + escH(l.replace(/\.pdf$/i, '')) }))) : null);
+    out.replaceChildren();
+    add(out,
+      fresh.length ? [h('h2', { class: 'sec' }, 'Güncel başvurular', h('small', null, 'koşullar ve kontenjanlar, resmi PDF')), h('div', { class: 'grid-cards applygrid' }, fresh.map(card))] : h('p', { class: 'muted' }, 'Şu an açık bir başvuru duyurusu yok.'),
+      capRows.length || ydRows.length || yRows.length ? [
+        h('h2', { class: 'sec' }, 'Program program kontenjanlar', h('small', null, 'resmi PDF\'lerden otomatik okunur')),
+        ctl, facChips, qBox] : null,
+      results.length ? [h('h2', { class: 'sec' }, 'Sonuçlar ve önceki duyurular'), h('div', { class: 'list wrap' }, results.map(([d, t, u, k, pdfs]) => h('a', { href: pdfs[0]?.[1] || u, target: '_blank', rel: 'noopener', title: t },
+        h('span', { class: 'k' }, fmtISO(d, { day: 'numeric', month: 'short' })), h('span', { class: 'v' }, t), h('span', { class: 'x' }, KIND[k] + (pdfs.length ? ' · PDF' : '')))))] : null,
+      h('p', { class: 'muted', style: 'font-size:13px;margin-top:20px' }, 'Duyurular bogazici.edu.tr\'den iki saatte bir kontrol edilir. Yeni bir "Kontenjan ve Başvuru Koşulları" PDF\'i yayımlanınca metne çevrilip yukarıdaki tablolara dökülür. Tablolar PDF\'ten otomatik okunduğu için başvurmadan önce resmi PDF\'e de bak; PDF\'lerin kopyası burada tutulmaz.'));
+    drawRows();
+  };
+  function drawRows() {
+    qBox.replaceChildren();
+    const my = gnum(st.g), mm = st.m ? fold(st.m) : '';
+    const hit = (f, text) => (!st.f || f === st.f) && (!st.q || fold(text).includes(fold(st.q)));
+    const gtag = need => { const n = gnum(need); return my && n ? h('span', { class: my >= n ? 'gok' : 'gwarn' }, my >= n ? 'GNO yetiyor' : 'GNO yetmiyor') : null; };
+    const kon = k => +k > 0 ? h('b', { class: 'qk' }, `${k} kişi`) : h('span', { class: 'qk0' }, 'kontenjan yok');
+    const more = (label, text) => text && text.trim() !== '-' ? h('details', { class: 'qmore' }, h('summary', null, label), h('p', null, text)) : null;
+    const contact = t => t ? h('p', { class: 'qile' }, t) : null;
+    const src = s => s ? h('p', { class: 'muted qsrc' }, h('a', { href: s[3], target: '_blank', rel: 'noopener' }, 'Resmi PDF'), ` · ${fmtISO(s[0], { day: 'numeric', month: 'long', year: 'numeric' })} duyurusu`, s[4] ? [' · ', h('b', null, 'Başvuru: '), s[4]] : null) : null;
+    const section = (title, s, cards, note) => add(qBox, h('h3', { class: 'qh' }, title, h('small', null, `${cards.length} program`)), src(s), note,
+      cards.length ? h('div', { class: 'grid-cards trgrid' }, cards) : h('p', { class: 'muted' }, 'Eşleşen program yok.'));
+    if ((!st.k || st.k === 'cap') && capRows.length) {
+      const groups = new Map();
+      for (const r of capRows) {
+        const key = r[0] + '|' + r[1];
+        const g = groups.get(key) ?? (groups.set(key, { f: r[0], p: r[1], rows: [], aci: '', ile: '' }), groups.get(key));
+        g.rows.push({ ana: r[2], k: r[3], gno: r[4] });
+        g.aci ||= r[5]; g.ile ||= r[6];
+      }
+      const cards = [...groups.values()].flatMap(g => {
+        const rows = g.rows.filter(x => (!mm || x.ana.some(a => fold(a) === mm)) && (!st.z || +x.k > 0));
+        if (!rows.length || !hit(g.f, `${g.p} ${g.f} ${g.rows.flatMap(x => x.ana).join(' ')}`)) return [];
+        return [h('article', { class: 'card trow qcard' },
+          h('div', { class: 'trh' }, h('b', null, trT(g.p)), h('span', { class: 'muted' }, g.f)),
+          h('div', { class: 'qrows' }, h('span', { class: 'qhd' }, 'Ana dal'), h('span', { class: 'qhd' }, 'Kontenjan'), h('span', { class: 'qhd' }, 'GNO'),
+            rows.map(x => [h('span', null, x.ana.map(trT).join(', ')), kon(x.k), h('span', null, x.gno, ' ', gtag(x.gno))])),
+          more('Açıklama ve ek koşullar', g.aci), contact(g.ile))];
+      });
+      section('Çift ana dal', Q.cap.src, cards, mm ? h('p', { class: 'muted qsrc' }, `${trT(st.m)} öğrencilerinin başvurabildiği programlar.`) : null);
+    }
+    if ((!st.k || st.k === 'yandal') && ydRows.length) {
+      const cards = ydRows.filter(r => (!mm || r[2].some(a => /^tüm/i.test(a) || fold(a) === mm)) && (!st.z || +r[3] > 0) && hit(r[0], `${r[1]} ${r[0]}`))
+        .map(r => h('article', { class: `card trow qcard${my && gnum(r[4]) > my ? ' tno' : ''}` },
+          h('div', { class: 'trh' }, h('b', null, trT(r[1])), h('span', { class: 'muted' }, r[0]), gtag(r[4])),
+          h('div', { class: 'trs' }, kon(r[3]), h('span', null, h('b', null, 'GNO '), r[4] || '—'), h('span', { class: 'muted' }, r[2].map(a => /^tüm/i.test(a) ? 'Bütün ana dallar' : trT(a)).join(', '))),
+          more('Açıklama ve ek koşullar', r[5]), contact(r[6])));
+      section('Yan dal', Q.yandal.src, cards);
+    }
+    if ((!st.k || st.k === 'yatay') && yRows.length) {
+      const cards = yRows.filter(r => (!st.z || +r.k2 > 0 || +r.k3 > 0) && hit(r.f, `${r.p} ${r.f}`)).map(r => {
+        const ok = my && gnum(r.gno) ? my >= gnum(r.gno) : null;
+        return h('article', { class: `card trow${ok === false ? ' tno' : ''}` },
+          h('div', { class: 'trh' }, r.u ? h('a', { href: r.u, target: '_blank', rel: 'noopener' }, h('b', null, r.p)) : h('b', null, r.p), h('span', { class: 'muted' }, r.f), gtag(r.gno)),
+          h('div', { class: 'trs' },
+            h('span', null, h('b', null, '2. sınıf '), +r.k2 > 0 ? `${r.k2} kişi` : (r.k2 ?? 'yok')),
+            h('span', null, h('b', null, '3. sınıf '), +r.k3 > 0 ? `${r.k3} kişi` : (r.k3 ?? 'yok')),
+            h('span', null, h('b', null, 'GNO '), String(r.gno || '—').replace('/4.00', '')),
+            r.tno ? h('span', null, h('b', null, 'TNO '), String(r.tno).replace('/4.00', '')) : null,
+            r.yks && r.yks !== '-' ? h('span', null, h('b', null, 'YKS sırası '), r.yks) : null),
+          r.from ? h('p', { class: 'tdig' }, h('b', null, 'Kimler başvurabilir: '), r.from) : null,
+          more('Ek koşullar ve belgeler', [r.diger, r.kredi, r.belge].filter(x => x && x !== '-').join('\n\n')),
+          contact(r.iletisim));
+      });
+      section('Kurum içi yatay geçiş', Q.yatay?.rows?.length ? Q.yatay.src : null, cards, Q.yatay?.rows?.length ? null
+        : h('p', { class: 'muted qsrc' }, 'Bu tablo ', h('a', { href: tr.url, target: '_blank', rel: 'noopener' }, 'adaylar.bogazici.edu.tr'), ' arşivindeki son listeden; bu dönemin kesin koşulları için yukarıdaki güncel PDF\'e bak.'));
+    }
+  }
+  add(view,
+    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, 'Başvuru koşulları ve kontenjanlar'),
+    h('h1', { class: 'title' }, 'ÇAP, Yan Dal ve Yatay Geçiş'),
+    h('div', { class: 'calfilters' }, h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Göster'), chips)),
+    out);
+  draw();
+}
+
+// =====================================================================
+// Görünüm: Ring (mekik) saatleri
+// =====================================================================
+// DATA.ring = [{ id, t, stops: [[tür, durak]], times: [[SS:DD, [gün]]], rings: [[başlangıç, bitiş, dakika]] }] (mekik.bogazici.edu.tr, her gün)
+const MEKIK_URL = 'https://mekik.bogazici.edu.tr/';
+const RING_ORDER = ['Güney Meydan', 'Etiler Kapı', 'Kuzey Kampüs', 'Hisar Kampüs', 'Anadolu Hisarı Kampüs', 'Kandilli Kampüs', 'Kilyos Kampüs', 'Zekeriyaköy'];
+const TRDAY = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+const hmMin = x => +x.slice(0, 2) * 60 + +x.slice(3);
+const minHm = n => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
+const durTxt = n => n <= 0 ? 'şimdi' : n < 60 ? `${n} dk` : `${Math.floor(n / 60)} sa${n % 60 ? ` ${n % 60} dk` : ''}`;
+// Bir güzergâhın bütün kalkışları: [{ m: dakika, days: [gün] }]; "her 5 dakikada bir" aralıkları tek tek açılır.
+function ringTimes(r) {
+  const out = new Map();
+  for (const [a, b, step] of r.rings) for (let m = hmMin(a); m <= hmMin(b); m += step) out.set(m, out.get(m) ?? []);
+  for (const [t, days] of r.times) out.set(hmMin(t), days);
+  return [...out].map(([m, days]) => ({ m, days })).sort((x, y) => x.m - y.m);
+}
+let ringTimer = null;
+function renderRing(view) {
+  document.title = 'Ring saatleri · BOUN Intelligence';
+  const routes = DATA.ring ?? [];
+  const origin = r => r.stops[0]?.[1] ?? '';
+  const camps = [...new Set(routes.flatMap(r => r.stops.map(x => x[1])))].sort((a, b) => (RING_ORDER.indexOf(a) + 1 || 99) - (RING_ORDER.indexOf(b) + 1 || 99));
+  let cur = camps.includes(store.get('bi-ring')) ? store.get('bi-ring') : camps[0];
+  const chips = h('div', { class: 'chips scrollx ringcamps' });
+  const out = h('div', { id: 'ringPage' });
+  const card = (r, passing) => {
+    const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
+    const ist = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', hour: 'numeric', minute: 'numeric', weekday: 'short', hourCycle: 'h23' }).formatToParts(now).reduce((o, x) => (o[x.type] = x.value, o), {});
+    const nm = +ist.hour * 60 + +ist.minute, today = TRDAY[['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(ist.weekday)];
+    void nowM;
+    const all = ringTimes(r), runs = x => !x.days.length || x.days.includes(today);
+    const nextI = all.findIndex(x => x.m >= nm && runs(x));
+    const next = all[nextI], after = all.slice(nextI + 1).find(runs);
+    const dest = r.stops.at(-1)[1], via = r.stops.slice(1, -1).map(x => x[1]);
+    const times = h('div', { class: 'rtimes' });
+    all.forEach((x, i) => {
+      const prev = all[i - 1];
+      if (prev && x.m - prev.m >= 60) times.append(h('span', { class: 'rgap' }, `ara · ${minHm(prev.m)} → ${minHm(x.m)} arası servis yok`));
+      times.append(h('span', { class: `rt${x.m < nm ? ' past' : ''}${x === next ? ' next' : ''}${runs(x) ? '' : ' off'}`, title: x.days.length ? `Sadece ${x.days.join(', ')}` : '' }, minHm(x.m), x.days.length ? h('small', null, ` ${x.days.length === 5 && x.days[0] === 'Pzt' ? 'hafta içi' : x.days.join(' ')}`) : null));
+    });
+    return h('article', { class: 'card ringcard' },
+      h('div', { class: 'rhead' }, h('b', null, passing ? `${origin(r)} → ${dest}` : `→ ${dest}`),
+        h('span', { class: 'muted' }, passing ? `${cur} buradan geçer (saatler ${origin(r)} kalkışı)` : via.length ? `${via.join(', ')} üzerinden` : 'aktarmasız')),
+      h('div', { class: 'rnext' }, next
+        ? [h('span', { class: 'rbig' }, minHm(next.m)), h('span', { class: 'rin' }, durTxt(next.m - nm) + (next.m - nm > 0 ? ' sonra' : '')), after ? h('span', { class: 'muted' }, `sonraki ${minHm(after.m)}`) : null]
+        : [h('span', { class: 'rbig off' }, 'Bugün servis kalmadı'), all.length ? h('span', { class: 'muted' }, `ilk sefer ${minHm(all[0].m)}${all[0].days.length ? ` (${all[0].days.join(', ')})` : ''}`) : null]),
+      r.rings.length ? h('p', { class: 'muted rnote' }, r.rings.map(([a, b, st]) => `${a}–${b} arası her ${st} dakikada bir`).join(' · ')) : null,
+      times);
+  };
+  const draw = () => {
+    chips.replaceChildren(...camps.map(c => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(c === cur), onclick: () => { cur = c; store.set('bi-ring', c); draw(); } }, c.replace(/ Kampüs$/, ''))));
+    const from = routes.filter(r => origin(r) === cur), pass = routes.filter(r => origin(r) !== cur && r.stops.slice(1, -1).some(x => x[1] === cur));
+    out.replaceChildren();
+    add(out,
+      from.length ? h('div', { class: 'grid-cards ringgrid' }, from.map(r => card(r, false))) : h('p', { class: 'muted' }, `${cur} kalkışlı servis yok.`),
+      pass.length ? [h('h2', { class: 'sec' }, 'Buradan geçenler', h('small', null, 'ara durak')), h('div', { class: 'grid-cards ringgrid' }, pass.map(r => card(r, true)))] : null);
+  };
+  add(view,
+    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, 'Mekik servisleri · ücretsiz'),
+    h('h1', { class: 'title' }, 'Ring saatleri'),
+    routes.length ? [h('p', { class: 'muted', style: 'margin:4px 0 10px' }, 'Nereden biniyorsun?'), chips, out] : h('p', { class: 'muted' }, 'Ring saatleri henüz yok; yenileyici bir sonraki çalışmasında ekleyecek.'),
+    h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Saatler ', h('a', { href: MEKIK_URL, target: '_blank', rel: 'noopener' }, 'mekik.bogazici.edu.tr'),
+      " adresinden her gün alınır. Gün yazmayan seferler her gün gösterilir; hafta sonu, tatil ve sınav dönemlerinde değişebilir, emin olmak için mekik sitesine bak."));
+  if (routes.length) draw();
+  clearInterval(ringTimer);
+  ringTimer = setInterval(() => { if (!document.getElementById('ringPage')) return clearInterval(ringTimer); draw(); }, 30000);
+}
+
+const CAL_COLOR = { 'Eğitim-Öğretim': 'green', 'Kayıt': 'blue', 'İdari': 'gray', 'Başvuru': 'amber', 'YADYOK': 'purple' };
+const evTime = t => { const m = /\((?:saat\s*)?(\d{1,2})[:.](\d{2})(?:\s*[–-]\s*(\d{1,2})[:.](\d{2}))?\)|saat\s*(\d{1,2})[:.](\d{2})/i.exec(t);
+  return !m ? '' : m[5] ? `${pad(+m[5])}:${m[6]}` : `${pad(+m[1])}:${m[2]}` + (m[3] ? `–${pad(+m[3])}:${m[4]}` : ''); };
+function renderCalendar(view) {
+  document.title = 'Takvim ve duyurular · BOUN Intelligence';
+  const today = isoIST();
+  const evs = Object.values(DATA.cal ?? {}).map(([t, a, b, k, p]) => ({ t, a, b: b || a, k, u: TAKVIM_URL + p, tm: evTime(t), hol: /\(tatil\)/i.test(t) }))
+    .sort((x, y) => x.a.localeCompare(y.a) || (isoDiff(y.b, y.a) - isoDiff(x.b, x.a)) || x.t.localeCompare(y.t, 'tr'));
+  const kinds = [...new Set(evs.map(e => e.k).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'tr'));
+  const srcKeys = Object.keys(DATA.news?.items ?? {}).filter(k => DATA.news.items[k].length);
+  const st = { k: '', s: '', sel: today, mo: today.slice(0, 7) };
+  const shown = () => evs.filter(e => !st.k || e.k === st.k);
+  const phase = (e, day) => {
+    if (e.a === e.b) return e.tm || 'tüm gün';
+    const n = isoDiff(e.b, e.a) + 1;
+    return day === e.b ? 'son gün' : day === e.a ? `ilk gün · ${n} gün` : `${isoDiff(day, e.a) + 1}. gün · ${isoDiff(e.b, day)} gün kaldı`;
+  };
+  const evRow = (e, x) => h('a', { href: e.u, target: '_blank', rel: 'noopener', title: `${e.t} (akademik takvimde açılır)` },
+    h('span', { class: `k calk t-${e.hol ? 'hol' : CAL_COLOR[e.k] ?? 'pink'}` }, fmtRange(e.a, e.b === e.a ? '' : e.b)), h('span', { class: 'v' }, e.t), h('span', { class: 'x' }, x));
+
+  // ---- Filtreler (en üstte): takvim türü ve duyuru kaynağı
+  const fTypes = h('div', { class: 'chips scrollx' }), fSrc = h('div', { class: 'chips scrollx' });
+  const chip = (on, label, cls, fn) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on), onclick: fn }, cls ? h('i', { class: `dot t-${cls}` }) : null, label);
+  // Tek filtre: bir duyuru kaynağı seçilince sayfada sadece o kaynağın duyuruları kalır; bir takvim türü seçilince
+  // sadece o türün takvimi kalır; "Hepsi" ikisini birden gösterir.
+  const setF = (k, s) => { st.k = k; st.s = s; drawAll(); drawNews(); applyView(); };
+  const drawFilters = () => {
+    fTypes.replaceChildren(chip(!st.k && !st.s, 'Hepsi', '', () => setF('', '')),
+      ...kinds.map(k => chip(st.k === k, k, CAL_COLOR[k] ?? 'pink', () => setF(st.k === k ? '' : k, ''))));
+    fSrc.replaceChildren(chip(!st.s && !st.k, 'Hepsi', '', () => setF('', '')),
+      ...srcKeys.map(k => chip(st.s === k, DATA.news.src[k][0], '', () => setF('', st.s === k ? '' : k))));
+  };
+
+  // ---- Aylık takvim
+  const grid = h('div', { class: 'calwrap' });
+  const MAXL = matchMedia('(max-width: 700px)').matches ? 2 : 3;
+  const drawGrid = () => {
+    const first = st.mo + '-01', fdow = (new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7, start0 = isoAdd(first, -fdow);
+    const next = isoAdd(first, 32).slice(0, 7) + '-01', weeks = Math.ceil((fdow + isoDiff(next, first)) / 7);
+    const list = shown();
+    const rows = [];
+    for (let w = 0; w < weeks; w++) {
+      const ws = isoAdd(start0, w * 7), we = isoAdd(ws, 6);
+      const inWeek = list.filter(e => e.a <= we && e.b >= ws);
+      const lanes = [], placed = [], more = Array(7).fill(0);
+      for (const e of inWeek) {
+        const c0 = Math.max(0, isoDiff(e.a, ws)), c1 = Math.min(6, isoDiff(e.b, ws));
+        let L = lanes.findIndex(end => end < c0);
+        if (L < 0) { L = lanes.length; lanes.push(-1); }
+        lanes[L] = c1;
+        if (L < MAXL) placed.push({ e, c0, c1, L }); else for (let c = c0; c <= c1; c++) more[c]++;
+      }
+      const nl = Math.min(lanes.length, MAXL);
+      const wk = h('div', { class: 'cal-week', style: `grid-template-rows: 26px ${nl ? `repeat(${nl}, 20px)` : ''} 8px` });
+      for (let i = 0; i < 7; i++) {
+        const d = isoAdd(ws, i);
+        wk.append(h('button', { type: 'button', class: `cal-day c${i + 1}${d.slice(0, 7) !== st.mo ? ' out' : ''}${d === today ? ' today' : ''}${d === st.sel ? ' sel' : ''}${list.some(e => e.hol && e.a <= d && d <= e.b) ? ' hol' : ''}`,
+          style: `grid-column:${i + 1};grid-row:1 / -1`, 'aria-label': fmtISO(d, { day: 'numeric', month: 'long', weekday: 'long' }),
+          onclick: () => { st.sel = d; if (d.slice(0, 7) !== st.mo) st.mo = d.slice(0, 7); drawGrid(); drawDay(); } },
+          h('span', { class: 'n' }, +d.slice(8)), more[i] ? h('span', { class: 'more' }, `+${more[i]}`) : null));
+      }
+      for (const { e, c0, c1, L } of placed)
+        wk.append(h('div', { class: `cal-bar t-${e.hol ? 'hol' : CAL_COLOR[e.k] ?? 'pink'}${e.a < ws ? ' cl' : ''}${e.b > we ? ' cr' : ''}`,
+          style: `grid-column:${c0 + 1} / ${c1 + 2};grid-row:${L + 2}`, title: `${e.t} · ${fmtRange(e.a, e.b === e.a ? '' : e.b)}` },
+          e.a >= ws || c0 === 0 ? `${e.tm && e.a === e.b ? e.tm + ' ' : ''}${e.t}` : ''));
+      rows.push(wk);
+    }
+    const moTitle = fmtISO(st.mo + '-15', { month: 'long', year: 'numeric' });
+    const shift = n => { st.mo = isoAdd(st.mo + '-15', n * 30).slice(0, 7); drawGrid(); };
+    grid.replaceChildren(
+      h('div', { class: 'cal-head' }, h('button', { class: 'btn small', type: 'button', 'aria-label': 'Önceki ay', onclick: () => shift(-1) }, '‹'),
+        h('b', { class: 'cal-title' }, moTitle), h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sonraki ay', onclick: () => shift(1) }, '›'),
+        h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: () => { st.mo = today.slice(0, 7); st.sel = today; drawGrid(); drawDay(); } }, 'Bugün')),
+      h('div', { class: 'cal-dow' }, ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map(x => h('span', null, x))), ...rows);
+  };
+
+  // ---- Seçili gün
+  const dayBox = h('div');
+  const drawDay = () => {
+    const l = shown().filter(e => e.a <= st.sel && st.sel <= e.b).sort((x, y) => (x.tm || '99').localeCompare(y.tm || '99'));
+    const rel = isoDiff(st.sel, today);
+    dayBox.replaceChildren(h('h2', { class: 'sec' }, fmtISO(st.sel, { day: 'numeric', month: 'long', weekday: 'long' }), h('small', null, rel ? relDays(rel) : 'bugün')),
+      l.length ? h('div', { class: 'list wrap caltoday' }, l.map(e => evRow(e, phase(e, st.sel)))) : h('p', { class: 'muted' }, st.k ? `Bu gün ${st.k} türünde etkinlik yok.` : 'Bu gün akademik takvimde bir şey yok.'));
+  };
+
+  // ---- Son duyurular
+  const nOut = h('div');
+  const drawNews = () => {
+    const items = (st.s ? [st.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k])).sort((x, y) => (y[0] || '').localeCompare(x[0] || '')).slice(0, st.s ? 30 : 40);
+    nOut.replaceChildren(newsList(items, !st.s),
+      st.s ? h('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' }, h('a', { href: DATA.news.src[st.s][1], target: '_blank', rel: 'noopener' }, `${DATA.news.src[st.s][0]} duyurularının tamamı ↗`)) : null);
+  };
+
+  // ---- Yaklaşanlar
+  const soonBox = h('div');
+  const drawSoon = () => {
+    const soon = shown().filter(e => e.a > today && isoDiff(e.a, today) <= 30);
+    soonBox.replaceChildren(...(soon.length ? [h('h2', { class: 'sec' }, 'Yaklaşanlar', h('small', null, '30 gün')), h('div', { class: 'list wrap' }, soon.map(e => evRow(e, `${relDays(isoDiff(e.a, today))}${e.tm ? ' · ' + e.tm : ''}`)))] : []));
+  };
+  const drawAll = () => { drawFilters(); drawGrid(); drawDay(); drawSoon(); };
+  const newsHead = h('h2', { class: 'sec' });
+  const calPart = h('div', null, ...(evs.length ? [grid, dayBox, soonBox] : [h('p', { class: 'muted' }, 'Akademik takvim verisi henüz yok; yenileyici bir sonraki çalışmasında ekleyecek.')]));
+  const newsPart = h('div', null, newsHead, nOut);
+  const applyView = () => {
+    calPart.hidden = !!st.s; newsPart.hidden = !!st.k || !srcKeys.length;
+    newsHead.replaceChildren(st.s ? `${DATA.news.src[st.s][0]} duyuruları` : 'Son duyurular',
+      h('small', null, st.s ? `${DATA.news.items[st.s].length} duyuru · resmi siteden` : 'bütün resmi sitelerden · iki saatte bir yenilenir'));
+  };
+
+  add(view,
+    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, fmtISO(today, { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' })),
+    h('h1', { class: 'title' }, 'Takvim ve duyurular'),
+    h('div', { class: 'calfilters' },
+      evs.length ? h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Takvim'), fTypes) : null,
+      srcKeys.length ? h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Duyurular'), fSrc) : null),
+    calPart, newsPart,
+    h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Başlıklar ve tarihler üniversitenin resmi sitelerinden alınır; içerik için bağlantıya tıkla. Kaynak: ',
+      h('a', { href: TAKVIM_URL, target: '_blank', rel: 'noopener' }, 'akademiktakvim.bogazici.edu.tr'), '. Duyurular iki saatte bir, takvim her gün yenilenir.'),
+  );
+  drawAll(); if (srcKeys.length) drawNews(); applyView();
+}
+
+// =====================================================================
+shell();
+addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+route();

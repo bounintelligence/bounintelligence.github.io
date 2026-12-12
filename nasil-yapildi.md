@@ -2,7 +2,7 @@
 
 **Site:** https://bounintelligence.github.io · **Tasarlayan ve geliştiren:** Ömer Cem Batırel
 
-BOUN Intelligence tek bir HTML dosyası (`index.html`): arayüz, bütün veri ve veriyi yeniden çeken Python betiği bu dosyanın içinde.
+BOUN Intelligence sunucusuz, statik bir sitedir: `index.html` (sayfa yapısı, CSS ve gömülü veri), `app.js` (arayüz kodu), `veri/` (ders açıklamaları ve hoca geçmişi) ve bunları yenileyen Python betiği `boun_refresh.py`.
 Sunucu, API ya da veritabanı yok; hangi derslik ne zaman boş, hoca nerede, ders hangi saatte gibi bütün sorgular tarayıcıda, gömülü veriden hesaplanır.
 Site bu depodan GitHub Pages ile yayınlanır; veri GitHub Actions ile kendiliğinden yenilenir.
 
@@ -12,7 +12,8 @@ Site bu depodan GitHub Pages ile yayınlanır; veri GitHub Actions ile kendiliğ
 |---|---|
 | `registration.boun.edu.tr` | Herkese açık ders programı sayfaları (Latin-5 HTML) |
 | `boun_refresh.py` | Python yenileyici (deponun kökünde): bölüm sayfalarını çeker, satırları ayrıştırır, diğer kaynakları ekler ve `index.html` ile `veri/` dosyalarını günceller |
-| `index.html` → `<script id="bi-data">` | Bütün veri bu JSON bloğunda; yenileyici sadece bu bloğu değiştirir |
+| `index.html` → `<script id="bi-data">` | Verinin büyük kısmı bu JSON bloğunda; yenileyici sadece bu bloğu değiştirir |
+| `app.js` | Arayüzün bütün JavaScript kodu (sayfalar, arama, planlayıcı, GNO, takvim…). `index.html` en sonda `app.js?v=<sürüm>` olarak yükler; `app.js` değişince bu sürüm (dosyanın SHA-1 özetinin ilk 10 hanesi) de güncellenir ki tarayıcılar eski kopyayı kullanmasın |
 | `veri/dersler/<BÖLÜM>.json`, `veri/hocalar.json` | Ders açıklamaları ve 2019–20'den bu yana dönem dönem hoca geçmişi. Gömülmez; ders ya da hoca sayfası açılınca sadece gereken dosya iner |
 | Tarayıcı | JSON'dan derslik / hoca / ders / planlayıcı indekslerini kurar |
 
