@@ -18,6 +18,8 @@ Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti tek bir sitede top
 
 **Ders Planlayıcı:** Gün ve saat seçip o aralıktaki dersleri bulma, çakışma kontrolü, çakışmasız taslak program önerisi, syllabus, ön koşul ve çıkmış sorular. Ömer Faruk Fidan'ın hazırladığı planlayıcının üstüne geliştirildi. (Ders listesi her sabah güncellenir.)
 
+**GNO Hesaplayıcı:** OBİKAS'taki transkript sayfası kopyalanıp yapıştırılınca ya da ekran görüntüsü verilince bütün dönemleri, dersleri, kredileri ve notları kendisi okur. Dönem ve genel GNO'yu hesaplar, tekrar edilen derslerde son notu sayar. Notlar değiştirilip denenebilir. Bu dönemin dersleri (ya da planlayıcıdaki plan) ve beklenen notlar girilince yeni GNO'yu ve hedef GNO için gereken ortalamayı gösterir. Transkript sadece kullanıcının tarayıcısında kalır.
+
 **Ring Saatleri:** Kampüs seçince oradan kalkan ringlerin bütün saatleri ve sıradaki ringin kaç dakika sonra kalktığı. (Her sabah mekik sitesinden güncellenir.)
 
 **Takvim ve Duyurular:** Akademik takvim aylık takvim olarak, birimlerin duyuruları tek listede. Duyurular Boğaziçi'nin resmi sitelerine linklidir. (Duyurular iki saatte bir, takvim her sabah güncellenir.)
