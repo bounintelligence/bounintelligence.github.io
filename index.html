@@ -825,6 +825,11 @@
   .applycard .ahead { display: flex; gap: 8px; align-items: center; font-size: 13px; }
   .applycard .atitle { font-weight: 800; color: var(--text); text-decoration: none; line-height: 1.35; }
   .applycard .atitle:hover { color: var(--primary); }
+  /* Uzun PDF adları kartın dışına taşmasın: alt satıra geçsin */
+  .applycard { min-width: 0; }
+  .applycard .notes { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+  .applycard .sylbtn { white-space: normal; max-width: 100%; align-items: flex-start; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
+  .applycard .sylbtn svg { flex: none; margin-top: 2px; }
   .applycard .awhen { font-size: 14px; }
   .qctl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .qctl input[type=search] { flex: 1; min-width: 180px; }
