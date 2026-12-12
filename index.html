@@ -4539,11 +4539,14 @@ function renderCalendar(view) {
   // ---- Filtreler (en üstte): takvim türü ve duyuru kaynağı
   const fTypes = h('div', { class: 'chips scrollx' }), fSrc = h('div', { class: 'chips scrollx' });
   const chip = (on, label, cls, fn) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on), onclick: fn }, cls ? h('i', { class: `dot t-${cls}` }) : null, label);
+  // Tek filtre: bir duyuru kaynağı seçilince sayfada sadece o kaynağın duyuruları kalır; bir takvim türü seçilince
+  // sadece o türün takvimi kalır; "Hepsi" ikisini birden gösterir.
+  const setF = (k, s) => { st.k = k; st.s = s; drawAll(); drawNews(); applyView(); };
   const drawFilters = () => {
-    fTypes.replaceChildren(chip(!st.k, 'Hepsi', '', () => { st.k = ''; drawAll(); }),
-      ...kinds.map(k => chip(st.k === k, k, CAL_COLOR[k] ?? 'pink', () => { st.k = st.k === k ? '' : k; drawAll(); })));
-    fSrc.replaceChildren(chip(!st.s, 'Hepsi', '', () => { st.s = ''; drawNews(); drawFilters(); }),
-      ...srcKeys.map(k => chip(st.s === k, DATA.news.src[k][0], '', () => { st.s = st.s === k ? '' : k; drawNews(); drawFilters(); })));
+    fTypes.replaceChildren(chip(!st.k && !st.s, 'Hepsi', '', () => setF('', '')),
+      ...kinds.map(k => chip(st.k === k, k, CAL_COLOR[k] ?? 'pink', () => setF(st.k === k ? '' : k, ''))));
+    fSrc.replaceChildren(chip(!st.s && !st.k, 'Hepsi', '', () => setF('', '')),
+      ...srcKeys.map(k => chip(st.s === k, DATA.news.src[k][0], '', () => setF('', st.s === k ? '' : k))));
   };
 
   // ---- Aylık takvim
@@ -4613,6 +4616,14 @@ function renderCalendar(view) {
     soonBox.replaceChildren(...(soon.length ? [h('h2', { class: 'sec' }, 'Yaklaşanlar', h('small', null, '30 gün')), h('div', { class: 'list wrap' }, soon.map(e => evRow(e, `${relDays(isoDiff(e.a, today))}${e.tm ? ' · ' + e.tm : ''}`)))] : []));
   };
   const drawAll = () => { drawFilters(); drawGrid(); drawDay(); drawSoon(); };
+  const newsHead = h('h2', { class: 'sec' });
+  const calPart = h('div', null, ...(evs.length ? [grid, dayBox, soonBox] : [h('p', { class: 'muted' }, 'Akademik takvim verisi henüz yok; yenileyici bir sonraki çalışmasında ekleyecek.')]));
+  const newsPart = h('div', null, newsHead, nOut);
+  const applyView = () => {
+    calPart.hidden = !!st.s; newsPart.hidden = !!st.k || !srcKeys.length;
+    newsHead.replaceChildren(st.s ? `${DATA.news.src[st.s][0]} duyuruları` : 'Son duyurular',
+      h('small', null, st.s ? `${DATA.news.items[st.s].length} duyuru · resmi siteden` : 'bütün resmi sitelerden · iki saatte bir yenilenir'));
+  };
 
   add(view,
     h('p', { class: 'eyebrow', style: 'margin-top:22px' }, fmtISO(today, { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' })),
@@ -4620,13 +4631,11 @@ function renderCalendar(view) {
     h('div', { class: 'calfilters' },
       evs.length ? h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Takvim'), fTypes) : null,
       srcKeys.length ? h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Duyurular'), fSrc) : null),
-    evs.length ? [grid, dayBox] : h('p', { class: 'muted' }, 'Akademik takvim verisi henüz yok; yenileyici bir sonraki çalışmasında ekleyecek.'),
-    srcKeys.length ? [h('h2', { class: 'sec' }, 'Son duyurular', h('small', null, 'resmi sitelerden · iki saatte bir yenilenir')), nOut] : null,
-    soonBox,
+    calPart, newsPart,
     h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Başlıklar ve tarihler üniversitenin resmi sitelerinden alınır; içerik için bağlantıya tıkla. Kaynak: ',
       h('a', { href: TAKVIM_URL, target: '_blank', rel: 'noopener' }, 'akademiktakvim.bogazici.edu.tr'), '. Duyurular iki saatte bir, takvim her gün yenilenir.'),
   );
-  drawAll(); if (srcKeys.length) drawNews();
+  drawAll(); if (srcKeys.length) drawNews(); applyView();
 }
 
 // =====================================================================
