@@ -1,0 +1,36 @@
+name: BOUN Intelligence verisini yenile
+on:
+  schedule:
+    - cron: '0 4 * * *'      # her gün 07:00 (İstanbul)
+    - cron: '30 4 * * 1'     # pazartesi 07:30: syllabus linklerini de tara
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Betiği HTML'den çıkar
+        run: |
+          python3 -c "import re;h=open('index.html',encoding='utf-8').read();open('boun_refresh.py','w',encoding='utf-8').write(re.search(r'id=.bi-refresher. type=.text/plain.>(.*?)</scr'+'ipt>',h,re.S)[1].strip()+'\n')"
+          python3 boun_refresh.py --test
+      - name: Veriyi yenile
+        run: |
+          if [ "${{ github.event.schedule }}" = "30 4 * * 1" ]; then
+            python3 boun_refresh.py index.html --syllabus
+          else
+            python3 boun_refresh.py index.html
+          fi
+      - name: Değiştiyse kaydet
+        run: |
+          rm -f boun_refresh.py index.html.bak
+          git config user.name "boun-intelligence-bot"
+          git config user.email "boun-intelligence-bot@users.noreply.github.com"
+          git add index.html
+          git diff --cached --quiet || git commit -m "BOUN Intelligence"
+          git push
