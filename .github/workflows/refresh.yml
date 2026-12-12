@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '0 4 * * *'      # her gün 07:00 (İstanbul)
     - cron: '30 4 * * 1'     # pazartesi 07:30: syllabus linklerini ve tüm Bounot notlarını da tara
-    - cron: '20 */2 * * *'   # iki saatte bir: sadece resmi duyurular (değişmediyse commit yok)
+    - cron: '20 */2 * * *'   # iki saatte bir: resmi duyurular ve ÇAP/yan dal/yatay kontenjan PDF'leri (değişmediyse commit yok)
   workflow_dispatch:
 permissions:
   contents: write
@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: PDF okuyucuyu kur
+        run: pip install --quiet pdfplumber
       - name: Betiği HTML'den çıkar
         run: |
           python3 -c "import re;h=open('index.html',encoding='utf-8').read();open('boun_refresh.py','w',encoding='utf-8').write(re.search(r'id=.bi-refresher. type=.text/plain.>(.*?)</scr'+'ipt>',h,re.S)[1].strip()+'\n')"

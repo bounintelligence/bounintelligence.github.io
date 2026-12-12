@@ -104,7 +104,8 @@ Seçilen tarihten önceki en son sınır karar verir; YADYOK'a özel satırlar s
 ### ÇAP, yan dal ve yatay geçiş
 
 - Duyurular: `bogazici.edu.tr/tr/announcements?Keyword=` ile "Çift Ana Dal", "Yan Dal" ve "Yatay Geçiş" aranır (`fetch_apply_news()`). Her duyurunun PDF ekleri ve "... tarihleri arasında" geçen başvuru tarihi alınır. PDF'ler sadece linklenir.
-- Kurum içi yatay geçiş tablosu: `adaylar.bogazici.edu.tr/tr-TR/Arsiv/<Ay><Yıl>/Kurum_Ici_Yatay_Gecis/iktisat` sayfaları en yeniden geriye doğru denenir (`fetch_transfer()`), ilk dolu sayfa okunur (`parse_transfer()`): program, kontenjan, GNO, TNO, ek şart, iletişim.
+- Kontenjan PDF'leri: duyurulardaki en yeni "Kontenjan ve Başvuru Koşulları" PDF'leri (ÇAP, yan dal, kurum içi yatay geçiş) indirilip pdfplumber ile metne çevrilir (`fetch_quotas()`, `parse_quota_pdf()`). ÇAP ve yan dal PDF'lerinde her satır program, ana dal, kontenjan, GNO, açıklama ve iletişimdir; alt alta yazılmış ana dal adları `split_majors()` ile ayrılır. Yatay geçiş PDF'inde her sayfada iki program yan yana durur, satır başlıklarına göre eşlenir. Aynı PDF bir kez okunur, sonraki çalışmalarda yeniden indirilmez; okunamazsa eski tablo korunur. Bu iş iki saatte bir çalışan duyuru kontrolünün (`--only-news`) içindedir, yani yeni bir PDF en geç iki saat içinde siteye düşer.
+- Kurum içi yatay geçiş tablosu (PDF okunamazsa yedek): `adaylar.bogazici.edu.tr/tr-TR/Arsiv/<Ay><Yıl>/Kurum_Ici_Yatay_Gecis/iktisat` sayfaları en yeniden geriye doğru denenir (`fetch_transfer()`), ilk dolu sayfa okunur (`parse_transfer()`): program, kontenjan, GNO, TNO, ek şart, iletişim.
 
 ### Ring (mekik) saatleri
 
@@ -147,8 +148,8 @@ tek tek yazılmış kalkış saatleri (gün kısıtıyla) ve "08:30 ile 19:00 ar
 ## GNO hesaplayıcı
 
 Tamamen tarayıcıda çalışır, sunucuya bir şey gitmez. `parseTranscript()` OBİKAS transkript metnini okur: her dönem "Semester : 2025/2026-1 ... GPA" satırıyla başlar, altındaki satırlar
-`ders.şube, ad, not, kredi, AKTS, tip, tekrar` sütunlarıdır (sekmeli ya da boşluklu). `gpaRun()` eskiden yeniye gider, tekrar edilen dersin son notunu sayar; harf notu olmayanlar (P, W, I, T) hesaba girmez.
-Ekran görüntüsü için Tesseract.js (İngilizce) sadece gerektiğinde jsDelivr'dan yüklenir; resim tarayıcıda okunur. Veriler `localStorage`'da `bi-gno-v2` anahtarında durur; kayıt yoksa uydurma notlu bir örnek gösterilir.
+`ders.şube, ad, not, kredi, AKTS, tip, tekrar` sütunlarıdır (sekmeli ya da boşluklu). `gpaRun()` eskiden yeniye gider, tekrar edilen dersin son notunu sayar. P (geçer) notunun kredisi tamamlanır ama ortalamaya girmez; W, I, T gibi işaretler de hesaba girmez (Lisans Eğitim-Öğretim Yönetmeliği md. 23, 27, 28). Onur ve yüksek onur rozeti GNO'ya göre gösterilir (md. 34: 3.00–3.49 onur, 3.50 ve üstü yüksek onur).
+Ekran görüntüsü için Tesseract.js (İngilizce) sadece gerektiğinde jsDelivr'dan yüklenir; resim tarayıcıda okunur. Veriler `localStorage`'da `bi-gno-v2` anahtarında durur. Kutunun gri yer tutucu yazısı uydurma notlu bir OBİKAS transkripti örneğidir; hesaba girmez.
 
 ## Ders planlayıcı
 
