@@ -1016,7 +1016,12 @@
   .stats div b { font-weight: 500; letter-spacing: -.02em; }
   .planner .ptitle { font-weight: 500; }
   .applycard .atitle { font-weight: 600; }
-  .app.side-mini .brand::before { font-weight: 600; }
+  .app.side-mini .brand::before { content: none; } /* dar menüde sadece beyin ikonu */
+  /* Logo yazısı menü genişliğine göre küçülür; menü daraltılınca kesilmez */
+  .side { container-type: inline-size; }
+  .brand { min-width: 0; }
+  .brand > span { min-width: 0; }
+  .side .brand b { font-size: clamp(11px, calc((100cqi - 62px) / 8.6), 18px); overflow: hidden; text-overflow: ellipsis; }
   /* Ders kodları, saatler ve etiketler: mono */
   .list .k, .week td .c, .section .sh b, .planner .card .code, .planner .item .code, .grow .gcode, .termtag, .eyebrow, .week thead th, .week.wv tbody th, .badge, .omni kbd, .planner .tl b, .rtimes .rt {
     font-family: var(--mono); font-weight: 500; letter-spacing: -.01em;
