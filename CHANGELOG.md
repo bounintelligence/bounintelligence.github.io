@@ -1,0 +1,64 @@
+# Changelog
+
+Every version of BOUN Intelligence and what changed in it. The data itself (schedules, finals, announcements and so on) updates automatically every day, so it is not listed here. This file only covers new features and design changes.
+
+## v1.8 (December 2026)
+
+- Announcement search on the Calendar and Announcements page: the search bar at the top finds a specific announcement or calendar date.
+- The site now keeps the last 60 announcements from each office instead of the last 14, so search reaches further back and keeps growing over time.
+- The README was rewritten in English, with the story behind the project and every data source.
+- This changelog was added.
+- Fixed the "BOUN Intelligence" logo text being cut off when the sidebar is narrow.
+
+## v1.7 (December 2026)
+
+- New look across the whole site: a warm paper theme in light and dark mode, Inter for the interface, EB Garamond for course descriptions, JetBrains Mono for course codes and times, sharp 4px corners and blue links.
+- The Erasmus/Exchange guide uses the same theme and has a slimmer header.
+- A playful brain icon for the browser tab, the logo, phone home screens and link previews.
+- The Python updater became its own file (`boun_refresh.py`) and the interface code moved to `app.js`.
+
+## v1.6 (December 2026)
+
+- Course pages show the official catalog description, plus a term-by-term list of who taught the course since 2019–20.
+- Instructor pages list every course the instructor has taught since 2019–20. Instructors who no longer teach get their own page as well.
+- Name variants of the same person in the registration archive are merged, and names are shown as first and last name.
+- This data lives in small per-department files and only downloads when a page needs it, so the first load stays light.
+
+## v1.5 (December 2026)
+
+- Course search covers the fall and spring catalogs at the same time, and every course is tagged with the terms it is offered in.
+- The course planner shows the campus of every class and warns about back-to-back classes on different campuses.
+- New planner time filter: "avoids the selection", for leaving out the hours you don't want.
+- Resizable planner panels and an adjustable planner height. Days with overlapping classes get wider columns so nothing gets squeezed.
+
+## v1.4 (December 2026)
+
+- The GPA calculator can plan any number of future semesters, fill a semester from your department's curriculum in one click, and follows the regulation for P (pass) grades and honor levels.
+- The GPA input box shows a made-up example transcript as a placeholder, so nobody's real grades are ever shown as a sample.
+- ÇAP, minor and internal transfer quota PDFs are read automatically and turned into program-by-program tables, with major and GPA filters. New PDFs are picked up within two hours.
+
+## v1.3 (December 2026)
+
+- New page: GPA calculator. Paste your Academic Records page or upload a screenshot, and it calculates semester and overall averages and the average needed for a target GPA.
+- New page: ÇAP, minor and internal transfer applications, with announcements, deadlines and official PDFs.
+- New page: shuttle times, with the next departure from each campus.
+- Mobile tab bar with the most used pages, plus a tile menu for all pages.
+- Anonymous visitor counts with Cloudflare Web Analytics.
+
+## v1.2 (December 2026)
+
+- New page: Calendar and Announcements, with the academic calendar as a monthly grid and announcements from many university offices, refreshed every two hours.
+- The empty classroom search uses the final exam schedule during finals and reads the academic calendar to know when classes are over.
+- Course pages show the final exam date, time and rooms, the prerequisites, and the courses each course unlocks.
+- International Office announcements on the Erasmus/Exchange page.
+- Course search results start with the codes that match what you typed.
+
+## v1.1 (December 2026)
+
+- Past exams and notes from Bounot and NoteKnock, linked on course pages, on instructor pages and inside the course planner.
+- Instructor e-mail addresses.
+- BOUN Passport stories and new filters on the Erasmus/Exchange guide (language, housing, scholarship), plus housing and scholarship information for the Erasmus partner schools.
+
+## v1.0
+
+- First version: empty classrooms, classroom schedules, instructor pages, course pages with syllabi, the course planner and the Erasmus/Exchange guide, with the course data refreshed every day.

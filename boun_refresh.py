@@ -823,7 +823,8 @@ def parse_announcements(page):
 
 
 def fetch_news(old, delay=0.7):
-    """{'src': {anahtar: [ad, liste]}, 'items': {anahtar: son ~14 duyuru}}; okunamayan birimin eski listesi korunur."""
+    """{'src': {anahtar: [ad, liste]}, 'items': {anahtar: son 60 duyuru}}; yeni duyurular eskilerin üstüne eklenir,
+    okunamayan birimin eski listesi korunur. Liste sitedeki duyuru aramasında kullanılır."""
     items = {}
     for key, name, url in NEWS_SOURCES:
         got = []
@@ -833,7 +834,14 @@ def fetch_news(old, delay=0.7):
                 time.sleep(delay)
         except Exception:
             got = []
-        items[key] = got[:14] or old.get('items', {}).get(key, [])
+        prev = old.get('items', {}).get(key, [])
+        if got:  # yeni gelenler + eskiden kalanlar (sitedeki arama için birimin son 60 duyurusu tutulur)
+            seen = {g[2] for g in got}
+            merged = got + [x for x in prev if x[2] not in seen]
+            merged.sort(key=lambda x: x[0] or '', reverse=True)
+            items[key] = merged[:60]
+        else:
+            items[key] = prev
     return {'src': {k: [n, u] for k, n, u in NEWS_SOURCES}, 'items': items}
 
 

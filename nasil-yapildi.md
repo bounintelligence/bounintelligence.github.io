@@ -90,6 +90,8 @@ Seçilen tarihten önceki en son sınır karar verir; YADYOK'a özel satırlar s
   Sitede aylık takvim olarak gösterilir: birden çok gün süren etkinlikler çizgi, başlıktaki saat (ör. `(10:00)`) etikette; güne basınca o günün bütün etkinlikleri; türe göre filtre.
 - Duyurular: üniversitenin içerik sistemindeki birimlerin `/announcements` listeleri (Boğaziçi, Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko, Spor). Sadece başlık, tarih ve link saklanır; içerik için resmi sayfa açılır.
 - Uluslararası İlişkiler duyuruları Erasmus/Exchange sayfasının üstünde de listelenir.
+- Her birimin son 60 duyurusu tutulur: yeni gelenler eskilerin üstüne eklenir (`fetch_news()`), böylece arama zamanla geriye doğru da çalışır.
+- Arama: bu sayfada üstteki arama çubuğu duyuruları ve akademik takvimi arar (`pageSearch`). Bütün kelimeler başlıkta (Türkçe harf farkı gözetmeden) geçmelidir; seçili takvim türü ya da duyuru kaynağı filtresine uyar. Takvim sonuçlarında önce yaklaşanlar gelir.
 
 ### Ön koşullar
 

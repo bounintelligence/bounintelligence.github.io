@@ -289,7 +289,9 @@ function route() {
   const more = document.querySelector('#tabbar .tabmore');
   if (more && !['bos', 'ders', 'plan', 'takvim'].includes(r.view)) more.setAttribute('aria-current', 'page');
   // Üstteki genel arama sadece derslik / hoca / ders sayfalarında; planlayıcı, Exchange ve rehberde gizli.
-  $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders'].includes(r.view);
+  $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders', 'takvim'].includes(r.view);
+  pageSearch = null;
+  q.placeholder = r.view === 'takvim' ? 'Duyuru ya da takvimde ara…  (burs, kayıt, final, yurt)' : Q_PH;
   const view = $('#view');
   view.replaceChildren();
   q.value = '';
@@ -317,8 +319,13 @@ const go = (hash, replace = false) => { if (!replace) return void (location.hash
 // ---------- Arama kutusu ----------
 let popSel = 0;
 const q = $('#q'), pop = $('#pop');
+// Bazı sayfalar üstteki arama çubuğunu kendi araması için kullanır (Takvim: duyuru ve takvim araması).
+// O sayfa pageSearch'ü ayarlar; route() her sayfa değişiminde sıfırlar.
+let pageSearch = null;
+const Q_PH = q.placeholder;
 function closePop() { pop.hidden = true; }
 function renderPop() {
+  if (pageSearch) { closePop(); return pageSearch(q.value); }
   const groups = state.term ? search(q.value, model()) : [];
   pop.replaceChildren();
   if (!q.value.trim()) return closePop();
@@ -341,7 +348,7 @@ q.addEventListener('keydown', e => {
     links[popSel]?.scrollIntoView({ block: 'nearest' });
   } else if (e.key === 'Enter' && links[popSel]) {
     location.hash = links[popSel].getAttribute('href'); q.value = ''; q.blur(); closePop();
-  } else if (e.key === 'Escape') { q.value = ''; q.blur(); closePop(); }
+  } else if (e.key === 'Escape') { q.value = ''; q.blur(); closePop(); pageSearch?.(''); }
 });
 document.addEventListener('click', e => { if (!$('#omni').contains(e.target)) closePop(); });
 document.addEventListener('keydown', e => {
@@ -2203,7 +2210,7 @@ function renderCalendar(view) {
     .sort((x, y) => x.a.localeCompare(y.a) || (isoDiff(y.b, y.a) - isoDiff(x.b, x.a)) || x.t.localeCompare(y.t, 'tr'));
   const kinds = [...new Set(evs.map(e => e.k).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'tr'));
   const srcKeys = Object.keys(DATA.news?.items ?? {}).filter(k => DATA.news.items[k].length);
-  const st = { k: '', s: '', sel: today, mo: today.slice(0, 7) };
+  const st = { k: '', s: '', sel: today, mo: today.slice(0, 7), q: '' };
   const shown = () => evs.filter(e => !st.k || e.k === st.k);
   const phase = (e, day) => {
     if (e.a === e.b) return e.tm || 'tüm gün';
@@ -2218,7 +2225,7 @@ function renderCalendar(view) {
   const chip = (on, label, cls, fn) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on), onclick: fn }, cls ? h('i', { class: `dot t-${cls}` }) : null, label);
   // Tek filtre: bir duyuru kaynağı seçilince sayfada sadece o kaynağın duyuruları kalır; bir takvim türü seçilince
   // sadece o türün takvimi kalır; "Hepsi" ikisini birden gösterir.
-  const setF = (k, s) => { st.k = k; st.s = s; drawAll(); drawNews(); applyView(); };
+  const setF = (k, s) => { st.k = k; st.s = s; drawAll(); if (srcKeys.length) drawNews(); applyView(); };
   const drawFilters = () => {
     fTypes.replaceChildren(chip(!st.k && !st.s, 'Hepsi', '', () => setF('', '')),
       ...kinds.map(k => chip(st.k === k, k, CAL_COLOR[k] ?? 'pink', () => setF(st.k === k ? '' : k, ''))));
@@ -2296,7 +2303,27 @@ function renderCalendar(view) {
   const newsHead = h('h2', { class: 'sec' });
   const calPart = h('div', null, ...(evs.length ? [grid, dayBox, soonBox] : [h('p', { class: 'muted' }, 'Akademik takvim verisi henüz yok; yenileyici bir sonraki çalışmasında ekleyecek.')]));
   const newsPart = h('div', null, newsHead, nOut);
+  // ---- Arama (üstteki çubuk): bütün duyurularda ve takvimde başlığa göre arar; seçili filtreye uyar.
+  const resBox = h('div');
+  const drawSearch = () => {
+    const toks = fold(st.q.trim()).split(/\s+/).filter(Boolean);
+    if (!toks.length) return resBox.replaceChildren();
+    const hit = t => { const f = fold(t); return toks.every(x => f.includes(x)); };
+    const news = st.k ? [] : (st.s ? [st.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k]))
+      .filter(x => hit(`${x[1]} ${DATA.news.src[x.at(-1)]?.[0] ?? ''}`)).sort((x, y) => (y[0] || '').localeCompare(x[0] || ''));
+    const cal = st.s ? [] : shown().filter(e => hit(`${e.t} ${e.k}`)).sort((x, y) => (x.b < today) - (y.b < today) || x.a.localeCompare(y.a));
+    resBox.replaceChildren();
+    add(resBox,
+      h('h2', { class: 'sec' }, `"${st.q.trim()}" için sonuçlar`, h('small', null, `${news.length} duyuru · ${cal.length} takvim kaydı`)),
+      news.length ? [h('h2', { class: 'sec' }, 'Duyurular', h('small', null, st.s ? DATA.news.src[st.s][0] : 'bütün kaynaklar')), newsList(news.slice(0, 120), !st.s)] : null,
+      cal.length ? [h('h2', { class: 'sec' }, 'Akademik takvim', h('small', null, 'önce yaklaşanlar')), h('div', { class: 'list wrap' }, cal.map(e => evRow(e, e.b < today ? 'geçti' : e.a <= today ? 'sürüyor' : relDays(isoDiff(e.a, today)))))] : null,
+      !news.length && !cal.length ? h('p', { class: 'muted' }, 'Sonuç yok. Başka bir kelime dene ya da yukarıdaki filtreyi kaldır.') : null);
+  };
+  pageSearch = text => { st.q = text; applyView(); };
   const applyView = () => {
+    const searching = !!st.q.trim();
+    drawSearch(); resBox.hidden = !searching;
+    if (searching) { calPart.hidden = true; newsPart.hidden = true; return; }
     calPart.hidden = !!st.s; newsPart.hidden = !!st.k || !srcKeys.length;
     newsHead.replaceChildren(st.s ? `${DATA.news.src[st.s][0]} duyuruları` : 'Son duyurular',
       h('small', null, st.s ? `${DATA.news.items[st.s].length} duyuru · resmi siteden` : 'bütün resmi sitelerden · iki saatte bir yenilenir'));
@@ -2308,7 +2335,7 @@ function renderCalendar(view) {
     h('div', { class: 'calfilters' },
       evs.length ? h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Takvim'), fTypes) : null,
       srcKeys.length ? h('div', { class: 'frow' }, h('span', { class: 'flbl' }, 'Duyurular'), fSrc) : null),
-    calPart, newsPart,
+    resBox, calPart, newsPart,
     h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Başlıklar ve tarihler üniversitenin resmi sitelerinden alınır; içerik için bağlantıya tıkla. Kaynak: ',
       h('a', { href: TAKVIM_URL, target: '_blank', rel: 'noopener' }, 'akademiktakvim.bogazici.edu.tr'), '. Duyurular iki saatte bir, takvim her gün yenilenir.'),
   );

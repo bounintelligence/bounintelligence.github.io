@@ -2,63 +2,84 @@
 
 https://bounintelligence.github.io
 
-BOUN Intelligence, Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti tek bir sitede toplayan açık kaynak bir projedir.
+An open-source helper site for Boğaziçi University students, built by Ömer Cem Batırel.
 
-**Yapan:** Ömer Cem Batırel
+## Why I built this
 
-## Neler var
+A few things kept annoying me at school. Picking courses every semester meant jumping between the registration schedule, prerequisite pages and old exam folders. Finding an empty classroom to jump on a voice call between classes was mostly guesswork. Researching Erasmus and Exchange schools took days of reading PDFs. Keeping track of announcements for double majors (ÇAP), minors (yan dal) and internal transfers (yatay geçiş) meant checking several pages every week. Calculating my GPA by hand never felt reliable.
 
-**Boş Derslikler:** Bu sayfa, seçilen gün ve saatte hangi dersliklerin boş olduğunu gösterir. Dönem içinde haftalık ders programına, final döneminde ise final programına göre çalışır ve sınav olan derslikleri o saatlerde dolu sayar. Dönemin ne zaman başlayıp bittiğini akademik takvimden kendisi anlar. (Ders programı ve final programı her sabah güncellenir.)
+The data to answer all of these questions already exists. It is just spread across many different Boğaziçi pages, in many formats, and most of it is hard to search. I wanted one place that pulls it together, keeps itself up to date, and stays fast on a phone. I made it open source so that it could be useful to my friends and to anyone else at Boğaziçi, and so that anyone can check how it works.
 
-**Derslikler:** Bu sayfada bir dersliği seçerek o derslikte hangi derslerin işlendiğini haftalık program olarak görebilirsiniz. (Her sabah güncellenir.)
+The site is not official. For anything that really matters, always double-check OBİKAS and the official page that the site links to.
 
-**Hocalar:** Bu sayfada bir hocanın 2019–20'den bu yana hangi dönemlerde hangi dersleri verdiğini, bu dönem verdiği dersleri, haftalık programını, e-posta adresini ve ofis numarasını görebilirsiniz. Hocanın Boğaziçi Çim sayfasına da tek tıkla gidebilirsiniz. (Dersler her sabah, e-posta ve ofis bilgileri dönem başlarında güncellenir.)
+## What's inside
 
-**Dersler:** Arama güz ve bahar dönemlerinin ikisinde birden yapılır ve her dersin hangi dönemde açıldığı etiketle gösterilir. Her dersin katalog açıklaması ve 2019–20'den bu yana dönem dönem hangi hocaların verdiği de listelenir; hoca adları hocanın sayfasına gider. Bu sayfa her ders için final tarihini, saatini ve dersliğini, syllabusu, şubeleri ve dersi veren hocaları gösterir. Dersin ön koşulları ve o dersi geçince alınabilen dersler de burada yer alır. Bounot ve NoteKnock'ta çıkmış sorusu ya da ders notu bulunan derslerde bu dosyalar dersin altında listelenir. Syllabuslar registration'daki "Desc." sayfasındaki dosyalara, hoca isimleri ve ders kodları ise Boğaziçi Çim'deki sayfalara bağlanır. (Dersler, final programı ve ön koşullar her sabah, syllabus linkleri her pazartesi, Bounot notları her gün güncellenir. NoteKnock listesi elle güncellenir.)
+**Empty Classrooms.** You pick a day, a time range and a campus, and the site lists the rooms that are free, with the time each room fills up next. I set it up around the way I actually look for a room: first the day, then the hours I need, then the campus I am on. During finals, regular classes are over, so the site stops using the weekly schedule and uses the final exam schedule instead. It reads the academic calendar to know when the semester starts and ends, so nobody has to switch this by hand.
 
-**Ders Planlayıcı:** Planlayıcıda gün ve saat seçerek o aralığa uyan dersleri bulabilir, çakışmaları kontrol edebilir ve çakışmasız taslak programlar oluşturabilirsiniz. Her dersin hangi kampüste olduğu takvimde görünür; arka arkaya iki ders farklı kampüsteyse planlayıcı uyarır. Her dersin syllabusu, ön koşulları ve çıkmış soruları da planlayıcının içinden açılabilir. Planlayıcı, Ömer Faruk Fidan'ın hazırladığı planlayıcının üzerine geliştirilmiştir. (Ders listesi her sabah güncellenir.)
+**Classrooms.** If you already have a room in mind, you can search by room and see its full weekly schedule. This is useful when you want the same room at the same hour every week.
 
-**GNO Hesaplayıcı:** registration.bogazici.edu.tr'deki (OBİKAS) Academic Records sayfası kopyalanıp yapıştırıldığında ya da ekran görüntüsü yüklendiğinde hesaplayıcı bütün dönemleri, dersleri, kredileri ve notları kendisi okur. Dönem ortalamalarını ve genel not ortalamasını okulun yönetmeliğine göre hesaplar: tekrar edilen derslerde son not geçerlidir, P (geçer) notu alınan derslerin kredisi tamamlanır ama ortalamaya girmez. Notları değiştirerek farklı sonuçları deneyebilirsiniz. Bu dönem ve sonraki dönemler için dersleri tek tek ya da bölümünüzün hazır dönem programından seçerek ekleyebilir, beklediğiniz notlara göre her dönemin sonundaki GNO'nuzu ve hedeflediğiniz GNO için gereken ortalamayı görebilirsiniz. Transkript yalnızca kullanıcının tarayıcısında kalır ve hiçbir yere gönderilmez.
+**Instructors.** Each instructor page shows their weekly schedule, the courses they teach this semester, their office and e-mail, and a link to their Boğaziçi Çim page. I also pulled every semester of the registration archive back to 2019–20, so each page lists every course the instructor has taught and when. Instructors who no longer teach still get a page with their past courses.
 
-**Ring Saatleri:** Bu sayfada bir kampüs seçtiğinizde oradan kalkan ringlerin bütün saatlerini ve sıradaki ringin kaç dakika sonra kalktığını görebilirsiniz. (Saatler her sabah mekik sitesinden güncellenir.)
+**Courses.** One search box looks through both the fall and spring catalogs at the same time, and every result is tagged with the terms it is offered in. A course page has the catalog description, the final exam date, time and rooms, the syllabus, all sections, the prerequisites and the courses it unlocks. It also has a term-by-term list of who taught it since 2019–20, where every name links to the instructor's page. If someone shared past exams or notes for the course on Bounot or NoteKnock, they are linked at the bottom.
 
-**Takvim ve Duyurular:** Bu sayfa akademik takvimi aylık takvim olarak gösterir ve üniversitenin farklı birimlerinin duyurularını tek bir listede toplar. Bütün duyurular Boğaziçi'nin resmi sitelerindeki asıl sayfalarına bağlanır. (Duyurular iki saatte bir, akademik takvim her sabah güncellenir.)
+**Course Planner.** This is the heart of the project. I added every filter I could think of and wanted to use myself:
 
-**ÇAP, Yan Dal ve Yatay Geçiş:** Bu sayfa güncel ÇAP, yan dal ve yatay geçiş başvurularını başvuru tarihleri ve okulun yayımladığı resmi PDF'lerle birlikte listeler. Okulun kontenjan ve başvuru koşulları PDF'lerini okuyup ÇAP, yan dal ve kurum içi yatay geçiş için program program tablo hâline getirir. Ana dalınızı seçtiğinizde başvurabileceğiniz ÇAP programlarını, GNO'nuzu girdiğinizde de şartını karşıladığınız programları gösterir. (Duyurular iki saatte bir kontrol edilir; yeni PDF yayımlanınca tablo kendiliğinden güncellenir.)
+- Search by course code, course name or instructor, and filter by department code or level.
+- Select hours on the calendar (click, drag, or add a time range) and choose how they are used: courses that touch the selection, courses fully inside it, or courses that avoid it completely. The last one is for days like "I don't want anything at 9 a.m."
+- Include LAB and P.S. sessions in the time filter, hide courses that clash with your plan, and hide courses without a set time.
+- Star candidate courses, and the planner generates every clash-free combination of their sections, LABs and P.S.s. It ranks them by the fewest days on campus and the fewest gaps. You can keep your current plan fixed, stay inside the hours you selected, and choose days you want completely free.
+- Warnings for overlapping classes, two finals on the same day, and back-to-back classes on different campuses, because ten minutes is not enough to get from South Campus to Hisar.
+- Every class shows its campus on the calendar, and you can resize the panels and the calendar height.
+- Several plans side by side (Plan A, Plan B and so on), each course's syllabus, prerequisites and past exams opened right inside the planner, and a one-click copy of your course list.
 
-**Erasmus/Exchange:** Bu sayfa Uluslararası İlişkiler Ofisi'nin duyurularını ve Exchange ile Erasmus partner okullarını gösterir. Okulları dünya sıralamasına, ülkeye, bölüme ve dile göre filtreleyebilirsiniz. Her okul için yurt imkânı, yaşam maliyeti ve önceki yıllarda o okula kaç puanla gidildiği yer alır. BOUN Passport'ta hikâyesi olan okulların altında bu hikâyelerin kısa özetleri ve bağlantıları bulunur. (Ofis duyuruları iki saatte bir, okul bilgileri ise her yıl yeni liste açıklandığında güncellenir.)
+The planner started from a draft by Ömer Faruk Fidan, and I built the rest on top of it.
 
-## Nasıl çalışıyor
+**GPA Calculator.** Copy and paste the Academic Records page from registration.bogazici.edu.tr (OBİKAS), or upload a screenshot of it, and the calculator reads every semester, course, credit and grade by itself. It follows the university's regulation: for a repeated course only the last grade counts, and a P (pass) grade counts toward your completed credits but not toward your average. You can change grades to try different scenarios. You can also add this semester and any number of future semesters, either course by course or by picking a semester from your department's curriculum, and see your GPA at the end of each one and the average you need to reach a target GPA. Your transcript never leaves your browser. The screenshot is read on your own device too.
 
-Sitenin sayfa yapısı ve görünümü (HTML ve CSS) `index.html` dosyasında, arayüzün bütün kodu (JavaScript) `app.js` dosyasındadır. Verinin büyük kısmı da `index.html` içinde bir JSON bloğu olarak durur. Ders açıklamaları ve geçmiş dönemlerin hoca bilgileri `veri/` klasöründe bölüm bölüm ayrı dosyalardadır; bunlar sadece ilgili sayfa açılınca indirilir. Sitenin bir sunucusu yoktur. Veriyi Python ile yazılmış `boun_refresh.py` betiği yeniler: betik GitHub Actions üzerinde her gün çalışır, okulun sitelerinden veriyi çeker ve bu dosyaları günceller. Ayrıntılar ve verinin elle nasıl yenileneceği [nasil-yapildi.md](nasil-yapildi.md) dosyasında anlatılmıştır.
+**Shuttle Times.** Pick the campus you are at, and the site shows every shuttle leaving from there and how many minutes until the next one.
 
-BOUN Intelligence resmi bir site değildir. Kesin bilgiler için OBİKAS'a ve ilgili resmi sayfaya bakınız.
+**Calendar and Announcements.** The academic calendar as a monthly grid, plus announcements from many university offices in a single list, each linking to the original page. A search box at the top finds a specific announcement or calendar date.
 
-## Kaynaklar ve kaldırma talepleri
+**ÇAP, Minor and Internal Transfer.** Current application announcements with their dates and official PDFs. The site also reads the official quota and requirements PDFs and turns them into program-by-program tables. If you select your major, it shows the double majors you can apply to. If you enter your GPA, it marks the programs where you meet the requirement.
 
-Proje, Boğaziçi Üniversitesi'nin resmi sitesi değildir ve verilerini aşağıdaki herkese açık kaynaklardan alır.
+**Erasmus/Exchange.** International Office announcements and every Exchange and Erasmus partner school, with filters for ranking, country, department and language. Each school shows housing, cost of living, the scores of students placed there in past years, and short summaries of BOUN Passport stories with links.
 
-- Ders programı, derslikler ve şubeler https://registration.boun.edu.tr/scripts/schdepsel.asp adresinden alınır. Dönem dönem hoca geçmişi aynı sayfanın 2019–20'den bu yana arşivinden alınır.
-- Ders açıklamaları https://bogazici.edu.tr/tr/pages/lisans-programlari/301 ve https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302 adreslerindeki bölüm sayfalarının ders kataloğundan alınır. (Haftada bir güncellenir.)
-- Bölümlerin dönem dönem ders programları https://bogazici.edu.tr/tr/pages/lisans-programlari/301 adresindeki lisans programı sayfalarından alınır.
-- Dönem listesi https://registration.bogazici.edu.tr/buis/general/schedule.aspx adresinden alınır.
-- Final programı https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx adresinden alınır.
-- Ön koşullar https://registration.bogazici.edu.tr/requisiteframe.htm adresindeki ön koşul kontrolünden alınır.
-- Syllabuslar registration'daki ders açıklama sayfalarından bulunur ve yalnızca dosyanın linki tutulur.
-- Akademik takvim https://akademiktakvim.bogazici.edu.tr adresinden alınır.
-- Duyurular bogazici.edu.tr ile Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko ve Spor birimlerinin duyuru sayfalarından alınır. Duyuruların yalnızca başlığı, tarihi ve linki tutulur.
-- ÇAP, yan dal ve yatay geçiş bilgileri https://bogazici.edu.tr/tr/announcements ve https://adaylar.bogazici.edu.tr adreslerinden alınır.
-- Ring saatleri https://mekik.bogazici.edu.tr adresinden alınır.
-- Hocaların e-posta ve ofis bilgileri bölüm sayfalarından, https://avesis.bogazici.edu.tr adresinden ve bogazici.edu.tr personel sayfalarından alınır.
-- Çıkmış sorular ve ders notları https://www.bounot.com ve https://noteknock.com.tr adreslerinden alınır. Bu notların yalnızca başlığı, ders kodu ve linki tutulur; dosyalar indirilmez ve bu projede barındırılmaz.
-- Erasmus/Exchange hikâyeleri https://www.bounpassport.com adresinden alınır ve kısa özetleri linkleriyle birlikte verilir.
-- Hoca ve ders yorumları için https://bogazicicim.com adresine yalnızca link verilir, bu siteden veri çekilmez.
-- Ziyaret sayısı Cloudflare Web Analytics ile tutulur. Bu araç çerez kullanmaz ve kişisel veri toplamaz.
+## Keeping it up to date
 
-Bir bilginin kaldırılmasını ya da düzeltilmesini istiyorsanız [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) üzerinden yazabilirsiniz. İlgili kayıt en kısa sürede kaldırılır.
+All of this updates itself. A Python script, `boun_refresh.py`, runs on GitHub Actions every morning. It pulls the course schedule, finals, prerequisites, calendar, shuttle times and notes from the sources below. Announcements and the ÇAP, minor and transfer PDFs are checked every two hours. Course descriptions, curricula and syllabus links are refreshed every Monday. When a new semester opens, its instructors are added to the history automatically.
 
-## Teşekkür
+I keep working on it, adding new filters and new data whenever I or my friends need something. Ideas and bug reports are welcome on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues). Every version and what changed in it is listed in [CHANGELOG.md](CHANGELOG.md).
 
-- Ders planlayıcı, Ömer Faruk Fidan'ın hazırladığı "Ders Planlayıcı" taslağının üzerine geliştirilmiştir.
-- Boş derslik araması ve veri çekme yöntemi, [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik) projesinin üzerine geliştirilmiştir.
-- Erasmus/Exchange hikâyeleri [BOUN Passport](https://www.bounpassport.com) sitesinden alınmıştır.
+## How it works
+
+There is no server. `index.html` holds the page layout, the styles and most of the data as a JSON block. `app.js` holds all of the interface code. Course descriptions and past instructor data live in `veri/`, one small file per department, and a file is only downloaded when you open a course or instructor page that needs it. That keeps the first load light. The site is hosted on GitHub Pages. The technical notes (in Turkish) are in [nasil-yapildi.md](nasil-yapildi.md).
+
+## Data sources
+
+Everything comes from public pages. Only the information shown on the site is stored. Files such as notes and PDFs are linked, never downloaded or re-hosted.
+
+- Course schedule, rooms and sections: https://registration.boun.edu.tr/scripts/schdepsel.asp. The instructor history comes from the same page's archive, back to 2019–20.
+- List of semesters: https://registration.bogazici.edu.tr/buis/general/schedule.aspx
+- Final exam schedule: https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx
+- Prerequisites: https://registration.bogazici.edu.tr/requisiteframe.htm
+- Syllabi: the course description ("Desc.") pages on registration. Only the link to the file is kept.
+- Course descriptions and department curricula: the program pages at https://bogazici.edu.tr/tr/pages/lisans-programlari/301 and https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302
+- Academic calendar: https://akademiktakvim.bogazici.edu.tr
+- Announcements: the announcement pages of bogazici.edu.tr and of the Registrar's Office, International Relations, SKS, Dormitories, YADYOK, Library, IT, Medical Center and Sports units. Only the title, date and link are kept.
+- ÇAP, minor and internal transfer: https://bogazici.edu.tr/tr/announcements and https://adaylar.bogazici.edu.tr
+- Shuttle times: https://mekik.bogazici.edu.tr
+- Instructor e-mails and offices: department pages, https://avesis.bogazici.edu.tr and the bogazici.edu.tr staff pages.
+- Past exams and notes: https://www.bounot.com and https://noteknock.com.tr. Only the title, course code and link are kept.
+- Erasmus/Exchange stories: https://www.bounpassport.com, as short summaries with links.
+- Instructor and course reviews: https://bogazicicim.com is only linked. No data is taken from it.
+- Visitor counts: Cloudflare Web Analytics, which uses no cookies and collects no personal data.
+
+## Removal requests
+
+If something about you appears on the site and you would like it removed or corrected, please open an issue on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues). I will take it down as soon as I can.
+
+## Thanks
+
+- The course planner started from Ömer Faruk Fidan's "Ders Planlayıcı" draft.
+- The empty classroom search and the way the schedule is scraped build on [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik).
+- The Erasmus/Exchange stories come from [BOUN Passport](https://www.bounpassport.com).
