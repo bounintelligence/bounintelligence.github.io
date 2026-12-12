@@ -15,7 +15,7 @@ Site bu depodan GitHub Pages ile yayınlanır; veri GitHub Actions ile kendiliğ
 | `index.html` → `<script id="bi-data">` | Bütün veri bu JSON bloğunda; yenileyici sadece bu bloğu değiştirir |
 | Tarayıcı | JSON'dan derslik / hoca / ders / planlayıcı indekslerini kurar |
 
-Sekmeler: Boş derslik, Derslikler, Hocalar, Dersler, Ders planlayıcı, Erasmus/Exchange, Takvim ve duyurular.
+Sekmeler: Boş derslik, Derslikler, Hocalar, Dersler, Ders planlayıcı, Ring saatleri, Takvim ve duyurular, Erasmus/Exchange.
 Erasmus/Exchange rehberi ayrı hazırlanmış bir sayfadır; dosyanın içinde `<script id="exchange-src">` bloğunda saklanır ve yalıtılmış bir çerçevede açılır.
 
 ## Otomatik yenileme
@@ -24,7 +24,7 @@ Erasmus/Exchange rehberi ayrı hazırlanmış bir sayfadır; dosyanın içinde `
 
 | Ne zaman | Ne yapar |
 |---|---|
-| Her gün 07:00 (İstanbul) | Ders programı, akademik takvim, final programı, yeni Bounot notları, duyurular |
+| Her gün 07:00 (İstanbul) | Ders programı, akademik takvim, final programı, ring saatleri, yeni Bounot notları, duyurular |
 | Pazartesi 07:30 | Yukarıdakiler + şubelerin syllabus linkleri + bütün Bounot notları baştan |
 | İki saatte bir | Sadece resmi duyurular (`--only-news`); değişmediyse commit atılmaz |
 
@@ -94,6 +94,12 @@ Seçilen tarihten önceki en son sınır karar verir; YADYOK'a özel satırlar s
   Sitede aylık takvim olarak gösterilir: birden çok gün süren etkinlikler çizgi, başlıktaki saat (ör. `(10:00)`) etikette; güne basınca o günün bütün etkinlikleri; türe göre filtre.
 - Duyurular: üniversitenin içerik sistemindeki birimlerin `/announcements` listeleri (Boğaziçi, Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko, Spor). Sadece başlık, tarih ve link saklanır; içerik için resmi sayfa açılır.
 - Uluslararası İlişkiler duyuruları Erasmus/Exchange sayfasının üstünde de listelenir.
+
+### Ring (mekik) saatleri
+
+`mekik.bogazici.edu.tr` ana sayfasındaki güzergâh listesi ve her güzergâhın `route.php?id=N` sayfası (`parse_route()`): duraklar (kalkış, ara durak, varış),
+tek tek yazılmış kalkış saatleri (gün kısıtıyla) ve "08:30 ile 19:00 arası her 5 dakikada bir" gibi aralıklar. Sitede aralıklar tek tek saatlere açılır;
+60 dakikadan uzun boşluklar "ara" olarak gösterilir; sıradaki servis ve kalan süre İstanbul saatine göre hesaplanır. Her gün yenilenir.
 
 ### Hoca ofisleri ve e-postaları
 
