@@ -12,25 +12,23 @@ Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti tek bir sitede top
 
 **Derslikler:** Bir derslikte hangi derslerin olduğunu haftalık program olarak gösterir. (Her sabah güncellenir.)
 
-**Hocalar:** Hocanın verdiği dersler, haftalık programı, e-posta adresi ve ofis numarası. Hocanın Boğaziçi Çim sayfasına tek tıkla gidilir. (Dersler her sabah, e-posta ve ofis bilgileri dönem başlarında güncellenir.)
+**Hocalar:** Hocanın verdiği dersler, haftalık programı, e-posta adresi ve ofis numarası. Hocanın Boğaziçi Çim sayfasına tek tıkla gidilebilir. (Dersler her sabah, e-posta ve ofis bilgileri dönem başlarında güncellenir.)
 
-**Dersler:** Dersin final tarihi, saati ve dersliği, syllabusu, şubeleri, hocası, ön koşulları ve açtığı dersler. Her dersin altında Bounot ve NoteKnock'taki çıkmış sorular ve ders notları var. Syllabuslar registration'daki "Desc." kısmına, hoca isimleri ve ders kodları Boğaziçi Çim'e linklidir. (Dersler, final programı ve ön koşullar her sabah, syllabus linkleri her pazartesi, Bounot notları her gün güncellenir. NoteKnock listesi elle güncellenir.)
+**Dersler:** Dersin final tarihi, saati ve dersliği, syllabusu, şubeleri, hocası, ön koşulları ve açtığı dersler. Mevcut olan derslerin altında Bounot ve NoteKnock'taki çıkmış sorular ve ders notları var. Syllabuslar registration'daki "Desc." sayfasındaki dosyalara, hoca isimleri ve ders kodları Boğaziçi Çim'e linklidir. (Dersler, final programı ve ön koşullar her sabah, syllabus linkleri her pazartesi, Bounot notları her gün güncellenir. NoteKnock listesi elle güncellenir.)
 
-**Ders Planlayıcı:** Gün ve saat seçip o aralıktaki dersleri bulma, çakışma kontrolü, çakışmasız taslak program önerisi, syllabus, ön koşul ve çıkmış sorular. Ömer Faruk Fidan'ın hazırladığı planlayıcının üstüne geliştirildi. (Ders listesi her sabah güncellenir.)
-
-**GNO Hesaplayıcı:** OBİKAS'taki transkript sayfası kopyalanıp yapıştırılınca ya da ekran görüntüsü verilince bütün dönemleri, dersleri, kredileri ve notları kendisi okur. Dönem ve genel GNO'yu hesaplar, tekrar edilen derslerde son notu sayar. Notlar değiştirilip denenebilir. Bu dönemin dersleri (ya da planlayıcıdaki plan) ve beklenen notlar girilince yeni GNO'yu ve hedef GNO için gereken ortalamayı gösterir. Transkript sadece kullanıcının tarayıcısında kalır.
+**Ders Planlayıcı:** Gün ve saat seçip o aralıktaki dersleri bulma, çakışma kontrolü, çakışmasız taslak program önerisi, syllabus, ön koşul ve çıkmış sorular gibi fonksiyonları tek bir arayüzde toplar. Ömer Faruk Fidan'ın hazırladığı planlayıcının üstüne geliştirildi. (Ders listesi her sabah güncellenir.)
 
 **Ring Saatleri:** Kampüs seçince oradan kalkan ringlerin bütün saatleri ve sıradaki ringin kaç dakika sonra kalktığı. (Her sabah mekik sitesinden güncellenir.)
 
-**Takvim ve Duyurular:** Akademik takvim aylık takvim olarak, birimlerin duyuruları tek listede. Duyurular Boğaziçi'nin resmi sitelerine linklidir. (Duyurular iki saatte bir, takvim her sabah güncellenir.)
+**Takvim ve Duyurular:** Akademik takvim aylık takvim olarak, birimlerin duyuruları tek listede. Tüm duyurular Boğaziçi'nin resmi sitelerine linklidir. (Duyurular iki saatte bir, takvim her sabah güncellenir.)
 
 **Erasmus/Exchange:** Uluslararası İlişkiler Ofisi duyuruları, Exchange ve Erasmus partner okulları. Dünya sıralaması, ülke, bölüm ve dil filtreleri. Okulların yurt imkânı, yaşam maliyeti ve önceki yıllarda kaç puanla gidildiği. BOUN Passport'ta hikâyesi olan okullarda hikâyenin kısa özeti ve linki. (Ofis duyuruları iki saatte bir, okul bilgileri her yıl yeni liste çıkınca güncellenir.)
 
 ## Nasıl çalışıyor
 
-Her şey tek bir `index.html` dosyasında: arayüz, veri ve veriyi yenileyen Python betiği. Sunucu yok. Betik GitHub Actions'ta çalışıp veriyi okulun sitelerinden çeker. Ayrıntılar ve elle yenileme için [nasil-yapildi.md](nasil-yapildi.md).
+Her şey tek bir `index.html` dosyasındadır: arayüz, veri ve veriyi yenileyen Python betiği. Sunucu yoktur. Betik GitHub Actions'ta çalışıp veriyi okulun sitelerinden çeker. Ayrıntılar ve elle yenileme için [nasil-yapildi.md](nasil-yapildi.md).
 
-Resmi bir site değildir. Kesin bilgi için OBİKAS'a ve ilgili resmi sayfaya bak.
+Resmi bir site değildir. Kesin bilgiler için OBİKAS'a ve ilgili resmi sayfaya bakınız.
 
 ## Kaynaklar ve kaldırma talepleri
 
