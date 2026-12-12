@@ -3374,7 +3374,7 @@ function renderFree(view, _arg, qs, m) {
   const card = h('section', { class: 'ref ref-hero' },
     h('h1', null, 'Boş derslikler'),
     h('nav', { class: 'rpills rmode', 'aria-label': 'Arama türü' },
-      [['bos', 'Saate göre', 'Saat'], ['derslik', 'Dersliğe göre', 'Derslik'], ['hoca', 'Hocaya göre', 'Hoca']].map(([k, lg, sm]) =>
+      [['bos', 'Saate göre', 'Saat'], ['derslik', 'Dersliğe göre', 'Derslik']].map(([k, lg, sm]) =>
         h('a', { href: `#/${k}`, 'aria-current': k === 'bos' ? 'page' : null }, h('span', { class: 'lg' }, lg), h('span', { class: 'sm' }, sm)))),
     h('span', { class: 'rlegend' }, 'GÜN'), days,
     h('span', { class: 'rlegend', style: 'margin-top:1.5rem' }, 'KAMPÜS'), camps,
