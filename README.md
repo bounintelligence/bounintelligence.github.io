@@ -30,7 +30,7 @@ BOUN Intelligence, Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti
 
 ## Nasıl çalışıyor
 
-Sitenin arayüzü, bütün verisi ve veriyi yenileyen Python betiği tek bir `index.html` dosyasının içindedir. Sitenin bir sunucusu yoktur. Betik her gün GitHub Actions üzerinde çalışır ve veriyi okulun sitelerinden çekerek bu dosyayı günceller. Ayrıntılar ve verinin elle nasıl yenileneceği [nasil-yapildi.md](nasil-yapildi.md) dosyasında anlatılmıştır.
+Sitenin arayüzü (HTML, CSS ve JavaScript) ve verisinin büyük kısmı tek bir `index.html` dosyasının içindedir. Ders açıklamaları ve geçmiş dönemlerin hoca bilgileri `veri/` klasöründe bölüm bölüm ayrı dosyalardadır; bunlar sadece ilgili sayfa açılınca indirilir. Sitenin bir sunucusu yoktur. Veriyi Python ile yazılmış `boun_refresh.py` betiği yeniler: betik GitHub Actions üzerinde her gün çalışır, okulun sitelerinden veriyi çeker ve bu dosyaları günceller. Ayrıntılar ve verinin elle nasıl yenileneceği [nasil-yapildi.md](nasil-yapildi.md) dosyasında anlatılmıştır.
 
 BOUN Intelligence resmi bir site değildir. Kesin bilgiler için OBİKAS'a ve ilgili resmi sayfaya bakınız.
 

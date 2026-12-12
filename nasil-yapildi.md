@@ -11,7 +11,7 @@ Site bu depodan GitHub Pages ile yayınlanır; veri GitHub Actions ile kendiliğ
 | Parça | Ne yapar |
 |---|---|
 | `registration.boun.edu.tr` | Herkese açık ders programı sayfaları (Latin-5 HTML) |
-| `boun_refresh.py` | `index.html` içine gömülü yenileyici: bölüm sayfalarını çeker, satırları ayrıştırır, diğer kaynakları ekler |
+| `boun_refresh.py` | Python yenileyici (deponun kökünde): bölüm sayfalarını çeker, satırları ayrıştırır, diğer kaynakları ekler ve `index.html` ile `veri/` dosyalarını günceller |
 | `index.html` → `<script id="bi-data">` | Bütün veri bu JSON bloğunda; yenileyici sadece bu bloğu değiştirir |
 | `veri/dersler/<BÖLÜM>.json`, `veri/hocalar.json` | Ders açıklamaları ve 2019–20'den bu yana dönem dönem hoca geçmişi. Gömülmez; ders ya da hoca sayfası açılınca sadece gereken dosya iner |
 | Tarayıcı | JSON'dan derslik / hoca / ders / planlayıcı indekslerini kurar |
@@ -33,13 +33,7 @@ Commit mesajı her zaman sadece `BOUN Intelligence`. Elle çalıştırmak için 
 
 ## Elle yenilemek
 
-Betiği HTML'den çıkar (dosyanın yanında):
-
-```bash
-python3 -c "import re;h=open('index.html',encoding='utf-8').read();open('boun_refresh.py','w',encoding='utf-8').write(re.search(r'id=.bi-refresher. type=.text/plain.>(.*?)</scr'+'ipt>',h,re.S)[1].strip()+'\n')"
-```
-
-Test et ve çalıştır (Python 3.8+, paket kurulumu yok):
+Depoyu indir; yenileyici kökteki `boun_refresh.py`. Test et ve çalıştır (Python 3.8+; ÇAP/yan dal PDF tabloları için `pip install pdfplumber`):
 
 ```bash
 python3 boun_refresh.py --test
