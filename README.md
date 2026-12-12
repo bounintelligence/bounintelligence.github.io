@@ -2,61 +2,61 @@
 
 https://bounintelligence.github.io
 
-Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti tek bir sitede toplayan açık kaynak bir proje.
+BOUN Intelligence, Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti tek bir sitede toplayan açık kaynak bir projedir.
 
 **Yapan:** Ömer Cem Batırel
 
 ## Neler var
 
-**Boş Derslikler:** Hangi dersliğin ne zaman boş olduğunu gösterir. Final döneminde final programına göre çalışır, sınav olan derslikleri o saatlerde dolu sayar. Dönemin başladığını ve bittiğini akademik takvimden kendisi anlar. (Ders ve final programı her sabah güncellenir.)
+**Boş Derslikler:** Bu sayfa, seçilen gün ve saatte hangi dersliklerin boş olduğunu gösterir. Dönem içinde haftalık ders programına, final döneminde ise final programına göre çalışır ve sınav olan derslikleri o saatlerde dolu sayar. Dönemin ne zaman başlayıp bittiğini akademik takvimden kendisi anlar. (Ders programı ve final programı her sabah güncellenir.)
 
-**Derslikler:** Bir derslikte hangi derslerin olduğunu haftalık program olarak gösterir. (Her sabah güncellenir.)
+**Derslikler:** Bu sayfada bir dersliği seçerek o derslikte hangi derslerin işlendiğini haftalık program olarak görebilirsiniz. (Her sabah güncellenir.)
 
-**Hocalar:** Hocanın verdiği dersler, haftalık programı, e-posta adresi ve ofis numarası. Hocanın Boğaziçi Çim sayfasına tek tıkla gidilebilir. (Dersler her sabah, e-posta ve ofis bilgileri dönem başlarında güncellenir.)
+**Hocalar:** Bu sayfada bir hocanın verdiği dersleri, haftalık programını, e-posta adresini ve ofis numarasını görebilirsiniz. Hocanın Boğaziçi Çim sayfasına da tek tıkla gidebilirsiniz. (Dersler her sabah, e-posta ve ofis bilgileri dönem başlarında güncellenir.)
 
-**Dersler:** Dersin final tarihi, saati ve dersliği, syllabusu, şubeleri, hocası, ön koşulları ve açtığı dersler. Mevcut olan derslerin altında Bounot ve NoteKnock'taki çıkmış sorular ve ders notları var. Syllabuslar registration'daki "Desc." sayfasındaki dosyalara, hoca isimleri ve ders kodları Boğaziçi Çim'e linklidir. (Dersler, final programı ve ön koşullar her sabah, syllabus linkleri her pazartesi, Bounot notları her gün güncellenir. NoteKnock listesi elle güncellenir.)
+**Dersler:** Bu sayfa her ders için final tarihini, saatini ve dersliğini, syllabusu, şubeleri ve dersi veren hocaları gösterir. Dersin ön koşulları ve o dersi geçince alınabilen dersler de burada yer alır. Bounot ve NoteKnock'ta çıkmış sorusu ya da ders notu bulunan derslerde bu dosyalar dersin altında listelenir. Syllabuslar registration'daki "Desc." sayfasındaki dosyalara, hoca isimleri ve ders kodları ise Boğaziçi Çim'deki sayfalara bağlanır. (Dersler, final programı ve ön koşullar her sabah, syllabus linkleri her pazartesi, Bounot notları her gün güncellenir. NoteKnock listesi elle güncellenir.)
 
-**Ders Planlayıcı:** Gün ve saat seçip o aralıktaki dersleri bulma, çakışma kontrolü, çakışmasız taslak program önerisi, syllabus, ön koşul ve çıkmış sorular gibi fonksiyonları tek bir arayüzde toplar. Ömer Faruk Fidan'ın hazırladığı planlayıcının üstüne geliştirildi. (Ders listesi her sabah güncellenir.)
+**Ders Planlayıcı:** Planlayıcıda gün ve saat seçerek o aralığa uyan dersleri bulabilir, çakışmaları kontrol edebilir ve çakışmasız taslak programlar oluşturabilirsiniz. Her dersin syllabusu, ön koşulları ve çıkmış soruları da planlayıcının içinden açılabilir. Planlayıcı, Ömer Faruk Fidan'ın hazırladığı planlayıcının üzerine geliştirilmiştir. (Ders listesi her sabah güncellenir.)
 
-**GNO Hesaplayıcı:** OBİKAS'taki transkript sayfası kopyalanıp yapıştırıldığında ya da ekran görüntüsü yüklendiğinde bütün dönemleri, dersleri, kredileri ve notları okur. Dönem ve genel GNO'yu hesaplar, tekrar edilen derslerde son notu sayar. Notlar değiştirilerek denenebilir. Bu dönemin dersleri ve beklenen notlar girildiğinde yeni GNO'yu ve hedef GNO için gereken ortalamayı gösterir. Transkript sadece kullanıcının tarayıcısında kalır.
+**GNO Hesaplayıcı:** OBİKAS'taki transkript sayfası kopyalanıp yapıştırıldığında ya da ekran görüntüsü yüklendiğinde hesaplayıcı bütün dönemleri, dersleri, kredileri ve notları kendisi okur. Dönem ortalamalarını ve genel not ortalamasını hesaplar, tekrar edilen derslerde son notu sayar. Notları değiştirerek farklı sonuçları deneyebilir, bu dönemin derslerini ve beklediğiniz notları girerek yeni GNO'nuzu ve hedeflediğiniz GNO için gereken ortalamayı görebilirsiniz. Transkript yalnızca kullanıcının tarayıcısında kalır ve hiçbir yere gönderilmez.
 
-**Ring Saatleri:** Kampüs seçince oradan kalkan ringlerin bütün saatleri ve sıradaki ringin kaç dakika sonra kalktığı. (Her sabah mekik sitesinden güncellenir.)
+**Ring Saatleri:** Bu sayfada bir kampüs seçtiğinizde oradan kalkan ringlerin bütün saatlerini ve sıradaki ringin kaç dakika sonra kalktığını görebilirsiniz. (Saatler her sabah mekik sitesinden güncellenir.)
 
-**Takvim ve Duyurular:** Akademik takvim aylık takvim olarak, birimlerin duyuruları tek listede. Tüm duyurular Boğaziçi'nin resmi sitelerine linklidir. (Duyurular iki saatte bir, takvim her sabah güncellenir.)
+**Takvim ve Duyurular:** Bu sayfa akademik takvimi aylık takvim olarak gösterir ve üniversitenin farklı birimlerinin duyurularını tek bir listede toplar. Bütün duyurular Boğaziçi'nin resmi sitelerindeki asıl sayfalarına bağlanır. (Duyurular iki saatte bir, akademik takvim her sabah güncellenir.)
 
-**ÇAP, Yan Dal ve Yatay Geçiş:** Okulun duyurularındaki güncel ÇAP, yan dal ve yatay geçiş başvuruları, başvuru tarihleri ve resmi PDF'leriyle birlikte listelenir. Kurum içi yatay geçiş için program program kontenjan, GNO şartı ve ek şartlar gösterilir. GNO girildiğinde hangi programlara yetip yetmediği işaretlenir. (Her sabah güncellenir.)
+**ÇAP, Yan Dal ve Yatay Geçiş:** Bu sayfa güncel ÇAP, yan dal ve yatay geçiş başvurularını başvuru tarihleri ve okulun yayımladığı resmi PDF'lerle birlikte listeler. Kurum içi yatay geçiş için her programın kontenjanını, GNO şartını ve ek şartlarını gösterir. GNO'nuzu girdiğinizde hangi programların şartını karşıladığınızı işaretler. (Her sabah güncellenir.)
 
-**Erasmus/Exchange:** Uluslararası İlişkiler Ofisi duyuruları, Exchange ve Erasmus partner okulları. Dünya sıralaması, ülke, bölüm ve dil filtreleri. Okulların yurt imkânı, yaşam maliyeti ve önceki yıllarda kaç puanla gidildiği. BOUN Passport'ta hikâyesi olan okullarda hikâyenin kısa özeti ve linki. (Ofis duyuruları iki saatte bir, okul bilgileri her yıl yeni liste çıkınca güncellenir.)
+**Erasmus/Exchange:** Bu sayfa Uluslararası İlişkiler Ofisi'nin duyurularını ve Exchange ile Erasmus partner okullarını gösterir. Okulları dünya sıralamasına, ülkeye, bölüme ve dile göre filtreleyebilirsiniz. Her okul için yurt imkânı, yaşam maliyeti ve önceki yıllarda o okula kaç puanla gidildiği yer alır. BOUN Passport'ta hikâyesi olan okulların altında bu hikâyelerin kısa özetleri ve bağlantıları bulunur. (Ofis duyuruları iki saatte bir, okul bilgileri ise her yıl yeni liste açıklandığında güncellenir.)
 
 ## Nasıl çalışıyor
 
-Her şey tek bir `index.html` dosyasındadır: arayüz, veri ve veriyi yenileyen Python betiği. Sunucu yoktur. Betik GitHub Actions'ta çalışıp veriyi okulun sitelerinden çeker. Ayrıntılar ve elle yenileme için [nasil-yapildi.md](nasil-yapildi.md).
+Sitenin arayüzü, bütün verisi ve veriyi yenileyen Python betiği tek bir `index.html` dosyasının içindedir. Sitenin bir sunucusu yoktur. Betik her gün GitHub Actions üzerinde çalışır ve veriyi okulun sitelerinden çekerek bu dosyayı günceller. Ayrıntılar ve verinin elle nasıl yenileneceği [nasil-yapildi.md](nasil-yapildi.md) dosyasında anlatılmıştır.
 
-Resmi bir site değildir. Kesin bilgiler için OBİKAS'a ve ilgili resmi sayfaya bakınız.
+BOUN Intelligence resmi bir site değildir. Kesin bilgiler için OBİKAS'a ve ilgili resmi sayfaya bakınız.
 
 ## Kaynaklar ve kaldırma talepleri
 
-Proje Boğaziçi Üniversitesi'nin resmi sitesi değildir. Veriler aşağıdaki herkese açık kaynaklardan alınır:
+Proje, Boğaziçi Üniversitesi'nin resmi sitesi değildir ve verilerini aşağıdaki herkese açık kaynaklardan alır.
 
-- **Ders programı, derslikler, şubeler:** https://registration.boun.edu.tr/scripts/schdepsel.asp
-- **Dönem listesi:** https://registration.bogazici.edu.tr/buis/general/schedule.aspx
-- **Final programı:** https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx
-- **Ön koşullar:** https://registration.bogazici.edu.tr/requisiteframe.htm
-- **Syllabus:** registration'daki ders açıklama sayfaları. Sadece dosyanın linki tutulur.
-- **Akademik takvim:** https://akademiktakvim.bogazici.edu.tr
-- **Duyurular:** bogazici.edu.tr ve birimlerin duyuru sayfaları (Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko, Spor). Başlık, tarih ve link tutulur.
-- **ÇAP, yan dal ve yatay geçiş:** https://bogazici.edu.tr/tr/announcements ve https://adaylar.bogazici.edu.tr
-- **Ring saatleri:** https://mekik.bogazici.edu.tr
-- **Hoca e-posta ve ofisleri:** bölüm sayfaları, https://avesis.bogazici.edu.tr ve bogazici.edu.tr personel sayfaları
-- **Çıkmış sorular ve ders notları:** https://www.bounot.com ve https://noteknock.com.tr. Sadece başlık, ders kodu ve link tutulur. Dosyalar indirilmez ve burada barındırılmaz.
-- **Erasmus/Exchange hikâyeleri:** https://www.bounpassport.com. Kısa özet ve link tutulur.
-- **Hoca ve ders yorumları:** https://bogazicicim.com. Sadece link verilir, veri çekilmez.
-- **Ziyaret sayısı:** Cloudflare Web Analytics kullanılır. Çerez kullanmaz, kişisel veri toplamaz.
+- Ders programı, derslikler ve şubeler https://registration.boun.edu.tr/scripts/schdepsel.asp adresinden alınır.
+- Dönem listesi https://registration.bogazici.edu.tr/buis/general/schedule.aspx adresinden alınır.
+- Final programı https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx adresinden alınır.
+- Ön koşullar https://registration.bogazici.edu.tr/requisiteframe.htm adresindeki ön koşul kontrolünden alınır.
+- Syllabuslar registration'daki ders açıklama sayfalarından bulunur ve yalnızca dosyanın linki tutulur.
+- Akademik takvim https://akademiktakvim.bogazici.edu.tr adresinden alınır.
+- Duyurular bogazici.edu.tr ile Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko ve Spor birimlerinin duyuru sayfalarından alınır. Duyuruların yalnızca başlığı, tarihi ve linki tutulur.
+- ÇAP, yan dal ve yatay geçiş bilgileri https://bogazici.edu.tr/tr/announcements ve https://adaylar.bogazici.edu.tr adreslerinden alınır.
+- Ring saatleri https://mekik.bogazici.edu.tr adresinden alınır.
+- Hocaların e-posta ve ofis bilgileri bölüm sayfalarından, https://avesis.bogazici.edu.tr adresinden ve bogazici.edu.tr personel sayfalarından alınır.
+- Çıkmış sorular ve ders notları https://www.bounot.com ve https://noteknock.com.tr adreslerinden alınır. Bu notların yalnızca başlığı, ders kodu ve linki tutulur; dosyalar indirilmez ve bu projede barındırılmaz.
+- Erasmus/Exchange hikâyeleri https://www.bounpassport.com adresinden alınır ve kısa özetleri linkleriyle birlikte verilir.
+- Hoca ve ders yorumları için https://bogazicicim.com adresine yalnızca link verilir, bu siteden veri çekilmez.
+- Ziyaret sayısı Cloudflare Web Analytics ile tutulur. Bu araç çerez kullanmaz ve kişisel veri toplamaz.
 
-Bir bilginin kaldırılması ya da düzeltilmesi için [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) üzerinden yazılabilir, ilgili kayıt kaldırılır.
+Bir bilginin kaldırılmasını ya da düzeltilmesini istiyorsanız [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) üzerinden yazabilirsiniz. İlgili kayıt en kısa sürede kaldırılır.
 
 ## Teşekkür
 
-- Ders planlayıcı: Ömer Faruk Fidan'ın "Ders Planlayıcı" taslağı üzerine geliştirildi.
-- Boş derslik ve veri çekme: [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik) üzerine geliştirildi.
-- Erasmus/Exchange hikâyeleri: [BOUN Passport](https://www.bounpassport.com).
+- Ders planlayıcı, Ömer Faruk Fidan'ın hazırladığı "Ders Planlayıcı" taslağının üzerine geliştirilmiştir.
+- Boş derslik araması ve veri çekme yöntemi, [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik) projesinin üzerine geliştirilmiştir.
+- Erasmus/Exchange hikâyeleri [BOUN Passport](https://www.bounpassport.com) sitesinden alınmıştır.
