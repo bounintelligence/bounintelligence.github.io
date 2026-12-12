@@ -18,7 +18,7 @@ BOUN Intelligence, Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti
 
 **Ders Planlayıcı:** Planlayıcıda gün ve saat seçerek o aralığa uyan dersleri bulabilir, çakışmaları kontrol edebilir ve çakışmasız taslak programlar oluşturabilirsiniz. Her dersin syllabusu, ön koşulları ve çıkmış soruları da planlayıcının içinden açılabilir. Planlayıcı, Ömer Faruk Fidan'ın hazırladığı planlayıcının üzerine geliştirilmiştir. (Ders listesi her sabah güncellenir.)
 
-**GNO Hesaplayıcı:** OBİKAS'taki transkript sayfası kopyalanıp yapıştırıldığında ya da ekran görüntüsü yüklendiğinde hesaplayıcı bütün dönemleri, dersleri, kredileri ve notları kendisi okur. Dönem ortalamalarını ve genel not ortalamasını hesaplar, tekrar edilen derslerde son notu sayar. Notları değiştirerek farklı sonuçları deneyebilir, bu dönemin derslerini ve beklediğiniz notları girerek yeni GNO'nuzu ve hedeflediğiniz GNO için gereken ortalamayı görebilirsiniz. Transkript yalnızca kullanıcının tarayıcısında kalır ve hiçbir yere gönderilmez.
+**GNO Hesaplayıcı:** OBİKAS'taki transkript sayfası kopyalanıp yapıştırıldığında ya da ekran görüntüsü yüklendiğinde hesaplayıcı bütün dönemleri, dersleri, kredileri ve notları kendisi okur. Dönem ortalamalarını ve genel not ortalamasını hesaplar, tekrar edilen derslerde son notu sayar. Notları değiştirerek farklı sonuçları deneyebilirsiniz. Bu dönem ve sonraki dönemler için dersleri tek tek ya da bölümünüzün hazır dönem programından seçerek ekleyebilir, beklediğiniz notlara göre her dönemin sonundaki GNO'nuzu ve hedeflediğiniz GNO için gereken ortalamayı görebilirsiniz. Transkript yalnızca kullanıcının tarayıcısında kalır ve hiçbir yere gönderilmez.
 
 **Ring Saatleri:** Bu sayfada bir kampüs seçtiğinizde oradan kalkan ringlerin bütün saatlerini ve sıradaki ringin kaç dakika sonra kalktığını görebilirsiniz. (Saatler her sabah mekik sitesinden güncellenir.)
 
@@ -39,6 +39,7 @@ BOUN Intelligence resmi bir site değildir. Kesin bilgiler için OBİKAS'a ve il
 Proje, Boğaziçi Üniversitesi'nin resmi sitesi değildir ve verilerini aşağıdaki herkese açık kaynaklardan alır.
 
 - Ders programı, derslikler ve şubeler https://registration.boun.edu.tr/scripts/schdepsel.asp adresinden alınır.
+- Bölümlerin dönem dönem ders programları https://bogazici.edu.tr/tr/pages/lisans-programlari/301 adresindeki lisans programı sayfalarından alınır.
 - Dönem listesi https://registration.bogazici.edu.tr/buis/general/schedule.aspx adresinden alınır.
 - Final programı https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx adresinden alınır.
 - Ön koşullar https://registration.bogazici.edu.tr/requisiteframe.htm adresindeki ön koşul kontrolünden alınır.

@@ -148,7 +148,7 @@ tek tek yazılmış kalkış saatleri (gün kısıtıyla) ve "08:30 ile 19:00 ar
 
 Tamamen tarayıcıda çalışır, sunucuya bir şey gitmez. `parseTranscript()` OBİKAS transkript metnini okur: her dönem "Semester : 2025/2026-1 ... GPA" satırıyla başlar, altındaki satırlar
 `ders.şube, ad, not, kredi, AKTS, tip, tekrar` sütunlarıdır (sekmeli ya da boşluklu). `gpaRun()` eskiden yeniye gider, tekrar edilen dersin son notunu sayar; harf notu olmayanlar (P, W, I, T) hesaba girmez.
-Ekran görüntüsü için Tesseract.js (İngilizce) sadece gerektiğinde jsDelivr'dan yüklenir; resim tarayıcıda okunur. Veriler `localStorage`'da `bi-gno` anahtarında durur.
+Ekran görüntüsü için Tesseract.js (İngilizce) sadece gerektiğinde jsDelivr'dan yüklenir; resim tarayıcıda okunur. Veriler `localStorage`'da `bi-gno-v2` anahtarında durur; kayıt yoksa uydurma notlu bir örnek gösterilir.
 
 ## Ders planlayıcı
 
