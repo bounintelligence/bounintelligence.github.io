@@ -6,7 +6,7 @@
 <title>BOUN Intelligence</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=EB+Garamond:wght@400;500&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <meta name="color-scheme" content="dark light">
 <meta name="author" content="Ömer Cem Batırel">
 <link rel="icon" type="image/svg+xml" href="img/icon.svg">
@@ -969,6 +969,82 @@
   /* Exchange iframe: ana içerik alanını kenardan kenara doldurur, yüksekliği içerikten gelir */
   .xframe { display: block; width: calc(100% + 64px); margin: 0 -32px; border: 0; min-height: 80vh; background: var(--bg); }
   @media (max-width: 900px) { .xframe { width: calc(100% + 28px); margin: 0 -14px; } }
+
+  /* =====================================================================
+     Sıcak kâğıt teması: Cursor tarzı renk, yazı ve köşeler; linkler mavi. Yerleşim ve düğmeler aynı; sadece görünüm.
+     Yazı: Inter (arayüz), EB Garamond (açıklama metinleri), JetBrains Mono (ders kodları, saatler, etiketler).
+     ===================================================================== */
+  :root {
+    --bg: #181714; --bg2: #1d1c18; --panel: #22211d; --panel2: #2b2a25; --line: #33312b; --line2: #423f37;
+    --text: #ecebe5; --muted: #a8a69e; --faint: #7c7a72;
+    --primary: #ecebe5; --primary-d: #f7f7f4; --primary-soft: #33312a; --on-primary: #181714;
+    --accent: #ecebe5; --accent-ink: #181714; --accent-soft: #33312a;
+    --amber: #d69a4a; --amber-soft: #3a2f1e; --logo: #7fb0ee;
+    --free: #5bb08d; --free-soft: #1e3229; --free-line: #2f5243;
+    --busy: #2b2a25; --busy-ink: #cfcdc5; --hot: #e46a86; --hot-soft: #3d2128;
+    --band: #2b2a25; --band-ink: #ecebe5;
+    --shadow: 0 1px 2px rgb(0 0 0 / .25), 0 14px 32px rgb(0 0 0 / .3);
+    --r: 4px;
+    --link: #7fb0ee;
+    --sans: "Inter", system-ui, -apple-system, "Helvetica Neue", "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --code: var(--mono);
+    --serif: "EB Garamond", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    --p-yellow: #36301c; --p-green: #1e3229; --p-purple: #2d2536; --p-pink: #3a2128; --p-blue: #212d38; --p-gray: #2b2a25;
+  }
+  :root[data-theme=light] {
+    --bg: #f7f7f4; --bg2: #f2f1ed; --panel: #f2f1ed; --panel2: #e6e5e0; --line: #dddcd6; --line2: #cdcdc9;
+    --text: #26251e; --muted: #6b6a65; --faint: #8f8e89;
+    --primary: #26251e; --primary-d: #000; --primary-soft: #e6e5e0; --on-primary: #f7f7f4;
+    --accent: #26251e; --accent-ink: #f7f7f4; --accent-soft: #e6e5e0;
+    --amber: #c08532; --amber-soft: #f3e6cf; --logo: #2b5fad;
+    --free: #34785c; --free-soft: #e1ece5; --free-line: #bcd6c8;
+    --busy: #e6e5e0; --busy-ink: #4a4943; --hot: #cf2d56; --hot-soft: #f8e3e8;
+    --band: #26251e; --band-ink: #f7f7f4;
+    --shadow: 0 1px 2px rgb(38 37 30 / .05), 0 14px 32px rgb(38 37 30 / .07);
+    --link: #2b5fad;
+    --p-yellow: #f1ead3; --p-green: #e1ece5; --p-purple: #ebe4f1; --p-pink: #f6e1e6; --p-blue: #e2e9f0; --p-gray: #e6e5e0;
+  }
+  ::selection { background: #8bc4f8; color: #26251e; }
+  body { font-feature-settings: "tnum", "cv11"; }
+  /* Başlıklar kalın değil; büyüdükçe harf aralığı daralır */
+  h1.title { font-weight: 500; letter-spacing: -.028em; }
+  h2.sec { font-weight: 500; letter-spacing: -.005em; }
+  .brand b { font-weight: 600; letter-spacing: -.02em; font-size: 18px; white-space: nowrap; }
+  .ref-hero h1, .ref .rlegend { font-weight: 500; }
+  .ref .rpills > *, .ref select, .ref .go { font-weight: 600; }
+  .stats div b { font-weight: 500; letter-spacing: -.02em; }
+  .planner .ptitle { font-weight: 500; }
+  .applycard .atitle { font-weight: 600; }
+  .app.side-mini .brand::before { font-weight: 600; }
+  /* Ders kodları, saatler ve etiketler: mono */
+  .list .k, .week td .c, .section .sh b, .planner .card .code, .planner .item .code, .grow .gcode, .termtag, .eyebrow, .week thead th, .week.wv tbody th, .badge, .omni kbd, .planner .tl b, .rtimes .rt {
+    font-family: var(--mono); font-weight: 500; letter-spacing: -.01em;
+  }
+  .list .k { font-size: 12.5px; }
+  .eyebrow { letter-spacing: .02em; }
+  /* Açıklama metinleri: serif */
+  .cdesc p:not(.muted) { font-family: var(--serif); font-size: 17px; line-height: 1.5; }
+  /* Köşeler: keskin (4px); hap biçimi yok */
+  .chip, .pill, .room, .count b, .termtag, .ref .rtag, .ref .rpills > *, .ref select, .planner .sem, .planner .chip, .focus-exit, .steps > li::before { border-radius: 4px; }
+  .card, .input, .btn, .seg, .badge, .sylbtn, .notebtn, .histrows, .ref .go, .planner .cal, .planner .blk, .planner .ptool select, .gaddsem { border-radius: 4px; }
+  .planner .ptool { border-radius: 8px 8px 0 0; }
+  .planner .seg { flex-wrap: nowrap; }
+  .planner .btn.primary, .planner .btn.primary:hover, .planner .seg button[aria-pressed="true"], .planner .chip[aria-pressed="true"] { color: var(--on-primary); }
+  .planner .ptool select { background-color: #f7f7f4; color: #26251e; }
+  .planner .seg button { white-space: nowrap; font-size: 12px; padding-left: 2px; padding-right: 2px; }
+  .planner .papp { border-radius: 0 0 8px 8px; }
+  /* Linkler: mavi metin (dolgu değil) */
+  .sylbtn { color: var(--link); background: transparent; border-color: var(--line2); }
+  .sylbtn:hover { background: var(--primary-soft); color: var(--link); border-color: var(--line2); }
+  .crumbs a, .tolink, .howlink, .qmore summary, .doc a, .cdesc a, .awhen a { color: var(--link); }
+  /* Tıklanabilen metinler mavi: hoca adları, ders kodları, derslik ve ön koşul linkleri */
+  .plink, .cimcode, .cimname, .meet dd a, .reqb a, .req a { color: var(--link); }
+  .plink { border-bottom-color: color-mix(in srgb, var(--link) 45%, transparent); }
+  .plink:hover, .applycard .atitle:hover, .cimcode:hover, .cimname:hover, .meet dd a:hover { color: var(--link); border-bottom-color: var(--link); text-decoration: underline; }
+  /* "Boş derslikleri göster": aynı 3D tuş, orman yeşili */
+  .ref .go { background: #34785c; box-shadow: 0 5px 0 #235640, 0 7px 10px rgb(35 86 64 / .25); }
+  .ref .go:hover { background: #3c8768; box-shadow: 0 6px 0 #235640, 0 9px 14px rgb(35 86 64 / .28); }
 </style>
 <!-- Cloudflare Web Analytics (çerezsiz; sadece ziyaret sayısı) --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "5cef9745512a484d8a35566f87965272"}'></script><!-- End Cloudflare Web Analytics -->
 </head>
