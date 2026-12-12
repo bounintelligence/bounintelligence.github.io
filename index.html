@@ -520,7 +520,7 @@
     --blue: var(--primary); --blue-d: var(--primary-d); --blue-t: var(--primary-soft);
     --amber-t: var(--amber-soft);
     --red: var(--hot); --red-t: var(--hot-soft); --green: var(--free);
-    --row: 40px;
+    --row: 46px;
     margin: 6px 0 0; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums;
   }
   .planner button { cursor: pointer; }
@@ -532,10 +532,20 @@
   .planner .spacer { flex: 1; }
   .planner .ptool select { background-color: #fff; color: #17202b; border: 0; border-radius: 7px; padding: 6px 28px 6px 8px; font-weight: 600; max-width: 190px; height: auto; }
   .planner .papp {
-    display: grid; grid-template-columns: minmax(260px, 320px) minmax(440px, 1fr) minmax(250px, 300px); height: calc(100dvh - 140px); min-height: 560px;
+    display: grid; grid-template-columns: var(--lw, 340px) 7px minmax(380px, 1fr) 7px var(--rw, 310px); height: var(--ph, max(920px, calc(100dvh - 70px))); min-height: 600px;
     border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; overflow: hidden; background: var(--bg);
   }
   .planner .hidden { display: none !important; }
+  /* Sütun ayıraçları (sürüklenir) ve alttaki yükseklik tutamacı; ölçüler tarayıcıda saklanır */
+  .planner .psplit { cursor: col-resize; background: var(--line); position: relative; touch-action: none; }
+  .planner .psplit::after { content: ""; position: absolute; top: 50%; left: 2px; width: 3px; height: 38px; margin-top: -19px; border-radius: 3px; background: var(--muted); opacity: .45; }
+  .planner .psplit:hover, .planner .psplit.drag { background: var(--primary); }
+  .planner .psplit:hover::after, .planner .psplit.drag::after { background: #fff; opacity: .9; }
+  .planner .phsplit { height: 14px; cursor: row-resize; display: flex; align-items: center; justify-content: center; touch-action: none; margin-top: 2px; }
+  .planner .phsplit span { width: 56px; height: 5px; border-radius: 4px; background: var(--line); }
+  .planner .phsplit:hover span, .planner .phsplit.drag span { background: var(--primary); }
+  .planner.resizing, .planner.resizing * { user-select: none !important; cursor: inherit; }
+  .planner .papp > .left, .planner .papp > .right { border-left: 0; border-right: 0; }
   .planner .sem{font-size:13px;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.14)}
   .planner .hbtn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:7px;padding:6px 11px;font-size:13px}
   .planner .hbtn:hover{background:rgba(255,255,255,.22)}
@@ -545,7 +555,7 @@
   .planner .col{overflow:auto;min-height:0}
   .planner .left{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
   .planner .right{background:var(--panel);border-left:1px solid var(--line)}
-  .planner .center{padding:16px 18px 24px}
+  .planner .center{padding:16px 18px 24px;overflow-x:auto}
   .planner .filters{padding:14px 16px;border-bottom:1px solid var(--line);display:grid;gap:10px}
   .planner .field{display:grid;gap:4px}
   .planner .field label{font-size:12px;font-weight:600;color:var(--muted)}
@@ -604,11 +614,13 @@
   .planner .cell.lunch{background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(0,0,0,.018) 6px 7px)}
   .planner .blk{position:absolute;border-radius:6px;padding:3px 5px 3px 7px;font-size:11.5px;line-height:1.2;overflow:hidden;cursor:crosshair;border-left:4px solid;box-shadow:0 1px 0 rgba(0,0,0,.06)}
   .planner .blk b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .planner .blk i{font-style:normal;opacity:.8;word-break:break-all}
+  .planner .blk i{font-style:normal;opacity:.8;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .planner .blk .x{position:absolute;top:2px;right:2px;width:18px;height:18px;border:0;border-radius:4px;background:rgba(255,255,255,.7);font-size:12px;line-height:18px;padding:0;display:none}
   .planner .blk:hover .x,.planner .blk .x:focus{display:block}
   .planner .day:hover .blk .x{display:block}
+  .planner .blk{container-type:inline-size}
   .planner .blk .cmp{float:right;margin:0 0 0 3px;padding:0 4px;border-radius:4px;background:rgba(255,255,255,.75);font-size:10.5px;font-weight:800;line-height:15px;color:#33404f}
+  @container (max-width: 62px){ .planner .blk .cmp{float:none;display:inline-block;margin:0 0 2px} .planner .blk b{font-size:11px} }
   .planner .blk.hop{box-shadow:inset 0 0 0 2px var(--amber)}
   .planner .blk.hop .cmp{background:var(--amber);color:#fff}
   .planner .confbox.hopbox{background:color-mix(in srgb,var(--amber) 16%,var(--panel));color:color-mix(in srgb,var(--amber) 55%,var(--text))}
@@ -682,11 +694,13 @@
   .planner { container: planner / inline-size; }
   @container planner (max-width: 1000px) {
     .planner .papp { grid-template-columns: minmax(260px, 340px) 1fr; height: auto; }
+    .planner .psplit, .planner .phsplit { display: none; }
     .planner .papp > .right { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
     .planner .papp > .left { height: calc(100dvh - 140px); }
   }
   @media (max-width: 900px) {
     .planner .papp { grid-template-columns: 1fr; }
+    .planner .psplit, .planner .phsplit { display: none; }
     .planner .left { height: 70vh; }
     .planner .center { padding: 12px 8px 18px; overflow-x: auto; }
     .planner .cal { min-width: 560px; }
@@ -1062,6 +1076,7 @@
       <div class="results" id="pl-results"></div>
     </aside>
 
+    <div class="psplit" data-s="l" role="separator" aria-orientation="vertical" aria-label="Sol paneli genişlet / daralt" title="Sürükle: sol paneli genişlet ya da daralt · çift tık: varsayılan"></div>
     <section class="col center">
       <div class="calhead">
         <h2 id="pl-calTitle">Haftalık program</h2>
@@ -1077,11 +1092,13 @@
       </div>
     </section>
 
+    <div class="psplit" data-s="r" role="separator" aria-orientation="vertical" aria-label="Sağ paneli genişlet / daralt" title="Sürükle: sağ paneli genişlet ya da daralt · çift tık: varsayılan"></div>
     <aside class="col right">
       <div class="plan" id="pl-plan"></div>
       <div class="plan drafts" id="pl-drafts"></div>
     </aside>
   </div>
+  <div class="phsplit" role="separator" aria-orientation="horizontal" aria-label="Planlayıcının yüksekliği" title="Sürükle: planlayıcıyı aşağı uzat ya da kısalt · çift tık: varsayılan"><span></span></div>
   <div class="toast" id="pl-toast" role="status" aria-live="polite"></div>
 </div>
 </template>
@@ -4461,6 +4478,27 @@ let plWindowWired = false, plDragEnd = () => {};
 function renderPlanner(view, _arg, _q, m) {
   view.append(document.getElementById('planner-tpl').content.cloneNode(true));
   const root = view.querySelector('.planner');
+  {
+    // Sütun ayıraçları ve yükseklik tutamacı: sürükleyince genişlik/yükseklik değişir, çift tık varsayılana döner.
+    const papp = root.querySelector('.papp');
+    const sz = (() => { try { return JSON.parse(store.get('bi-plsize') || '{}'); } catch { return {}; } })();
+    const apply = () => { for (const [k, v] of Object.entries({ lw: sz.lw, rw: sz.rw, ph: sz.ph })) papp.style[v ? 'setProperty' : 'removeProperty'](`--${k}`, v ? v + 'px' : ''); };
+    apply();
+    const drag = (el, key, calc) => {
+      el.addEventListener('pointerdown', e => {
+        e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag'); root.classList.add('resizing');
+        const start = { x: e.clientX, y: e.clientY, lw: root.querySelector('.papp > .left').offsetWidth, rw: root.querySelector('.papp > .right').offsetWidth, ph: papp.offsetHeight };
+        const move = ev => { sz[key] = calc(start, ev); apply(); };
+        const up = () => { el.classList.remove('drag'); root.classList.remove('resizing'); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); store.set('bi-plsize', JSON.stringify(sz)); window.dispatchEvent(new Event('resize')); };
+        el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+      });
+      el.addEventListener('dblclick', () => { delete sz[key]; apply(); store.set('bi-plsize', JSON.stringify(sz)); window.dispatchEvent(new Event('resize')); });
+    };
+    const cl = (v, a, b) => Math.round(Math.max(a, Math.min(b, v)));
+    drag(root.querySelector('.psplit[data-s="l"]'), 'lw', (s, e) => cl(s.lw + e.clientX - s.x, 240, papp.offsetWidth - s.rw - 400));
+    drag(root.querySelector('.psplit[data-s="r"]'), 'rw', (s, e) => cl(s.rw - (e.clientX - s.x), 220, papp.offsetWidth - s.lw - 400));
+    drag(root.querySelector('.phsplit'), 'ph', (s, e) => cl(s.ph + e.clientY - s.y, 600, 2400));
+  }
   const DAYS = [["M","Pzt","Pazartesi"],["T","Sal","Salı"],["W","Çar","Çarşamba"],["Th","Per","Perşembe"],["F","Cum","Cuma"],["St","Cmt","Cumartesi"]];
   const DAYNAME = Object.fromEntries(DAYS.map(d => [d[0], d[1]])); DAYNAME.Su = "Paz";
   const DAYORDER = {M:0,T:1,W:2,Th:3,F:4,St:5,Su:6};
@@ -4742,9 +4780,12 @@ function renderPlanner(view, _arg, _q, m) {
       b.hop = hops.filter(x => x.d === b.d && ((x.a.id === b.id && x.a.part === b.part && x.a.end === b.end) || (x.b.id === b.id && x.b.part === b.part && x.b.start === b.start)));
     }
     const row = parseFloat(getComputedStyle(root).getPropertyValue("--row")) || 40;
+    // Çakışma olan gün, yan yana düşen ders sayısı kadar genişler (her blok en az ~78px); takvim gerekirse yatay kayar.
+    const width = {};
+    for (const [d] of DAYS) { const bs = blocks.filter(b => b.d === d); if (bs.length) { layoutDay(bs); width[d] = Math.max(...bs.map(b => b.cols)); } }
+    $("cal").style.gridTemplateColumns = "62px " + DAYS.map(([d]) => { const n = width[d] || 1; return n > 1 ? `minmax(${n * 74}px, ${1 + (n - 1) / 2}fr)` : "minmax(52px, 1fr)"; }).join(" ");
     for (const [d] of DAYS) {
       const bs = blocks.filter(b => b.d === d); if (!bs.length) continue;
-      layoutDay(bs);
       const col = root.querySelector(`#pl-cal .day[data-d="${d}"]`);
       for (const b of bs) {
         const [bg, fg] = colorOf(b.id);
@@ -4756,7 +4797,7 @@ function renderPlanner(view, _arg, _q, m) {
         el.innerHTML = (b.camps.length ? `<span class="cmp">${esc(b.camps.map(c => CAMP_SHORT[c]).join("/"))}</span>` : "") +
           `<b style="color:${b.prev && !draftPrev ? "inherit" : fg}">${esc(b.sec.disp)}${b.part ? " " + esc(b.part) : ""}</b>` +
           `<i>${tStart(b.start)}–${tEnd(b.end)}</i>` +
-          (b.end > b.start ? `<br><i>${esc(b.rooms.join(", "))}</i>` : "") +
+          (b.end > b.start ? `<i>${esc(b.rooms.join(", "))}</i>` : "") +
           (b.prev ? "" : `<button class="x" data-rm="${esc(b.id)}" title="${esc(b.sec.disp)} programdan çıkar" aria-label="Çıkar">✕</button>`);
         col.appendChild(el);
       }
