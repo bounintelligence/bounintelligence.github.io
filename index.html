@@ -1218,7 +1218,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <style>
 /* Layout: navy header band with the deadline, a filter panel, then a ranked ledger that the Boğaziçi line splits into "ahead" and "behind". */
 :root {
@@ -1482,6 +1482,39 @@ html, body { background: var(--bg); }
 body { -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
 h1, h2, h3 { font-family: var(--f-display); font-weight: 800 !important; letter-spacing: -.01em !important; }
 h3 { font-weight: 700 !important; }
+
+/* Sıcak kâğıt teması (sitenin geri kalanıyla aynı: krem zemin, mürekkep yazı, mavi linkler, Inter + JetBrains Mono, 4px köşe) ve ince üst şerit */
+:root, :root[data-theme="light"] {
+  --bg: #f7f7f4; --surface: #f2f1ed; --sunk: #e6e5e0; --ink: #26251e; --muted: #6b6a65; --line: #dddcd6;
+  --accent: #2b5fad; --accent-ink: #f7f7f4; --band: #26251e; --band-ink: #f7f7f4; --band-muted: #bdbcb5; --band-line: #45433b;
+  --warm: #c08532; --up: #34785c; --up-bg: #e1ece5; --down: #cf2d56; --down-bg: #f8e3e8; --mid: #8a6a1f; --mid-bg: #f3e6cf; --na: #6b6a65; --na-bg: #e6e5e0;
+  --f-display: "Inter", system-ui, -apple-system, "Helvetica Neue", sans-serif; --f-body: "Inter", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; --r: 4px;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #181714; --surface: #22211d; --sunk: #1d1c18; --ink: #ecebe5; --muted: #a8a69e; --line: #33312b;
+  --accent: #7fb0ee; --accent-ink: #181714; --band: #2b2a25; --band-ink: #ecebe5; --band-muted: #a8a69e; --band-line: #45433b;
+  --warm: #d69a4a; --up: #5bb08d; --up-bg: #1e3229; --down: #e46a86; --down-bg: #3d2128; --mid: #d6b35a; --mid-bg: #36301c; --na: #a8a69e; --na-bg: #2b2a25;
+  color-scheme: dark;
+}
+::selection { background: #8bc4f8; color: #26251e; }
+h1, h2, h3 { font-weight: 500 !important; letter-spacing: -.02em !important; }
+h3 { font-weight: 600 !important; }
+.stat .n, .ref-card .v { font-weight: 500; }
+.hero { padding-top: calc(env(safe-area-inset-top, 0px) + 1.1rem); padding-bottom: 1.1rem; }
+.hero .wrap { align-items: center; gap: 10px 28px; }
+.hero h1 { font-size: clamp(1.45rem, 2.6vw, 2rem); line-height: 1.15; margin-top: .2rem; }
+.hero p { font-size: 13.5px; line-height: 1.5; margin-top: .4rem; max-width: 92ch; }
+.hero .eyebrow { font-size: 11px; }
+.ref { grid-template-columns: auto auto; gap: 8px; min-width: 0; }
+.ref-card { padding: 8px 12px; }
+.ref-card .k { font-size: 11.5px; }
+.ref-card .v { font-size: 1.05rem; }
+.ref-card.deadline .v { color: var(--band-ink); }
+.ranks-ref { gap: 14px; }
+.ranks-ref .num { font-size: 1.05rem; font-weight: 500; }
+@media (max-width: 720px) { .ref { grid-template-columns: 1fr 1fr; } }
 </style>
 
 <header class="hero">
