@@ -5130,7 +5130,7 @@ function reqBlock(code, m) {
 // =====================================================================
 // Görünüm: GNO hesaplayıcı (çok dönemlik)
 // =====================================================================
-// Öğrenci OBİKAS transkript sayfasını kopyalayıp yapıştırır; dönemler, dersler, krediler ve notlar burada ayıklanır.
+// Öğrenci OBİKAS'taki Academic Records sayfasını kopyalayıp yapıştırır; dönemler, dersler, krediler ve notlar burada ayıklanır.
 // Her şey tarayıcıda kalır (yalnızca bu cihazda, 'bi-gno' anahtarında). Tekrar edilen derslerde en son not sayılır.
 const GP = { AA: 4, BA: 3.5, BB: 3, CB: 2.5, CC: 2, DC: 1.5, DD: 1, F: 0 };
 const GRADES = [...Object.keys(GP), 'P']; // P: geçer; kredisi tamamlanır, ortalamaya girmez (Lisans Yönetmeliği md. 23, 28)
@@ -5344,7 +5344,7 @@ function renderGpa(view) {
     h('p', { class: 'eyebrow', style: 'margin-top:22px' }, 'Çok dönemlik'),
     h('h1', { class: 'title' }, 'GNO hesaplayıcı'),
     h('article', { class: 'card gpaste' },
-      h('p', { style: 'margin:0 0 8px' }, "OBİKAS'ta transkript sayfasını aç, ", h('b', null, 'Ctrl+A'), ' ile hepsini seç, ', h('b', null, 'Ctrl+C'), ' ile kopyala ve buraya yapıştır. Bütün dönemler, krediler ve notlar kendiliğinden okunur. Ekran görüntüsü de olur: dosyayı seç ya da görüntüyü kutuya yapıştır.'),
+      h('p', { style: 'margin:0 0 8px' }, h('a', { href: 'https://registration.bogazici.edu.tr/', target: '_blank', rel: 'noopener' }, 'registration.bogazici.edu.tr'), "'de (OBİKAS) ", h('b', null, 'Academic Records'), ' sayfasını aç, ', h('b', null, 'Ctrl+A'), ' ile hepsini seç, ', h('b', null, 'Ctrl+C'), ' ile kopyala ve buraya yapıştır. Bütün dönemler, krediler ve notlar kendiliğinden okunur. Ekran görüntüsü de olur: dosyayı seç ya da görüntüyü kutuya yapıştır.'),
       ta,
       h('div', { class: 'gbtns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { st.txt = ta.value; st.edits = {}; save(); draw(); } }, 'Oku'),
         h('button', { class: 'btn small', type: 'button', onclick: () => fileIn.click(), title: 'Transkriptin ekran görüntüsünü seç ya da kutuya yapıştır' }, 'Ekran görüntüsünden oku'), fileIn,
