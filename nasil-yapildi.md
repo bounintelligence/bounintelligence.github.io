@@ -151,9 +151,13 @@ Tamamen tarayıcıda çalışır, sunucuya bir şey gitmez. `parseTranscript()` 
 `ders.şube, ad, not, kredi, AKTS, tip, tekrar` sütunlarıdır (sekmeli ya da boşluklu). `gpaRun()` eskiden yeniye gider, tekrar edilen dersin son notunu sayar. P (geçer) notunun kredisi tamamlanır ama ortalamaya girmez; W, I, T gibi işaretler de hesaba girmez (Lisans Eğitim-Öğretim Yönetmeliği md. 23, 27, 28). Onur ve yüksek onur rozeti GNO'ya göre gösterilir (md. 34: 3.00–3.49 onur, 3.50 ve üstü yüksek onur).
 Ekran görüntüsü için Tesseract.js (İngilizce) sadece gerektiğinde jsDelivr'dan yüklenir; resim tarayıcıda okunur. Veriler `localStorage`'da `bi-gno-v2` anahtarında durur. Kutunun gri yer tutucu yazısı uydurma notlu bir OBİKAS transkripti örneğidir; hesaba girmez.
 
+## Ders arama
+
+Dersler sayfası ve üstteki arama bütün dönemlerin kataloğunu birlikte tarar (`allCourses()`); her ders açıldığı dönemlerin etiketiyle listelenir. Seçili dönemde açılmayan bir derse girilince site o dersin açıldığı döneme geçer.
+
 ## Ders planlayıcı
 
-Saat filtresi (seçime değen / tamamen içinde), ☆ ile aday dersler ve çakışmasız taslak program üreticisi, saat çakışması ve aynı gün final uyarısı, syllabus ve çıkmış sorular düğmeleri.
+Saat filtresi (seçime değen / tamamen içinde), ☆ ile aday dersler ve çakışmasız taslak program üreticisi, saat çakışması ve aynı gün final uyarısı, kampüs etiketleri (dersliğin binasından) ve arka arkaya farklı kampüs uyarısı (`campusHops()`: aynı gün bir ders bitip sonraki slotta başka kampüste ders başlıyorsa; Güney–Kuzey "sıkı", diğerleri "çok zor" sayılır), syllabus ve çıkmış sorular düğmeleri.
 Planlar tarayıcıda, dönem başına ayrı tutulur.
 
 ## Bir şey bozulursa

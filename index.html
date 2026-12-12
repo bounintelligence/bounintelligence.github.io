@@ -608,6 +608,16 @@
   .planner .blk .x{position:absolute;top:2px;right:2px;width:18px;height:18px;border:0;border-radius:4px;background:rgba(255,255,255,.7);font-size:12px;line-height:18px;padding:0;display:none}
   .planner .blk:hover .x,.planner .blk .x:focus{display:block}
   .planner .day:hover .blk .x{display:block}
+  .planner .blk .cmp{float:right;margin:0 0 0 3px;padding:0 4px;border-radius:4px;background:rgba(255,255,255,.75);font-size:10.5px;font-weight:800;line-height:15px;color:#33404f}
+  .planner .blk.hop{box-shadow:inset 0 0 0 2px var(--amber)}
+  .planner .blk.hop .cmp{background:var(--amber);color:#fff}
+  .planner .confbox.hopbox{background:color-mix(in srgb,var(--amber) 16%,var(--panel));color:color-mix(in srgb,var(--amber) 55%,var(--text))}
+  .planner .item .cw.hop,.planner .card .warn.hop{color:color-mix(in srgb,var(--amber) 60%,var(--text))}
+  .planner .legend .cmpleg{flex-basis:100%;color:var(--muted)}
+  .planner .legend .cmpleg::before{display:none}
+  .termtag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;white-space:nowrap;background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary)}
+  .termtag.tt2{background:color-mix(in srgb,var(--free) 16%,transparent);color:var(--free)}
+  .termtag + .termtag{margin-left:-6px}
   .planner .blk.conf{outline:2px solid var(--red);outline-offset:-1px}
   .planner .blk.conf::after{content:"";position:absolute;right:0;bottom:0;border:7px solid transparent;border-right-color:var(--red);border-bottom-color:var(--red);border-radius:0 0 5px 0}
   .planner .blk.prev{background:var(--panel)!important;border:2px dashed var(--blue);border-left-width:2px;color:var(--blue)}
@@ -1062,6 +1072,8 @@
         <span style="--c:var(--amber-t);">Filtre için seçili saat</span>
         <span style="--c:var(--red);">Çakışan ders</span>
         <span class="dash">Listede üzerine geldiğin dersin önizlemesi</span>
+        <span style="--c:var(--amber);">Arka arkaya farklı kampüs</span>
+        <span class="cmpleg">Kampüs: <b>G</b> Güney · <b>K</b> Kuzey · <b>H</b> Hisar · <b>U</b> Uçaksavar · <b>Ka</b> Kandilli · <b>Ki</b> Kilyos</span>
       </div>
     </section>
 
@@ -3736,12 +3748,25 @@ function model(term = state.term) {
     index: null,
   };
 }
+// Dersler bütün dönemlerde birlikte aranır (güzde olmayan ders baharda da bulunur); her ders hangi dönemlerde açıldığını taşır.
+const TERM_NAME = t => ({ 1: 'Güz', 2: 'Bahar', 3: 'Yaz' })[String(t).at(-1)] ?? t;
+let ALLC = null;
+function allCourses() {
+  if (ALLC) return ALLC;
+  ALLC = new Map();
+  for (const t of TERMS) for (const [c, v] of Object.entries(DATA.terms[t].courses)) {
+    const b = baseCode(c), e = ALLC.get(b) ?? ALLC.set(b, { title: v[0], terms: [] }).get(b);
+    if (!e.terms.includes(t)) e.terms.push(t);
+  }
+  return ALLC;
+}
+const termTags = terms => TERMS.length > 1 ? terms.map(t => h('span', { class: `termtag tt${String(t).at(-1)}`, title: t }, TERM_NAME(t))) : null;
 function searchIndex(m) {
   if (m.index) return m.index;
   const e = [];
   for (const r of m.rooms) e.push({ type: 'Derslik', label: r, sub: ROOM_NAMES[r] ?? BUILDINGS[code(r)]?.[0] ?? campusOf(r), href: `#/derslik/${enc(r)}` });
   m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: DATA.offices[n] ? `Ofis ${DATA.offices[n]}` : (m.deptOf.get(i)?.[0] ?? ''), href: `#/hoca/${enc(n)}` }));
-  for (const [b, list] of m.sections) e.push({ type: 'Ders', label: b, sub: titleCase(m.t.courses[list[0]][0]), href: `#/ders/${enc(b)}` });
+  for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: titleCase(c.title) + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
   for (const x of e) { x.f = fold(`${x.label} ${x.sub}`); x.fl = fold(x.label); x.sq = squash(x.label); }
   return m.index = e;
 }
@@ -4307,6 +4332,8 @@ function examInfo(str) {
 
 function renderCourse(view, arg, _q, m) {
   const b = baseCode(arg);
+  const ac = b ? allCourses().get(b) : null;
+  if (b && !m.sections.has(b) && ac) { state.term = ac.terms[0]; shell(); return route(); } // ders bu dönemde yok: açıldığı döneme geç
   if (!b || !m.sections.has(b)) return renderCourseIndex(view, m, arg);
   const secs = m.sections.get(b).sort(collator.compare);
   const [title, cr] = m.t.courses[secs[0]];
@@ -4316,7 +4343,10 @@ function renderCourse(view, arg, _q, m) {
     h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
     h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
     h('h1', { class: 'title fade' }, titleCase(title)),
-    h('div', { class: 'meta' }, cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} şube`),
+    h('div', { class: 'meta' }, TERMS.length > 1 ? h('div', { class: 'seg termseg', role: 'group', 'aria-label': 'Dönem' }, TERMS.map(t => h('button', {
+        type: 'button', 'aria-pressed': String(t === state.term), disabled: !ac.terms.includes(t), title: ac.terms.includes(t) ? t : `${t} döneminde açılmıyor`,
+        onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); } }, TERM_NAME(t) + (ac.terms.includes(t) ? '' : ' · yok')))) : null,
+      cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} şube`),
       exams.map(e => { const x = examInfo(e); return h('span', { class: `pill ${x && x.days >= 0 && x.days <= 14 ? 'acc' : ''}` }, `Final: ${x ? `${x.text} · ${x.rel}` : e}`); })),
     reqBlock(b, m),
     (() => {
@@ -4358,30 +4388,32 @@ function renderCourse(view, arg, _q, m) {
 }
 
 function renderCourseIndex(view, m, missing) {
-  const prefixes = [...new Set([...m.sections.keys()].map(b => b.split(' ')[0]))].sort(collator.compare);
+  const AC = allCourses();
+  const prefixes = [...new Set([...AC.keys()].map(b => b.split(' ')[0]))].sort(collator.compare);
   const qs = parseHash().q;
   const input = h('input', { class: 'input', type: 'search', placeholder: 'Kod ya da ad: cmpe 150, linear algebra…', style: 'flex:1;min-width:240px', value: missing ?? '' });
   let pre = prefixes.includes(qs.get('p')) ? qs.get('p') : '';
   const chips = h('div', { class: 'chips scrollx', style: 'margin-top:14px' });
   const out = h('div');
   const exams = h('div');
-  add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${state.term} · ${m.sections.size} ders · ${Object.keys(m.t.courses).length} şube`),
+  add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${TERMS.map(t => `${TERM_NAME(t)} ${t.slice(0, 9)}`).join(' + ')} · ${AC.size} ders`),
     h('h1', { class: 'title' }, 'Dersler'), h('div', { class: 'meta' }, input), chips, out, exams);
   const draw = () => {
     chips.replaceChildren(...prefixes.map(p => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(p === pre), onclick: () => { pre = pre === p ? '' : p; go(pre ? `#/ders?p=${enc(pre)}` : '#/ders', true); draw(); } }, p)));
     const f = fold(input.value.trim()), sq = squash(input.value);
-    let list = [...m.sections.keys()];
+    let list = [...AC.keys()];
     if (pre) list = list.filter(b => b.split(' ')[0] === pre);
-    if (f) list = list.filter(b => { const hay = fold(`${b} ${m.t.courses[m.sections.get(b)[0]][0]}`); return squash(b).includes(sq) || f.split(/\s+/).every(t => hay.includes(t)); });
+    if (f) list = list.filter(b => { const hay = fold(`${b} ${AC.get(b).title}`); return squash(b).includes(sq) || f.split(/\s+/).every(t => hay.includes(t)); });
     // Kodu yazılanla başlayanlar önce, sonra kodunda geçenler, sonra adında geçenler; kodlar karakter karakter (101 < 48S).
     const rk = b => !sq ? 0 : squash(b).startsWith(sq) ? 0 : squash(b).includes(sq) ? 1 : 2;
     list.sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en'));
     out.replaceChildren(); add(out,
       f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
       f || pre ? h('div', { class: 'list' }, list.slice(0, 200).map(b => {
-        const secs = m.sections.get(b), [t, cr, ex] = m.t.courses[secs[0]];
-        const hasSyl = secs.some(c => m.t.syl?.[c]);
-        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(t)), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} şube${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
+        const terms = AC.get(b).terms, mm = model(terms.includes(state.term) ? state.term : terms[0]);
+        const secs = mm.sections.get(b), [t, cr, ex] = mm.t.courses[secs[0]];
+        const hasSyl = secs.some(c => mm.t.syl?.[c]);
+        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(t)), termTags(terms), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} şube${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
       })) : null);
     // Yaklaşan finaller (bölüm seçiliyse o bölümün)
     const soon = [...m.sections.keys()].filter(b => !pre || b.startsWith(pre + ' ')).map(b => [b, examInfo(m.t.courses[m.sections.get(b)[0]][2])])
@@ -4488,6 +4520,31 @@ function renderPlanner(view, _arg, _q, m) {
     return out;
   }
   const fmt = ms => mergeRuns(ms).map(r => `${DAYNAME[r.d]} ${tStart(r.start)}–${tEnd(r.end)}`).join(", ");
+
+  // ---------- Kampüs ----------
+  // Her oturumun kampüsü dersliğinden çıkar. Arka arkaya iki ders (aradaki 10 dakikalık teneffüsle) farklı kampüsteyse uyarılır.
+  const CAMP_SHORT = { "Güney": "G", "Kuzey": "K", "Hisar": "H", "Uçaksavar": "U", "Kandilli": "Ka", "Kilyos": "Ki" };
+  const campsOf = rooms => [...new Set(rooms.filter(Boolean).flatMap(r => r.split(/,\s*/)).map(campusOf).filter(c => c in CAMP_SHORT))];
+  const fmtC = ms => mergeRuns(ms).map(r => { const cs = campsOf(r.rooms); return `${DAYNAME[r.d]} ${tStart(r.start)}–${tEnd(r.end)}${cs.length ? " · " + cs.join("/") : ""}`; }).join(", ");
+  function campusHops(items){
+    const runs = [];
+    for (const it of items) {
+      const sec = SEC.get(it.id); if (!sec) continue;
+      const parts = [["", sec.meetings]];
+      for (const [t, idx] of Object.entries(it.extras || {})) if (sec.extras[idx]) parts.push([t, sec.extras[idx].meetings]);
+      for (const [part, ms] of parts) for (const r of mergeRuns(ms)) runs.push({ ...r, id: it.id, part, camps: campsOf(r.rooms) });
+    }
+    const hops = [];
+    for (const a of runs) for (const b of runs) {
+      if (a === b || a.d !== b.d || b.start !== a.end + 1) continue;
+      if (!a.camps.length || !b.camps.length || a.camps.some(c => b.camps.includes(c))) continue;
+      hops.push({ d: a.d, s: a.end, a, b });
+    }
+    return hops.sort((x, y) => DAYORDER[x.d] - DAYORDER[y.d] || x.s - y.s);
+  }
+  const hopFar = x => [x.a.camps[0], x.b.camps[0]].sort().join("-") !== "Güney-Kuzey";
+  const hopText = x => `${DAYNAME[x.d]} ${tEnd(x.s)} ${disp(x.a.id)}${x.a.part ? " " + x.a.part : ""} (${x.a.camps.join("/")}, ${x.a.rooms.join(", ")}) → ${tStart(x.s + 1)} ${disp(x.b.id)}${x.b.part ? " " + x.b.part : ""} (${x.b.camps.join("/")}, ${x.b.rooms.join(", ")})`;
+  const hopNote = x => hopFar(x) ? "10 dakikalık arada yetişmek çok zor" : "10 dakikada yürünür ama sıkı";
 
   function extraGroups(sec){
     const g = new Map();
@@ -4616,11 +4673,12 @@ function renderPlanner(view, _arg, _q, m) {
         </div>
         <div class="name">${esc(s.name)}</div>
         <div class="ins">${cimHTML(s.instr, esc)}</div>
-        <div class="when">${s.meetings.length ? esc(fmt(s.meetings)) : "Saat bilgisi yok"}</div>
+        <div class="when">${s.meetings.length ? esc(fmtC(s.meetings)) : "Saat bilgisi yok"}</div>
         ${ex ? `<div class="ex">Ek oturum seçenekleri: ${ex}</div>` : ""}
         ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `Zorunlu: ${esc(s.req)}` : ""}</div>` : ""}
         ${reqPlain(s.code) ? `<div class="ex">Ön koşul: ${esc(reqPlain(s.code))}</div>` : ""}
         ${conf.size ? `<div class="warn">Çakışıyor: ${esc(confText(conf))}</div>` : ""}
+        ${!has && plan().items.length ? campusHops([...plan().items, { id: s.id }]).filter(x => x.a.id === s.id || x.b.id === s.id).map(x => `<div class="warn hop">Kampüs geçişi: ${esc(hopText(x))}</div>`).join("") : ""}
       </div>`;
     }).join("");
     $("results").innerHTML = (html || `<div class="empty" style="padding:16px">Bu filtrelere uyan ders yok. Saat seçimini genişletmeyi ya da bölüm kodunu kontrol etmeyi dene.</div>`) +
@@ -4678,6 +4736,11 @@ function renderPlanner(view, _arg, _q, m) {
     for (const b of blocks) {
       b.conf = real.some(o => o !== b && o.id !== b.id && o.d === b.d && o.start <= b.end && b.start <= o.end);
     }
+    const hops = campusHops(items);
+    for (const b of blocks) {
+      b.camps = campsOf(b.rooms);
+      b.hop = hops.filter(x => x.d === b.d && ((x.a.id === b.id && x.a.part === b.part && x.a.end === b.end) || (x.b.id === b.id && x.b.part === b.part && x.b.start === b.start)));
+    }
     const row = parseFloat(getComputedStyle(root).getPropertyValue("--row")) || 40;
     for (const [d] of DAYS) {
       const bs = blocks.filter(b => b.d === d); if (!bs.length) continue;
@@ -4686,11 +4749,12 @@ function renderPlanner(view, _arg, _q, m) {
       for (const b of bs) {
         const [bg, fg] = colorOf(b.id);
         const el = document.createElement("div");
-        el.className = "blk" + (b.conf ? " conf" : "") + (b.prev && !draftPrev ? " prev" : "") + (draftPrev ? " draft" : "");
+        el.className = "blk" + (b.conf ? " conf" : "") + (b.hop.length ? " hop" : "") + (b.prev && !draftPrev ? " prev" : "") + (draftPrev ? " draft" : "");
         const w = 100 / b.cols;
-        el.title = `${b.sec.disp}${b.part ? " " + b.part : ""}  ${b.sec.name}\n${DAYNAME[b.d]} ${tStart(b.start)}–${tEnd(b.end)}${b.rooms.length ? "  " + b.rooms.join(", ") : ""}\n${b.sec.instr}${b.conf ? "\nÇAKIŞIYOR" : ""}${b.prev ? "" : "\n(Takvimde saat seçmek için tıklayabilirsin)"}`;
+        el.title = `${b.sec.disp}${b.part ? " " + b.part : ""}  ${b.sec.name}\n${DAYNAME[b.d]} ${tStart(b.start)}–${tEnd(b.end)}${b.rooms.length ? "  " + b.rooms.join(", ") : ""}\n${b.sec.instr}${b.camps.length ? "\nKampüs: " + b.camps.join(", ") : ""}${b.conf ? "\nÇAKIŞIYOR" : ""}${b.hop.map(x => "\nKAMPÜS GEÇİŞİ: " + hopText(x) + " (" + hopNote(x) + ")").join("")}${b.prev ? "" : "\n(Takvimde saat seçmek için tıklayabilirsin)"}`;
         el.style.cssText = `top:${(b.start - 1) * row + 2}px;height:${(b.end - b.start + 1) * row - 4}px;left:calc(${b.col * w}% + 2px);width:calc(${w}% - 4px);background:${bg};border-left-color:${fg};color:#1b2430`;
-        el.innerHTML = `<b style="color:${b.prev && !draftPrev ? "inherit" : fg}">${esc(b.sec.disp)}${b.part ? " " + esc(b.part) : ""}</b>` +
+        el.innerHTML = (b.camps.length ? `<span class="cmp">${esc(b.camps.map(c => CAMP_SHORT[c]).join("/"))}</span>` : "") +
+          `<b style="color:${b.prev && !draftPrev ? "inherit" : fg}">${esc(b.sec.disp)}${b.part ? " " + esc(b.part) : ""}</b>` +
           `<i>${tStart(b.start)}–${tEnd(b.end)}</i>` +
           (b.end > b.start ? `<br><i>${esc(b.rooms.join(", "))}</i>` : "") +
           (b.prev ? "" : `<button class="x" data-rm="${esc(b.id)}" title="${esc(b.sec.disp)} programdan çıkar" aria-label="Çıkar">✕</button>`);
@@ -4735,6 +4799,7 @@ function renderPlanner(view, _arg, _q, m) {
         return `${DAYNAME[r.d]} ${tStart(r.start)}–${tEnd(r.end)}: ${[...ids].map(disp).join(" ve ")}`;
       });
     const exams = examClashes(items);
+    const hops = campusHops(items);
     let h = `<h2>Programım</h2>
       <div class="totals">
         <div><b>${items.length}</b><span>ders</span></div>
@@ -4743,6 +4808,7 @@ function renderPlanner(view, _arg, _q, m) {
         <div class="${confSlots.length ? "bad" : ""}"><b>${confSlots.length}</b><span>çakışan saat</span></div>
       </div>
       ${confSummary.length ? `<div class="confbox"><b>Çakışmalar</b>${confSummary.map(t => `<div>${esc(t)}</div>`).join("")}</div>` : ""}
+      ${hops.length ? `<div class="confbox hopbox"><b>Arka arkaya farklı kampüs</b>${hops.map(x => `<div>${esc(hopText(x))}: ${esc(hopNote(x))}</div>`).join("")}</div>` : ""}
       ${exams.length ? `<div class="confbox exam"><b>Aynı gün final</b>${exams.map(([d, l]) => `<div>${esc(d)}: ${esc(l.join(", "))}</div>`).join("")}</div>` : ""}
       <div class="pbar">
         <button class="btn small" id="pl-copyList"${items.length ? "" : " disabled"}>Listeyi kopyala</button>
@@ -4771,8 +4837,9 @@ function renderPlanner(view, _arg, _q, m) {
         <div class="ih"><span class="code">${codeHTML(s.disp, esc)} ${sylHTML(s.syl, esc)}${noteBtnHTML(s.code)}</span><button class="btn small danger" data-rm="${esc(s.id)}">Çıkar</button></div>
         <div class="nm">${esc(s.name)}</div>
         <div class="meta">${cimHTML(s.instr, esc)}</div>
-        <div class="meta">${esc(fmt(s.meetings) || "Saat bilgisi yok")}  (${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS)${s.exam ? ` · Final ${esc(s.exam)}` : ""}</div>
+        <div class="meta">${esc(fmtC(s.meetings) || "Saat bilgisi yok")}  (${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS)${s.exam ? ` · Final ${esc(s.exam)}` : ""}</div>
         ${conf.size ? `<div class="cw">Çakışıyor: ${esc(confText(conf))}</div>` : ""}
+        ${hops.filter(x => x.a.id === it.id || x.b.id === it.id).map(x => `<div class="cw hop">Kampüs geçişi: ${esc(hopText(x))}</div>`).join("")}
         ${xg}
       </div>`;
     }
