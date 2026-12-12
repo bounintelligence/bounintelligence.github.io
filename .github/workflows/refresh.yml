@@ -2,7 +2,7 @@ name: BOUN Intelligence verisini yenile
 on:
   schedule:
     - cron: '0 4 * * *'      # her gün 07:00 (İstanbul)
-    - cron: '30 4 * * 1'     # pazartesi 07:30: syllabus linklerini de tara
+    - cron: '30 4 * * 1'     # pazartesi 07:30: syllabus linklerini ve tüm Bounot notlarını da tara
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,7 +22,7 @@ jobs:
       - name: Veriyi yenile
         run: |
           if [ "${{ github.event.schedule }}" = "30 4 * * 1" ]; then
-            python3 boun_refresh.py index.html --syllabus
+            python3 boun_refresh.py index.html --syllabus --notes-all
           else
             python3 boun_refresh.py index.html
           fi
