@@ -3227,7 +3227,7 @@ const state = { term: null };
   const saved = store.get('bi-term');
   state.term = TERMS.includes(saved) ? saved : TERMS.find(t => DATA.terms[t].m.length) ?? TERMS[0] ?? null;
 }
-const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['exchange', 'Erasmus/Exchange', 'Erasmus'], ['takvim', 'Takvim ve duyurular', 'Takvim']];
+const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['takvim', 'Takvim ve duyurular', 'Takvim'], ['exchange', 'Erasmus/Exchange', 'Erasmus']];
 function parseHash() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
   const [view, ...rest] = path.split('/');
@@ -3235,7 +3235,7 @@ function parseHash() {
 }
 function shell() {
   const mk = (cls) => ROUTES.map(([k, long, short]) => h('a', { href: `#/${k}`, 'data-k': k, title: long }, icon(`i-${k}`), h('span', { class: 'lbl' }, cls === 'tab' ? short : long)));
-  // Sol menü: bütün sayfalar sırayla (Takvim, Erasmus/Exchange'in altında). Ana menüde BounÇim kısayolu yok;
+  // Sol menü: bütün sayfalar sırayla (Erasmus/Exchange en sonda). Ana menüde BounÇim kısayolu yok;
   // ders ve hoca sayfalarındaki Boğaziçi Çim linkleri duruyor.
   $('#nav').replaceChildren(...mk('nav'));
   $('#navBottom').replaceChildren();
