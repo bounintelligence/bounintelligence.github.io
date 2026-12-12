@@ -6,7 +6,7 @@ An open-source helper site for Boğaziçi University students, built by Ömer Ce
 
 ## Why I built this
 
-A few things kept annoying me at school. Picking courses every semester meant jumping between the registration schedule, prerequisite pages and old exam folders. Finding an empty classroom to jump on a voice call between classes was mostly guesswork. Researching Erasmus and Exchange schools took days of reading PDFs. Keeping track of announcements for double majors (ÇAP), minors (yan dal) and internal transfers (yatay geçiş) meant checking several pages every week. Calculating my GPA by hand never felt reliable.
+A few things kept annoying me at school. Picking courses every semester meant jumping between the registration schedule, prerequisite pages and old exam folders. Finding an empty classroom to jump on a voice call between classes was mostly guesswork. Researching Erasmus and Exchange schools took days of reading PDFs. Keeping track of announcements for double majors (ÇAP), minors (yan dal) and internal transfers (yatay geçiş) meant checking several pages every week. And the school's own GPA calculator was broken.
 
 The data to answer all of these questions already exists. It is just spread across many different Boğaziçi pages, in many formats, and most of it is hard to search. I wanted one place that pulls it together, keeps itself up to date, and stays fast on a phone. I made it open source so that it could be useful to my friends and to anyone else at Boğaziçi, and so that anyone can check how it works.
 
