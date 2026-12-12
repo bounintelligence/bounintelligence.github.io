@@ -24,7 +24,7 @@ Erasmus/Exchange rehberi ayrı hazırlanmış bir sayfadır; dosyanın içinde `
 
 | Ne zaman | Ne yapar |
 |---|---|
-| Her gün 07:00 (İstanbul) | Ders programı, akademik takvim, final programı, ring saatleri, yeni Bounot notları, duyurular |
+| Her gün 07:00 (İstanbul) | Ders programı, ön koşullar, akademik takvim, final programı, ring saatleri, yeni Bounot notları, duyurular |
 | Pazartesi 07:30 | Yukarıdakiler + şubelerin syllabus linkleri + bütün Bounot notları baştan |
 | İki saatte bir | Sadece resmi duyurular (`--only-news`); değişmediyse commit atılmaz |
 
@@ -94,6 +94,12 @@ Seçilen tarihten önceki en son sınır karar verir; YADYOK'a özel satırlar s
   Sitede aylık takvim olarak gösterilir: birden çok gün süren etkinlikler çizgi, başlıktaki saat (ör. `(10:00)`) etikette; güne basınca o günün bütün etkinlikleri; türe göre filtre.
 - Duyurular: üniversitenin içerik sistemindeki birimlerin `/announcements` listeleri (Boğaziçi, Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko, Spor). Sadece başlık, tarih ve link saklanır; içerik için resmi sayfa açılır.
 - Uluslararası İlişkiler duyuruları Erasmus/Exchange sayfasının üstünde de listelenir.
+
+### Ön koşullar
+
+`registration.bogazici.edu.tr/scripts/prerequisitecheck.asp` (Online Prerequisite Check) boş sorguyla bütün tabloyu tek istekte döndürüyor (`parse_requisites()`):
+ön koşullar, "GPA / son sınıf / 3. sınıf / hoca onayı" şartları ve eş koşullar. Birden çok ders (ayrı satırlar ya da `;`) hepsi gerekli demek,
+"OR" yazanlarda biri yeter. Ders sayfasında "Ön koşullar" ve o dersin "açtığı dersler", planlayıcı kartında kısa bir satır olarak görünür. Her gün yenilenir.
 
 ### Ring (mekik) saatleri
 
