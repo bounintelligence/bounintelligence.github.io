@@ -24,6 +24,8 @@ Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti tek bir sitede top
 
 **Takvim ve Duyurular:** Akademik takvim aylık takvim olarak, birimlerin duyuruları tek listede. Tüm duyurular Boğaziçi'nin resmi sitelerine linklidir. (Duyurular iki saatte bir, takvim her sabah güncellenir.)
 
+**ÇAP, Yan Dal ve Yatay Geçiş:** Okulun duyurularındaki güncel ÇAP, yan dal ve yatay geçiş başvuruları, başvuru tarihleri ve resmi PDF'leriyle birlikte listelenir. Kurum içi yatay geçiş için program program kontenjan, GNO şartı ve ek şartlar gösterilir. GNO girildiğinde hangi programlara yetip yetmediği işaretlenir. (Her sabah güncellenir.)
+
 **Erasmus/Exchange:** Uluslararası İlişkiler Ofisi duyuruları, Exchange ve Erasmus partner okulları. Dünya sıralaması, ülke, bölüm ve dil filtreleri. Okulların yurt imkânı, yaşam maliyeti ve önceki yıllarda kaç puanla gidildiği. BOUN Passport'ta hikâyesi olan okullarda hikâyenin kısa özeti ve linki. (Ofis duyuruları iki saatte bir, okul bilgileri her yıl yeni liste çıkınca güncellenir.)
 
 ## Nasıl çalışıyor

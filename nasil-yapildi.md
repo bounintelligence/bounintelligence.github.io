@@ -15,7 +15,7 @@ Site bu depodan GitHub Pages ile yayınlanır; veri GitHub Actions ile kendiliğ
 | `index.html` → `<script id="bi-data">` | Bütün veri bu JSON bloğunda; yenileyici sadece bu bloğu değiştirir |
 | Tarayıcı | JSON'dan derslik / hoca / ders / planlayıcı indekslerini kurar |
 
-Sekmeler: Boş derslik, Derslikler, Hocalar, Dersler, Ders planlayıcı, Ring saatleri, Takvim ve duyurular, Erasmus/Exchange.
+Sekmeler: Boş derslik, Derslikler, Hocalar, Dersler, Ders planlayıcı, GNO hesaplayıcı, Ring saatleri, Takvim ve duyurular, ÇAP / Yan Dal / Yatay, Erasmus/Exchange. Telefonda altta dört sayfa ve "Tümü" menüsü vardır.
 Erasmus/Exchange rehberi ayrı hazırlanmış bir sayfadır; dosyanın içinde `<script id="exchange-src">` bloğunda saklanır ve yalıtılmış bir çerçevede açılır.
 
 ## Otomatik yenileme
@@ -100,6 +100,11 @@ Seçilen tarihten önceki en son sınır karar verir; YADYOK'a özel satırlar s
 `registration.bogazici.edu.tr/scripts/prerequisitecheck.asp` (Online Prerequisite Check) boş sorguyla bütün tabloyu tek istekte döndürüyor (`parse_requisites()`):
 ön koşullar, "GPA / son sınıf / 3. sınıf / hoca onayı" şartları ve eş koşullar. Birden çok ders (ayrı satırlar ya da `;`) hepsi gerekli demek,
 "OR" yazanlarda biri yeter. Ders sayfasında "Ön koşullar" ve o dersin "açtığı dersler", planlayıcı kartında kısa bir satır olarak görünür. Her gün yenilenir.
+
+### ÇAP, yan dal ve yatay geçiş
+
+- Duyurular: `bogazici.edu.tr/tr/announcements?Keyword=` ile "Çift Ana Dal", "Yan Dal" ve "Yatay Geçiş" aranır (`fetch_apply_news()`). Her duyurunun PDF ekleri ve "... tarihleri arasında" geçen başvuru tarihi alınır. PDF'ler sadece linklenir.
+- Kurum içi yatay geçiş tablosu: `adaylar.bogazici.edu.tr/tr-TR/Arsiv/<Ay><Yıl>/Kurum_Ici_Yatay_Gecis/iktisat` sayfaları en yeniden geriye doğru denenir (`fetch_transfer()`), ilk dolu sayfa okunur (`parse_transfer()`): program, kontenjan, GNO, TNO, ek şart, iletişim.
 
 ### Ring (mekik) saatleri
 
