@@ -12,9 +12,9 @@ BOUN Intelligence, Boğaziçi öğrencilerinin ihtiyaç duyduğu birçok hizmeti
 
 **Derslikler:** Bu sayfada bir dersliği seçerek o derslikte hangi derslerin işlendiğini haftalık program olarak görebilirsiniz. (Her sabah güncellenir.)
 
-**Hocalar:** Bu sayfada bir hocanın verdiği dersleri, haftalık programını, e-posta adresini ve ofis numarasını görebilirsiniz. Hocanın Boğaziçi Çim sayfasına da tek tıkla gidebilirsiniz. (Dersler her sabah, e-posta ve ofis bilgileri dönem başlarında güncellenir.)
+**Hocalar:** Bu sayfada bir hocanın 2019–20'den bu yana hangi dönemlerde hangi dersleri verdiğini, bu dönem verdiği dersleri, haftalık programını, e-posta adresini ve ofis numarasını görebilirsiniz. Hocanın Boğaziçi Çim sayfasına da tek tıkla gidebilirsiniz. (Dersler her sabah, e-posta ve ofis bilgileri dönem başlarında güncellenir.)
 
-**Dersler:** Arama güz ve bahar dönemlerinin ikisinde birden yapılır ve her dersin hangi dönemde açıldığı etiketle gösterilir. Bu sayfa her ders için final tarihini, saatini ve dersliğini, syllabusu, şubeleri ve dersi veren hocaları gösterir. Dersin ön koşulları ve o dersi geçince alınabilen dersler de burada yer alır. Bounot ve NoteKnock'ta çıkmış sorusu ya da ders notu bulunan derslerde bu dosyalar dersin altında listelenir. Syllabuslar registration'daki "Desc." sayfasındaki dosyalara, hoca isimleri ve ders kodları ise Boğaziçi Çim'deki sayfalara bağlanır. (Dersler, final programı ve ön koşullar her sabah, syllabus linkleri her pazartesi, Bounot notları her gün güncellenir. NoteKnock listesi elle güncellenir.)
+**Dersler:** Arama güz ve bahar dönemlerinin ikisinde birden yapılır ve her dersin hangi dönemde açıldığı etiketle gösterilir. Her dersin katalog açıklaması ve 2019–20'den bu yana dönem dönem hangi hocaların verdiği de listelenir; hoca adları hocanın sayfasına gider. Bu sayfa her ders için final tarihini, saatini ve dersliğini, syllabusu, şubeleri ve dersi veren hocaları gösterir. Dersin ön koşulları ve o dersi geçince alınabilen dersler de burada yer alır. Bounot ve NoteKnock'ta çıkmış sorusu ya da ders notu bulunan derslerde bu dosyalar dersin altında listelenir. Syllabuslar registration'daki "Desc." sayfasındaki dosyalara, hoca isimleri ve ders kodları ise Boğaziçi Çim'deki sayfalara bağlanır. (Dersler, final programı ve ön koşullar her sabah, syllabus linkleri her pazartesi, Bounot notları her gün güncellenir. NoteKnock listesi elle güncellenir.)
 
 **Ders Planlayıcı:** Planlayıcıda gün ve saat seçerek o aralığa uyan dersleri bulabilir, çakışmaları kontrol edebilir ve çakışmasız taslak programlar oluşturabilirsiniz. Her dersin hangi kampüste olduğu takvimde görünür; arka arkaya iki ders farklı kampüsteyse planlayıcı uyarır. Her dersin syllabusu, ön koşulları ve çıkmış soruları da planlayıcının içinden açılabilir. Planlayıcı, Ömer Faruk Fidan'ın hazırladığı planlayıcının üzerine geliştirilmiştir. (Ders listesi her sabah güncellenir.)
 
@@ -38,7 +38,8 @@ BOUN Intelligence resmi bir site değildir. Kesin bilgiler için OBİKAS'a ve il
 
 Proje, Boğaziçi Üniversitesi'nin resmi sitesi değildir ve verilerini aşağıdaki herkese açık kaynaklardan alır.
 
-- Ders programı, derslikler ve şubeler https://registration.boun.edu.tr/scripts/schdepsel.asp adresinden alınır.
+- Ders programı, derslikler ve şubeler https://registration.boun.edu.tr/scripts/schdepsel.asp adresinden alınır. Dönem dönem hoca geçmişi aynı sayfanın 2019–20'den bu yana arşivinden alınır.
+- Ders açıklamaları https://bogazici.edu.tr/tr/pages/lisans-programlari/301 ve https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302 adreslerindeki bölüm sayfalarının ders kataloğundan alınır. (Haftada bir güncellenir.)
 - Bölümlerin dönem dönem ders programları https://bogazici.edu.tr/tr/pages/lisans-programlari/301 adresindeki lisans programı sayfalarından alınır.
 - Dönem listesi https://registration.bogazici.edu.tr/buis/general/schedule.aspx adresinden alınır.
 - Final programı https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx adresinden alınır.

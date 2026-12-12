@@ -39,6 +39,6 @@ jobs:
           rm -f boun_refresh.py index.html.bak
           git config user.name "boun-intelligence-bot"
           git config user.email "boun-intelligence-bot@users.noreply.github.com"
-          git add index.html
+          git add index.html veri
           git diff --cached --quiet || git commit -m "BOUN Intelligence"
           git push

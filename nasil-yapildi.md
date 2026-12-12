@@ -13,6 +13,7 @@ Site bu depodan GitHub Pages ile yayınlanır; veri GitHub Actions ile kendiliğ
 | `registration.boun.edu.tr` | Herkese açık ders programı sayfaları (Latin-5 HTML) |
 | `boun_refresh.py` | `index.html` içine gömülü yenileyici: bölüm sayfalarını çeker, satırları ayrıştırır, diğer kaynakları ekler |
 | `index.html` → `<script id="bi-data">` | Bütün veri bu JSON bloğunda; yenileyici sadece bu bloğu değiştirir |
+| `veri/dersler/<BÖLÜM>.json`, `veri/hocalar.json` | Ders açıklamaları ve 2019–20'den bu yana dönem dönem hoca geçmişi. Gömülmez; ders ya da hoca sayfası açılınca sadece gereken dosya iner |
 | Tarayıcı | JSON'dan derslik / hoca / ders / planlayıcı indekslerini kurar |
 
 Sekmeler: Boş derslik, Derslikler, Hocalar, Dersler, Ders planlayıcı, GNO hesaplayıcı, Ring saatleri, Takvim ve duyurular, ÇAP / Yan Dal / Yatay, Erasmus/Exchange. Telefonda altta dört sayfa ve "Tümü" menüsü vardır.
@@ -150,6 +151,15 @@ tek tek yazılmış kalkış saatleri (gün kısıtıyla) ve "08:30 ile 19:00 ar
 Tamamen tarayıcıda çalışır, sunucuya bir şey gitmez. `parseTranscript()` OBİKAS transkript metnini okur: her dönem "Semester : 2025/2026-1 ... GPA" satırıyla başlar, altındaki satırlar
 `ders.şube, ad, not, kredi, AKTS, tip, tekrar` sütunlarıdır (sekmeli ya da boşluklu). `gpaRun()` eskiden yeniye gider, tekrar edilen dersin son notunu sayar. P (geçer) notunun kredisi tamamlanır ama ortalamaya girmez; W, I, T gibi işaretler de hesaba girmez (Lisans Eğitim-Öğretim Yönetmeliği md. 23, 27, 28). Onur ve yüksek onur rozeti GNO'ya göre gösterilir (md. 34: 3.00–3.49 onur, 3.50 ve üstü yüksek onur).
 Ekran görüntüsü için Tesseract.js (İngilizce) sadece gerektiğinde jsDelivr'dan yüklenir; resim tarayıcıda okunur. Veriler `localStorage`'da `bi-gno-v2` anahtarında durur. Kutunun gri yer tutucu yazısı uydurma notlu bir OBİKAS transkripti örneğidir; hesaba girmez.
+
+## Ders geçmişi ve açıklamaları
+
+- Geçmiş: registration'ın `schdepsel.asp` sayfası eski dönemleri de verir. `scan_history_term()` 2019/2020-1'den bu yana her dönemin bütün bölüm sayfalarını okur; sütunlar başlık satırından bulunur, çünkü eski dönemlerde Quota sütunu yoktur (`parse_hist()`). Bir dönemin sayfalarından biri okunamazsa o dönem yazılmaz.
+- Hoca adları: aynı kişinin farklı yazımları `canon_names()` ile birleştirilir. Soyadı aynı olmalı ve adlardan biri diğerinin içinde geçmeli ("UĞUR AKDOĞAN" ve "MUSTAFA UĞUR AKDOĞAN"); birden fazla aday varsa birleştirilmez. Bu dönem ders veren hocanın registration'daki yazımı esas alınır, böylece link mevcut hoca sayfasına gider. Sitede ad, tekrar eden baş harf atılarak yazılır ("FATİH F.YILMAZ" yerine "Fatih Yılmaz").
+- Açıklamalar: bölüm sayfalarındaki "COURSE DESCRIPTIONS" bölümünden (`parse_desc()`, `fetch_descriptions()`): İngilizce ad, Türkçe ad, saat, kredi, AKTS, açıklama, katalogdaki ön koşul.
+- Dosyalar: `veri/dersler/<BÖLÜM>.json` her ders için `n` (ad), `d` (açıklama) ve `h` (en yeniden eskiye `["19/20-1", hoca, ...]`) tutar; `veri/hocalar.json` hoca → `[ders, dönem sırası...]`. Bölüm dosyası ortalama birkaç KB'tır. Tarayıcı dosyaları `?v=<hv>` ile ister; `hv` dosyaların özetidir ve `bi-data` içinde durur.
+- Güncelleme (`update_history()`): geçmiş dönemler bir daha taranmaz. Pazartesi çalışmasında güncel dönemler yeniden taranır ve açıklamalar tazelenir; diğer günler sadece eksik bir dönem varsa (yeni dönem açıldıysa) taranır.
+- Bu yıl açılmayan ders ve bu yıl ders vermeyen hoca için arşiv sayfası gösterilir.
 
 ## Ders arama
 
