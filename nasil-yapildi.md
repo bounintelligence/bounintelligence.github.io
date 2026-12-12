@@ -1,0 +1,145 @@
+# Nasıl yapıldı
+
+**Site:** https://bounintelligence.github.io · **Tasarlayan ve geliştiren:** Ömer Cem Batırel
+
+BOUN Intelligence tek bir HTML dosyası (`index.html`): arayüz, bütün veri ve veriyi yeniden çeken Python betiği bu dosyanın içinde.
+Sunucu, API ya da veritabanı yok; hangi derslik ne zaman boş, hoca nerede, ders hangi saatte gibi bütün sorgular tarayıcıda, gömülü veriden hesaplanır.
+Site bu depodan GitHub Pages ile yayınlanır; veri GitHub Actions ile kendiliğinden yenilenir.
+
+## Mimari
+
+| Parça | Ne yapar |
+|---|---|
+| `registration.boun.edu.tr` | Herkese açık ders programı sayfaları (Latin-5 HTML) |
+| `boun_refresh.py` | `index.html` içine gömülü yenileyici: bölüm sayfalarını çeker, satırları ayrıştırır, diğer kaynakları ekler |
+| `index.html` → `<script id="bi-data">` | Bütün veri bu JSON bloğunda; yenileyici sadece bu bloğu değiştirir |
+| Tarayıcı | JSON'dan derslik / hoca / ders / planlayıcı indekslerini kurar |
+
+Sekmeler: Boş derslik, Derslikler, Hocalar, Dersler, Ders planlayıcı, Erasmus/Exchange, Takvim ve duyurular.
+Erasmus/Exchange rehberi ayrı hazırlanmış bir sayfadır; dosyanın içinde `<script id="exchange-src">` bloğunda saklanır ve yalıtılmış bir çerçevede açılır.
+
+## Otomatik yenileme
+
+`.github/workflows/refresh.yml`:
+
+| Ne zaman | Ne yapar |
+|---|---|
+| Her gün 07:00 (İstanbul) | Ders programı, akademik takvim, final programı, yeni Bounot notları, duyurular |
+| Pazartesi 07:30 | Yukarıdakiler + şubelerin syllabus linkleri + bütün Bounot notları baştan |
+| İki saatte bir | Sadece resmi duyurular (`--only-news`); değişmediyse commit atılmaz |
+
+Commit mesajı her zaman sadece `BOUN Intelligence`. Elle çalıştırmak için Actions sekmesinde **Run workflow**.
+
+## Elle yenilemek
+
+Betiği HTML'den çıkar (dosyanın yanında):
+
+```bash
+python3 -c "import re;h=open('index.html',encoding='utf-8').read();open('boun_refresh.py','w',encoding='utf-8').write(re.search(r'id=.bi-refresher. type=.text/plain.>(.*?)</scr'+'ipt>',h,re.S)[1].strip()+'\n')"
+```
+
+Test et ve çalıştır (Python 3.8+, paket kurulumu yok):
+
+```bash
+python3 boun_refresh.py --test
+```
+
+```bash
+python3 boun_refresh.py index.html
+```
+
+Dönem verilmezse BUIS ders programı sayfasındaki listeden alınır: kayda açık (seçili) dönem ve ondan bir önceki.
+Dosya yerinde güncellenir, `index.html.bak` yedeği bırakılır.
+
+| Bayrak | Ne yapar |
+|---|---|
+| `--term D` | Çekilecek dönem, ör. `2027/2028-1` (`-1` güz, `-2` bahar, `-3` yaz). Tekrarlanabilir. |
+| `--keep` | Dosyadaki diğer dönemleri silmez. |
+| `--offices` | Personel profillerinden ofisleri yeniden tarar (~20 dk). |
+| `--burehber F` | `{"AD SOYAD": "BM 38"}` biçiminde elle eşlenmiş ofis listesi; profillere göre önceliklidir. |
+| `--profiles F` | Profil eşleşmelerini JSON'dan alır (tarama yapmadan). |
+| `--syllabus` | Her şubenin "Desc." sayfasından syllabus linkini toplar (~10–15 dk). Dosya indirilmez. |
+| `--notes-all` | Bounot notlarının hepsini baştan okur (normalde sadece yeniler okunur). |
+| `--no-notes` | Bounot'a hiç bakmaz. |
+| `--only-news` | Sadece resmi duyuruları yeniler; ders verisine dokunmaz. |
+| `--exchange F` | Yeni yılın Erasmus/Exchange rehberini gömer (veri çekmez). |
+| `--test` | Ağ kullanmadan ayrıştırıcı testleri. |
+
+Bir dönem henüz yayımlanmadıysa (ders saatleri boşsa) betik eski dolu veriyi ezmez.
+
+## Veri nereden geliyor
+
+### Ders programı
+
+- `POST registration.boun.edu.tr/scripts/schdepsel.asp` (gövde `semester=2026/2027-1`) bölüm listesini verir;
+  her bölüm `sch.asp?donem=…&kisaadi=CMPE&bolum=…` sayfasından paralel çekilir.
+- Her `<tr class="schtd…">` bir şube ya da onun LAB/P.S. satırıdır. Kullanılan sütunlar: kod.şube, ad, kredi, AKTS, hoca, günler, saatler, odalar, final tarihi.
+- Slot `n` = `(8+n):00–(8+n):50`. Saatler ayraçsız yazıldığı için (`MMT` + `111213`) `splits()` bütün okumaları dener, aynı gün+slotu tekrar etmeyeni seçer.
+- `norm()` oda adlarını temizler (`TBA`, `(LAB)`, sondaki nokta).
+- **Boş** demek: resmi programda o gün o slotta yazılı değil. Kulüp etkinlikleri, telafiler ve kilitli kapılar veride yoktur.
+
+### Final programı
+
+`registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx` (ve `?p=ex` E/mazeret). Gün, slot saati, ders, hoca (kişi) ve derslikler.
+`final_rooms()` `EF106,116,206`, `BMA2,A3`, `TÜM NEW HALL` gibi yazımları derslik adlarına çevirir.
+Sınavın slotun tamamını kullandığı varsayılır. Boş derslik aramasında, seçilen günün bugünden sonraki ilk tarihinde final varsa o derslikler o saatlerde dolu sayılır; ders sayfalarında finalin günü, saati ve derslikleri görünür.
+
+### Akademik takvim ve duyurular
+
+- Takvim: `akademiktakvim.bogazici.edu.tr/tr/site/events` site haritasındaki her etkinlik sayfasından başlık, başlangıç, bitiş ve tür.
+- Duyurular: üniversitenin içerik sistemindeki birimlerin `/announcements` listeleri (Boğaziçi, Öğrenci İşleri, Uluslararası İlişkiler, SKS, Yurtlar, YADYOK, Kütüphane, Bilgi İşlem, Mediko, Spor). Sadece başlık, tarih ve link saklanır; içerik için resmi sayfa açılır.
+- Uluslararası İlişkiler duyuruları Erasmus/Exchange sayfasının üstünde de listelenir.
+
+### Hoca ofisleri ve e-postaları
+
+- Ofis: `bogazici.edu.tr/en/personel/x/<id>` profillerindeki "Office" alanı + BURehber'den elle eşlenmiş liste; `office_label()` yazımları derslik kodlarına çevirir.
+- E-posta: bölüm sitelerinin kişi listeleri (`bogazici.edu.tr/en/sema_page?sema=<N>`), bölümlerin kendi kadro sayfaları ve AVESİS (`avesis.bogazici.edu.tr`). Sadece kesin eşleşenler (aynı ad soyad; ikinci ad farkında bölüm de tutmalı). Liste elle yenilenir.
+
+### Çıkmış sorular ve ders notları
+
+- Bounot: `bounot.com/sitemap.xml`'deki herkese açık not sayfaları (robots izin veriyor, istekler arası 1,2 sn). Her gün sadece yeni notlar okunur.
+- NoteKnock: elle alınmış liste (site botlara kapalı); kendiliğinden yenilenmez.
+- Bir not, seçildiği derse ve başlığında kodu geçen her derse bağlanır. Dosyalar indirilmez; sadece başlık ve link.
+
+### Diğerleri
+
+- Syllabus: registration'daki "Desc." sayfasının syllabus linki.
+- Boğaziçi Çim: hoca ve ders linkleri isimden üretilir (`cimSlug()`, `cimCourseUrl()`); siteden veri çekilmez.
+
+## Veri biçimi (özet)
+
+```text
+{
+  "v": 2, "built": "…",
+  "terms": { "2026/2027-1": { "rooms", "people", "courses", "m", "depts", "ex", "syl" } },
+  "offices": {...}, "offices_src": {...},
+  "notes": { "note/337/slug": [başlık, ders, hoca, tarih] },
+  "noteknock": [[slug, başlık, fiyat, ders, tür]],
+  "emails": { "AD SOYAD": "ad.soyad@bogazici.edu.tr" },
+  "cal": { "id": [başlık, başlangıç, bitiş, tür, yol] },
+  "news": { "src": {anahtar: [ad, liste]}, "items": {anahtar: [[tarih, başlık, link]]} },
+  "finals": { "term", "rows": [[tarih, başlangıç, bitiş, ders, hoca, derslik yazısı, [derslikler]]], "ex": […] }
+}
+```
+
+## Ders planlayıcı
+
+Saat filtresi (seçime değen / tamamen içinde), ☆ ile aday dersler ve çakışmasız taslak program üreticisi, saat çakışması ve aynı gün final uyarısı, syllabus ve çıkmış sorular düğmeleri.
+Planlar tarayıcıda, dönem başına ayrı tutulur.
+
+## Bir şey bozulursa
+
+| Belirti | Muhtemel neden | Bakılacak yer |
+|---|---|---|
+| 0 derslik | Dönem yanlış ya da yayımlanmadı | `--term` |
+| Saatler/odalar kaymış | Sayfaya sütun eklenmiş | `parse_page()` |
+| Derslik "Diğer"de | Yeni bina kodu | JS'teki `BUILDINGS` / `OTHER_CAMPUS` |
+| Final derslikleri eşleşmiyor | Yeni yazım biçimi | `final_rooms()` |
+| Takvim/duyuru boş | Sayfa yapısı değişmiş | `parse_event()` / `parse_announcements()` |
+| Bounot notları gelmiyor | Not sayfası değişmiş | `parse_note()` |
+
+## Teşekkür
+
+- **Ders planlayıcı:** arayüzü ve temel mantığı Ömer Faruk Fidan'ın hazırladığı "Ders Planlayıcı" taslağından uyarlandı. BOUN Intelligence bunun üstüne gömülü ve her gün güncellenen veri, taslak program üreticisi, final çakışma uyarısı, syllabus, çıkmış sorular ve Boğaziçi Çim linkleri ekler.
+- **Boş derslik ve veri:** ayrıştırma mantığı, derslik kısaltmaları ve ofis eşleme yaklaşımı [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik) projesinden ([bos-derslik.pages.dev](https://bos-derslik.pages.dev/)) uyarlandı.
+- **Erasmus/Exchange hikayeleri:** öğrenci deneyimleri [BOUN Passport](https://www.bounpassport.com)'tan, kendi cümlelerimizle özetlendi.

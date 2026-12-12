@@ -3,9 +3,13 @@ on:
   schedule:
     - cron: '0 4 * * *'      # her gün 07:00 (İstanbul)
     - cron: '30 4 * * 1'     # pazartesi 07:30: syllabus linklerini ve tüm Bounot notlarını da tara
+    - cron: '20 */2 * * *'   # iki saatte bir: sadece resmi duyurular (değişmediyse commit yok)
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: refresh
+  cancel-in-progress: false
 jobs:
   refresh:
     runs-on: ubuntu-latest
@@ -23,6 +27,8 @@ jobs:
         run: |
           if [ "${{ github.event.schedule }}" = "30 4 * * 1" ]; then
             python3 boun_refresh.py index.html --syllabus --notes-all
+          elif [ "${{ github.event.schedule }}" = "20 */2 * * *" ]; then
+            python3 boun_refresh.py index.html --only-news
           else
             python3 boun_refresh.py index.html
           fi
