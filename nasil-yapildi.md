@@ -157,7 +157,7 @@ Dersler sayfası ve üstteki arama bütün dönemlerin kataloğunu birlikte tara
 
 ## Ders planlayıcı
 
-Saat filtresi (seçime değen / tamamen içinde), ☆ ile aday dersler ve çakışmasız taslak program üreticisi, saat çakışması ve aynı gün final uyarısı, kampüs etiketleri (dersliğin binasından) ve arka arkaya farklı kampüs uyarısı (`campusHops()`: aynı gün bir ders bitip sonraki slotta başka kampüste ders başlıyorsa; Güney–Kuzey "sıkı", diğerleri "çok zor" sayılır), syllabus ve çıkmış sorular düğmeleri.
+Saat filtresi (seçime değen / tamamen içinde / seçime değmeyen), ☆ ile aday dersler ve çakışmasız taslak program üreticisi, saat çakışması ve aynı gün final uyarısı, kampüs etiketleri (dersliğin binasından) ve arka arkaya farklı kampüs uyarısı (`campusHops()`: aynı gün bir ders bitip sonraki slotta başka kampüste ders başlıyorsa; Güney–Kuzey "sıkı", diğerleri "çok zor" sayılır), syllabus ve çıkmış sorular düğmeleri.
 Planlar tarayıcıda, dönem başına ayrı tutulur. Sütunlar arasındaki ayıraçlar ve alttaki tutamaç sürüklenerek panellerin genişliği ve planlayıcının yüksekliği değiştirilebilir (`bi-plsize`, çift tık varsayılana döner); çakışma olan gün, yan yana düşen ders sayısı kadar genişler.
 
 ## Bir şey bozulursa

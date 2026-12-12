@@ -1063,6 +1063,7 @@
           <div class="seg" role="group" aria-label="Eşleşme türü">
             <button id="pl-mAny" type="button" aria-pressed="true">Seçime değen</button>
             <button id="pl-mAll" type="button" aria-pressed="false">Tamamen içinde</button>
+            <button id="pl-mNone" type="button" aria-pressed="false" title="Seçtiğin saatlere hiç dokunmayan dersler (ör. 09:00'u seç, sabah 9 dersi olmayanlar kalsın)">Seçime değmeyen</button>
           </div>
         </div>
 
@@ -4665,6 +4666,13 @@ function renderPlanner(view, _arg, _q, m) {
     if (!F.cells.size) return true;
     const ex = F.useEx ? (s.extras || []) : [];
     if (F.mode === "any") return inCells(s.meetings) || ex.some(e => inCells(e.meetings));
+    if (F.mode === "none") {
+      // Seçime değmeyen: ders saatlerinin hiçbiri seçili hücrelerde değil; LAB/P.S. hesaba katılıyorsa her gruptan en az bir seçenek de değmemeli.
+      if (inCells(s.meetings)) return false;
+      if (!F.useEx) return true;
+      for (const idxs of extraGroups(s).values()) if (!idxs.some(i => !inCells(s.extras[i].meetings))) return false;
+      return true;
+    }
     if (!allInCells(s.meetings)) return false;
     if (!F.useEx) return true;
     for (const idxs of extraGroups(s).values()) {
@@ -5028,8 +5036,8 @@ function renderPlanner(view, _arg, _q, m) {
     $("useEx").onchange = e => { F.useEx = e.target.checked; renderResults(); };
     $("hideConf").onchange = e => { F.hideConf = e.target.checked; renderResults(); };
     $("hideNoTime").onchange = e => { F.hideNoTime = e.target.checked; renderResults(); };
-    const setMode = m => { F.mode = m; $("mAny").setAttribute("aria-pressed", m === "any"); $("mAll").setAttribute("aria-pressed", m === "all"); renderResults(); };
-    $("mAny").onclick = () => setMode("any"); $("mAll").onclick = () => setMode("all");
+    const setMode = m => { F.mode = m; $("mAny").setAttribute("aria-pressed", m === "any"); $("mAll").setAttribute("aria-pressed", m === "all"); $("mNone").setAttribute("aria-pressed", m === "none"); renderResults(); };
+    $("mAny").onclick = () => setMode("any"); $("mAll").onclick = () => setMode("all"); $("mNone").onclick = () => setMode("none");
     $("selClear").onclick = () => toggleCells([...F.cells], false);
     $("resetF").onclick = () => {
       Object.assign(F, { q: "", pref: [], level: "", mode: "any", useEx: false, hideConf: false, hideNoTime: true }); F.cells.clear();
