@@ -264,7 +264,7 @@ const state = { term: null };
   const saved = store.get('bi-term');
   state.term = TERMS.includes(saved) ? saved : TERMS.find(t => DATA.terms[t].m.length) ?? TERMS[0] ?? null;
 }
-const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['gno', 'GPA hesaplayıcı', 'GPA'], ['ring', 'Ring saatleri', 'Ring'], ['takvim', 'Takvim ve duyurular', 'Takvim'], ['basvuru', 'ÇAP / Yan Dal / Yatay', 'ÇAP'], ['exchange', 'Erasmus/Exchange', 'Erasmus']];
+const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['gno', 'GPA hesaplayıcı', 'GPA'], ['ring', 'Ring saatleri', 'Ring'], ['yemek', 'Yemek', 'Yemek'], ['takvim', 'Takvim ve duyurular', 'Takvim'], ['basvuru', 'ÇAP / Yan Dal / Yatay', 'ÇAP'], ['exchange', 'Erasmus/Exchange', 'Erasmus']];
 function parseHash() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
   const [view, ...rest] = path.split('/');
@@ -321,6 +321,7 @@ function route() {
   if (r.view === 'exchange') return renderExchange(view);
   if (r.view === 'takvim') return renderCalendar(view);
   if (r.view === 'ring') return renderRing(view);
+  if (r.view === 'yemek') return renderYemek(view);
   if (r.view === 'gno') return renderGpa(view);
   if (r.view === 'basvuru') return renderApply(view);
   if (!state.term) return view.append(emptyState('Veri yok', 'Bu dosyada henüz veri yok. Depodaki how-it-works.md dosyasındaki adımlarla doldurabilirsin.'));
@@ -2466,6 +2467,127 @@ function renderRing(view) {
   if (routes.length) draw();
   clearInterval(ringTimer);
   ringTimer = setInterval(() => { if (!document.getElementById('ringPage')) return clearInterval(ringTimer); draw(); }, 30000);
+}
+
+// =====================================================================
+// Yemek: veri/yemek.json (yemekhane.bogazici.edu.tr, her sabah) = { hours: { weekday, weekend: [[kampüs, kahvaltı, öğle, akşam]] },
+//   days: { 'YYYY-AA-GG': { k, o, ov, op, a, av, ap: [yemek id] } }, dish: { id: [ad, kcal, içerik] } }
+const YEMEK_URL = 'https://yemekhane.bogazici.edu.tr/tr/';
+const MEALS = [['k', 'Kahvaltı', 1], ['o', 'Öğle yemeği', 2], ['a', 'Akşam yemeği', 3]];
+const DIETS = [['', 'Normal'], ['v', 'Vegan'], ['p', 'Paket']];
+let yemekTimer = null;
+const campIn = c => ({ Kuzey: "Kuzey'de", Güney: "Güney'de", Kilyos: "Kilyos'ta", Kandilli: "Kandilli'de", Hisar: "Hisar'da", 'Anadolu Hisarı': "Anadolu Hisarı'nda" })[c] ?? `${c} kampüsünde`;
+const yemekFile = () => VERI['yemek'] ??= fetch(`veri/yemek.json?v=${DATA.yv || ''}`).then(r => r.ok ? r.json() : null).catch(() => null);
+function renderYemek(view) {
+  document.title = 'Yemek · BOUN Intelligence';
+  const box = h('div', { id: 'yemekPage' }, h('p', { class: 'muted' }, 'Menü yükleniyor…'));
+  add(view, h('h1', { class: 'title', style: 'margin-top:28px' }, 'Yemek'), box);
+  yemekFile().then(Y => {
+    if (!document.getElementById('yemekPage')) return;
+    if (!Y) return box.replaceChildren(h('p', { class: 'muted' }, 'Menü şu an yüklenemedi. ', h('a', { href: YEMEK_URL, target: '_blank', rel: 'noopener' }, 'Yemekhane sitesine bak ↗')));
+    drawYemek(box, Y);
+  });
+}
+function drawYemek(box, Y) {
+  const camps = [...new Set([...(Y.hours?.weekday ?? []), ...(Y.hours?.weekend ?? [])].map(r => r[0]))];
+  // Kampüs: daha önce seçilen; yoksa Ring sayfasında seçilen kampüs; o da yoksa ilk sıradaki
+  const ringCamp = (store.get('bi-ring') || '').replace(/ Kampüs$/, '');
+  const st = {
+    camp: [store.get('bi-yemek'), ringCamp].find(c => camps.includes(c)) ?? camps[0],
+    diet: DIETS.some(d => d[0] === store.get('bi-diyet')) ? store.get('bi-diyet') : '',
+    day: null, wk: null, open: new Set(),
+  };
+  const ist = () => {
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).reduce((o, x) => (o[x.type] = x.value, o), {});
+    return { day: isoIST(), m: +p.hour * 60 + +p.minute };
+  };
+  const weekend = iso => [0, 6].includes(new Date(iso + 'T12:00:00Z').getUTCDay());
+  // Bir gün ve kampüs için öğün saatleri: [başlangıç dk, bitiş dk] ya da null (o öğün verilmiyor)
+  const slots = (iso, camp) => {
+    const row = (Y.hours?.[weekend(iso) ? 'weekend' : 'weekday'] ?? []).find(r => r[0] === camp);
+    return [1, 2, 3].map(i => row?.[i] ? row[i].split('–').map(hmMin) : null);
+  };
+  const days = Object.keys(Y.days ?? {}).filter(d => d >= ist().day).sort();
+  st.day = days[0] ?? null;
+  // Bugünün son öğünü bittiyse doğrudan yarının menüsü açılır
+  { const { day, m } = ist(), last = slots(day, st.camp).filter(Boolean).at(-1);
+    if (st.day === day && (!last || m >= last[1]) && days[1]) st.day = days[1]; }
+  const dayName = iso => { const n = isoDiff(iso, ist().day); return n === 0 ? 'Bugün' : n === 1 ? 'Yarın' : fmtISO(iso, { weekday: 'long' }); };
+
+  const nowEl = h('div', { class: 'ynow' }), campEl = h('div', { class: 'chips scrollx' }), dayEl = h('div', { class: 'chips scrollx ydays' });
+  const mealsEl = h('div', { class: 'ymeals' }), dietEl = h('div', { class: 'seg', role: 'group', 'aria-label': 'Menü türü' }), hoursEl = h('div');
+
+  // "Şu an ne var": seçili kampüste şu an açık öğün ya da sıradaki öğün
+  const drawNow = () => {
+    const { day, m } = ist(), sl = slots(day, st.camp);
+    const cur = sl.findIndex(s => s && m >= s[0] && m < s[1]);
+    const nxt = sl.findIndex(s => s && m < s[0]);
+    let main, sub, cls = '';
+    if (!sl.some(Boolean)) { main = weekend(day) ? `Hafta sonu ${campIn(st.camp)} yemek yok` : `Bugün ${campIn(st.camp)} yemek yok`; sub = 'Başka bir kampüs seç'; cls = 'off'; }
+    else if (cur >= 0) { main = `${MEALS[cur][1]} şu an açık`; sub = `Kapanış ${minHm(sl[cur][1])} · ${durTxt(sl[cur][1] - m)} kaldı`; cls = 'on'; }
+    else if (nxt >= 0) { main = `Sıradaki: ${MEALS[nxt][1].toLocaleLowerCase('tr')}`; sub = `Açılış ${minHm(sl[nxt][0])} · ${durTxt(sl[nxt][0] - m)} sonra`; }
+    else {
+      const tm = isoAdd(day, 1), s2 = slots(tm, st.camp), f = s2.findIndex(Boolean);
+      main = 'Bugünlük servis bitti'; sub = f >= 0 ? `Yarın ${MEALS[f][1].toLocaleLowerCase('tr')}: ${minHm(s2[f][0])}` : ''; cls = 'off';
+    }
+    nowEl.className = `ynow ${cls}`;
+    nowEl.replaceChildren(h('i', { class: 'ydot' }), h('div', null, h('b', null, main), sub ? h('span', null, sub) : null), h('span', { class: 'ycamp' }, st.camp));
+  };
+  const drawCamps = () => campEl.replaceChildren(...camps.map(c => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(c === st.camp),
+    onclick: () => { st.camp = c; store.set('bi-yemek', c); drawAll(); } }, c)));
+  const drawDays = () => dayEl.replaceChildren(...days.slice(0, 14).map(d => h('button', { class: 'chip yday', type: 'button', 'aria-pressed': String(d === st.day),
+    onclick: () => { st.day = d; drawDays(); drawMeals(); } }, h('b', null, dayName(d)), h('small', null, fmtISO(d, { day: 'numeric', month: 'short' })))));
+  const drawDiet = () => dietEl.replaceChildren(...DIETS.map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(k === st.diet),
+    onclick: () => { st.diet = k; store.set('bi-diyet', k); drawDiet(); drawMeals(); } }, label)));
+
+  const dishRow = id => {
+    const [name, kcal, ing] = Y.dish?.[id] ?? ['?', null, ''], open = st.open.has(id);
+    return h('li', { class: `ydish${ing ? ' has' : ''}${open ? ' open' : ''}` },
+      h('button', { type: 'button', disabled: !ing, 'aria-expanded': ing ? String(open) : null, title: ing ? 'İçeriği göster' : '',
+        onclick: () => { open ? st.open.delete(id) : st.open.add(id); drawMeals(); } },
+        h('span', { class: 'yn' }, name), kcal ? h('span', { class: 'yk' }, `${kcal} kcal`) : null),
+      open && ing ? h('p', { class: 'ying' }, ing) : null);
+  };
+  const drawMeals = () => {
+    const d = Y.days?.[st.day] ?? {}, { day, m } = ist(), isToday = st.day === day, sl = slots(st.day, st.camp);
+    mealsEl.replaceChildren(...MEALS.map(([k, label], i) => {
+      const key = k === 'k' ? 'k' : k + st.diet, ids = d[key] ?? [], s = sl[i];
+      const state = !isToday || !s ? '' : m >= s[1] ? 'past' : m >= s[0] ? 'now' : '';
+      const tag = !s ? h('span', { class: 'ytag off' }, 'Bu kampüste yok') : state === 'now' ? h('span', { class: 'ytag now' }, 'Şu an açık')
+        : state === 'past' ? h('span', { class: 'ytag' }, 'Bitti') : isToday ? h('span', { class: 'ytag soon' }, `${durTxt(s[0] - m)} sonra`) : null;
+      const total = ids.reduce((t, id) => t + (Y.dish?.[id]?.[1] ?? 0), 0);
+      return h('article', { class: `card ymeal ${state}${s ? '' : ' closed'}` },
+        h('div', { class: 'yhead' }, h('div', null, h('b', null, k === 'k' ? label : st.diet === 'p' ? `Paket ${label.split(' ')[0].toLocaleLowerCase('tr')}` : st.diet === 'v' ? `${label.split(' ')[0]} · vegan` : label),
+          h('span', { class: 'ytime' }, k !== 'k' && st.diet === 'p' ? 'Paket saatleri farklı' : s ? `${minHm(s[0])} – ${minHm(s[1])}` : '—')), tag),
+        ids.length ? h('ul', { class: 'ylist' }, ids.map(dishRow)) : h('p', { class: 'muted' }, 'Bu öğün için menü girilmemiş.'),
+        total ? h('div', { class: 'ytotal' }, `Hepsi yaklaşık ${total.toLocaleString('tr-TR')} kcal`) : null);
+    }));
+  };
+  // Bütün kampüslerin saatleri: hafta içi / hafta sonu; seçili kampüs vurgulu
+  const drawHours = () => {
+    const wk = st.wk ?? (weekend(ist().day) ? 'weekend' : 'weekday'), rows = Y.hours?.[wk] ?? [];
+    const sw = h('div', { class: 'seg' }, [['weekday', 'Hafta içi'], ['weekend', 'Hafta sonu']].map(([k, l]) =>
+      h('button', { type: 'button', 'aria-pressed': String(k === wk), onclick: () => { st.wk = k; drawHours(); } }, l)));
+    hoursEl.replaceChildren(h('div', { class: 'yhrow' }, h('h2', { class: 'sec' }, 'Bütün kampüslerin saatleri'), sw),
+      h('div', { class: 'card yhours' }, h('table', null,
+        h('thead', null, h('tr', null, h('th', null, 'Kampüs'), MEALS.map(x => h('th', null, x[1].split(' ')[0])))),
+        h('tbody', null, rows.map(r => h('tr', { class: r[0] === st.camp ? 'me' : null }, h('td', null, r[0]), r.slice(1).map(t => h('td', null, t ? t.replace('–', ' – ') : 'Yok'))))))),
+      wk === 'weekend' && camps.some(c => !rows.some(r => r[0] === c)) ? h('p', { class: 'muted', style: 'font-size:13px' }, `Hafta sonu ${camps.filter(c => !rows.some(r => r[0] === c)).join(', ')} yemekhanesi kapalı.`) : null);
+  };
+  const drawAll = () => { drawNow(); drawCamps(); drawMeals(); drawHours(); };
+
+  box.replaceChildren();
+  add(box,
+    nowEl,
+    h('p', { class: 'ylabel' }, 'Kampüs'), campEl,
+    days.length ? [h('p', { class: 'ylabel' }, 'Gün'), dayEl, h('div', { class: 'ydiet' }, dietEl), mealsEl]
+      : h('p', { class: 'muted' }, 'Yemekhane bu günler için henüz menü yayımlamadı.'),
+    hoursEl,
+    h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Menü ve saatler ', h('a', { href: YEMEK_URL, target: '_blank', rel: 'noopener' }, 'yemekhane.bogazici.edu.tr'),
+      " adresinden her sabah alınır. Yemeğe dokununca içeriği açılır. Tatil ve sınav dönemlerinde saatler değişebilir; paket yemek saatleri ayrıdır, yemekhaneye sor."));
+  drawDays(); drawDiet(); drawAll();
+  clearInterval(yemekTimer);
+  yemekTimer = setInterval(() => { if (!document.getElementById('yemekPage')) return clearInterval(yemekTimer); drawNow(); drawMeals(); }, 30000);
 }
 
 const CAL_COLOR = { 'Eğitim-Öğretim': 'green', 'Kayıt': 'blue', 'İdari': 'gray', 'Başvuru': 'amber', 'YADYOK': 'purple' };

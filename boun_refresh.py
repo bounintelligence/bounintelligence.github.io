@@ -847,6 +847,95 @@ def parse_route(page):
     return {'t': _clean(t.group(1)).replace(' - Mekik Servisleri', '') if t else '', 'stops': stops, 'times': times, 'rings': rings}
 
 
+# ---------------------------------------------------------------- yemekhane
+
+YEMEK = 'https://yemekhane.bogazici.edu.tr/tr/'
+YEMEK_HOURS = YEMEK + 'pages/yemek-servis-saatleri/10950'
+# Takvimdeki öğün adı -> kısa anahtar (sitede gösterim sırası da bu)
+MEAL_KEYS = {'Kahvaltı': 'k', 'Öğle': 'o', 'Öğle Vegan': 'ov', 'Öğle Paket': 'op', 'Akşam': 'a', 'Akşam Vegan': 'av', 'Akşam Paket': 'ap'}
+DISH_BATCH = 400  # bir çalışmada en çok bu kadar yeni yemeğin kalori/içerik sayfası okunur
+
+
+def _cells(row):
+    return [re.sub(r'\s+', ' ', H.unescape(re.sub(r'<[^>]+>', ' ', c))).strip() for c in re.findall(r'(?s)<t[dh][^>]*>(.*?)</t[dh]>', row)]
+
+
+def parse_meal_hours(page):
+    """Yemek servis saatleri sayfası -> {'weekday': [[kampüs, kahvaltı, öğle, akşam]], 'weekend': [...]}.
+    Saatler '07:30–09:30' biçiminde; verilmeyen öğün ''. İlk tablo hafta içi, ikincisi hafta sonu."""
+    out = []
+    for tb in re.findall(r'(?is)<table.*?</table>', page)[:2]:
+        rows = []
+        for r in re.findall(r'(?is)<tr.*?</tr>', tb):
+            c = _cells(r)
+            if len(c) < 4 or not re.search(r'\d', ''.join(c[1:4])):
+                continue
+            camp = re.sub(r'\s*Kampüs(ü)?$', '', c[0]).strip()
+            t = [(lambda m: f'{m[1]:0>5}–{m[2]:0>5}' if m else '')(re.search(r'(\d{1,2}[:.]\d{2})\s*[–-]\s*(\d{1,2}[:.]\d{2})', x)) for x in c[1:4]]
+            rows.append([camp] + [x.replace('.', ':') for x in t])
+        out.append(rows)
+    if len(out) < 2 or not out[0]:
+        raise ValueError('saat tabloları bulunamadı')
+    return {'weekday': out[0], 'weekend': out[1]}
+
+
+def parse_dish(page):
+    """Yemek sayfası -> [kalori ya da None, içerik metni]."""
+    m = re.search(r'(\d+(?:[.,]\d+)?)\s*kcal', page)
+    d = re.search(r'(?s)class="inner-page__content-description">(.*?)</div>', page)
+    ing = re.sub(r'\s+', ' ', H.unescape(re.sub(r'<[^>]+>', ' ', d[1]))).strip() if d else ''
+    return [round(float(m[1].replace(',', '.'))) if m else None, ing]
+
+
+def fetch_yemek(vdir, today=None):
+    """Yemekhane: kampüs saatleri + bu ay ve gelecek ayın günlük menüsü (normal, vegan, paket) + yemeklerin
+    kalori ve içerikleri. veri/yemek.json'a yazılır; dönen değer dosyanın sürümü (index.html'de 'yv')."""
+    import hashlib
+    f = Path(vdir) / 'yemek.json'
+    old = json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
+    today = today or dt.date.today()
+    try:
+        hours = parse_meal_hours(get_utf8(YEMEK_HOURS))
+    except Exception as e:
+        print(f'  yemek saatleri okunamadı ({e}); eskileri korunuyor', file=sys.stderr)
+        hours = old.get('hours', {})
+    days = {d: v for d, v in old.get('days', {}).items() if d >= (today - dt.timedelta(days=1)).isoformat()}
+    dishes = dict(old.get('dish', {}))
+    names = {}
+    first = today.replace(day=1)
+    for mo in (first, (first + dt.timedelta(days=32)).replace(day=1)):
+        last = ((mo + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1))
+        rows = json.loads(get_utf8(f'{YEMEK}json_calendar?type=3&date={mo.isoformat()}&last_date={last.isoformat()}') or '[]')
+        got = {}
+        for x in rows:
+            d = (x.get('start_date') or '')[:10]
+            if not d or d < (today - dt.timedelta(days=1)).isoformat():
+                continue
+            k = MEAL_KEYS.get(x.get('ogun', '').strip(), x.get('ogun', '').strip())
+            got.setdefault(d, {}).setdefault(k, []).append(str(x['id']))
+            names[str(x['id'])] = (x.get('adi') or '').strip(), x.get('link') or ''
+        days.update(got)
+        time.sleep(0.5)
+    used = {i for v in days.values() for ids in v.values() for i in ids}
+    # Yeni yemek, adı değişen ya da detayı henüz okunamamış (içerik None) olanlar
+    new = [i for i in sorted(used) if i not in dishes or dishes[i][2] is None or dishes[i][0] != names.get(i, (dishes[i][0],))[0]]
+    for i in new[:DISH_BATCH]:
+        name, link = names.get(i, ('', ''))
+        try:
+            kcal, ing = parse_dish(get_utf8(link)) if link else (None, '')
+        except Exception:
+            kcal, ing = None, None  # sonraki çalışmada yeniden denenir
+        dishes[i] = [name, kcal, ing]
+        time.sleep(0.25)
+    for i in new[DISH_BATCH:]:  # sonraki çalışmada detayı okunur; şimdilik sadece adı
+        dishes[i] = [names.get(i, (dishes.get(i, [''])[0],))[0], None, None]
+    dishes = {i: dishes[i] for i in sorted(used, key=int) if i in dishes}
+    out = {'hours': hours, 'hsrc': YEMEK_HOURS, 'days': dict(sorted(days.items())), 'dish': dishes}
+    body = json.dumps(out, ensure_ascii=False, separators=(',', ':'), sort_keys=False)
+    f.write_text(body, encoding='utf-8')
+    return hashlib.sha1(body.encode()).hexdigest()[:10], len(days), len(new)
+
+
 def fetch_shuttles():
     """Bütün mekik (ring) güzergâhları: ana sayfadaki liste + her güzergâh sayfası (~14 istek)."""
     ids = re.findall(r'route\.php\?id=(\d+)&(?:amp;)?lang=tr', get_utf8(MEKIK + '?lang=tr'))
@@ -1673,6 +1762,13 @@ def main(argv=None):
     except Exception as e:
         print(f'  ring saatleri okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
 
+    yv = data.get('yv', '')
+    try:
+        yv, nd, nn = fetch_yemek(path.parent / 'veri')
+        print(f'  yemekhane: {nd} günlük menü, {nn} yeni yemek, sürüm {yv}', file=sys.stderr)
+    except Exception as e:
+        print(f'  yemekhane okunamadı ({e}); eski menü korunuyor', file=sys.stderr)
+
     # Ders geçmişi ve açıklamaları veri/ klasöründe (index.html'e gömülmez). Pazartesi: güncel dönemler yeniden
     # taranır, açıklamalar tazelenir; diğer günler sadece eksik dönem varsa (ör. yeni dönem açıldıysa) taranır.
     hv = data.get('hv', '')
@@ -1710,6 +1806,7 @@ def main(argv=None):
         'apply': apply_,
         'curr': curr,
         'hss': hss,  # registration duyurularındaki HSS ders listeleri (PDF başına kodlar + birleşim)
+        'yv': yv,  # veri/yemek.json sürümü (yemekhane saatleri ve menü)
         'hv': hv,  # veri/ dosyalarının sürümü: tarayıcı bu dosyaları ?v=hv ile ister, eski önbellek karışmaz
         'tchg': tchg,  # dönem -> verisinin son değiştiği gün (takip modu için)
     }
@@ -1816,6 +1913,16 @@ def selftest():
           '<tr><td>AE 111*</td><td>Critical Skills</td><td>3</td><td>3</td></tr><tr><td>HSS Elective</td><td>Humanities</td><td>3</td><td>5</td></tr>'
           '<tr><td>TOTAL</td><td></td><td>6</td><td>8</td></tr></table>')
     assert parse_curriculum(cp) == [('Fizik', [[1, [['AE 111', 'Critical Skills', 3.0], ['', 'Humanities', 3.0]]]])], parse_curriculum(cp)
+    hp = ('<table><tr><th></th><th>Sabah Kahvaltısı</th><th>Öğle Yemeği</th><th>Akşam Yemeği</th></tr>'
+          '<tr><td>Kuzey Kampüs</td><td>07:30 – 09:30</td><td>11:30 – 14:30</td><td>17:00 – 19:15</td></tr>'
+          '<tr><td>Hisar Kampüs</td><td>Verilmemektedir</td><td>11:30 – 14:30</td><td>Verilmemektedir</td></tr></table>'
+          '<table><tr><td>Anadolu Hisarı Kampüs</td><td>8.30 - 10.00</td><td>12:00 – 13:45</td><td>17:30 – 19:30</td></tr></table>')
+    assert parse_meal_hours(hp) == {'weekday': [['Kuzey', '07:30–09:30', '11:30–14:30', '17:00–19:15'], ['Hisar', '', '11:30–14:30', '']],
+                                    'weekend': [['Anadolu Hisarı', '08:30–10:00', '12:00–13:45', '17:30–19:30']]}, parse_meal_hours(hp)
+    dp = ('<div class="title">457 kcal</div></div><div class="inner-page__content-description">\n<p>Dana Kuşbaşı; Arpa Şehriye;'
+          ' Tuz</p>\n</div>')
+    assert parse_dish(dp) == [457, 'Dana Kuşbaşı; Arpa Şehriye; Tuz'], parse_dish(dp)
+    assert parse_dish('<h2>Ayran</h2>') == [None, '']
     assert guess_terms(dt.date(2027, 3, 1)) == ['2026/2027-2', '2026/2027-3']
     assert guess_terms(dt.date(2027, 9, 1)) == ['2027/2028-1', '2027/2028-2']
     print('tüm testler geçti')

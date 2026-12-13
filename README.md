@@ -37,6 +37,8 @@ The planner started from a draft by Ömer Faruk Fidan, and I built the rest on t
 
 **GPA Calculator.** Copy and paste the Academic Records page from registration.bogazici.edu.tr (OBİKAS), or upload a screenshot of it, and the calculator reads every semester, course, credit and grade by itself. It follows the university's regulation: for a repeated course only the last grade counts, and a P (pass) grade counts toward your completed credits but not toward your average. Courses that have no grade yet, from the semester in progress, are moved into this semester's plan so you can pick the grade you expect. You can also change past grades to try different scenarios. You can also add this semester and any number of future semesters, either course by course or by picking a semester from your department's curriculum, and see your GPA at the end of each one and the average you need to reach a target GPA. Your transcript never leaves your browser. The screenshot is read on your own device too.
 
+**Meals.** Pick your campus and the site says what is being served right now and until when, or what comes next. Below that is the day's breakfast, lunch and dinner, with normal, vegan and packed menus, calories, and the ingredients when you tap a dish. You can look ahead to any day of the month, and a table shows every campus's weekday and weekend hours.
+
 **Shuttle Times.** Pick the campus you are at, and the site shows every shuttle leaving from there and how many minutes until the next one.
 
 **Calendar and Announcements.** The academic calendar as a monthly grid, plus announcements from many university offices in a single list, each linking to the original page. A search box at the top finds a specific announcement or calendar date.
@@ -70,6 +72,7 @@ Everything comes from public pages. Only the information shown on the site is st
 - Announcements: the announcement pages of bogazici.edu.tr and of the Registrar's Office, International Relations, SKS, Dormitories, YADYOK, Library, IT, Medical Center and Sports units. Only the title, date and link are kept.
 - ÇAP, minor and internal transfer: https://bogazici.edu.tr/tr/announcements and https://adaylar.bogazici.edu.tr
 - Shuttle times: https://mekik.bogazici.edu.tr
+- Meals and cafeteria hours: https://yemekhane.bogazici.edu.tr
 - Instructor e-mails and offices: department pages, https://avesis.bogazici.edu.tr and the bogazici.edu.tr staff pages.
 - Past exams and notes: https://www.bounot.com and https://noteknock.com.tr. Only the title, course code and link are kept.
 - Erasmus/Exchange stories: https://www.bounpassport.com, as short summaries with links.

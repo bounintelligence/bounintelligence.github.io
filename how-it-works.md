@@ -11,6 +11,7 @@ BOUN Intelligence is a static site on GitHub Pages. There is no backend, no data
 | `index.html` | Layout, CSS, SVG icons and the main dataset as an inline JSON block (about 2.5 MB). |
 | `app.js` | The whole interface in vanilla JavaScript, around 2,400 lines. |
 | `veri/dersler/<DEPT>.json`, `veri/hocalar.json` | Course descriptions and instructor history since 2019–20, split per department and loaded on demand. |
+| `veri/yemek.json` | Cafeteria hours, the daily menus and every dish's calories and ingredients, loaded when the Meals page opens. Versioned by its own hash, `yv`. |
 | `boun_refresh.py` | The scraper, around 1,600 lines. It uses only the standard library, plus `pdfplumber` for PDFs. |
 | `.github/workflows/refresh.yml` | The schedule that runs the scraper and commits its output. |
 
@@ -169,6 +170,8 @@ Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.
 **Shuttles.** `fetch_shuttles()` reads every route on [mekik.bogazici.edu.tr](https://mekik.bogazici.edu.tr). Fixed departures are stored with their day restrictions, and patterns like "every 5 minutes between 08:30 and 19:00" are stored as `[start, end, minutes]`. The browser expands those patterns and finds the next departure using `Intl.DateTimeFormat` with `Europe/Istanbul`, so the answer is right in any time zone.
 
 **Notes.** [Bounot](https://www.bounot.com) allows crawling. `fetch_notes()` walks its sitemap and parses only note pages it hasn't seen before, unless `--notes-all` is given, with a 1.2-second delay between requests. [NoteKnock](https://noteknock.com.tr) disallows bots, so its list was collected by hand and is never refreshed automatically. A note is attached to its course and to any other course whose code appears in its title.
+
+**Meals.** The cafeteria site's calendar is filled from a JSON endpoint, `json_calendar?type=3&date=…&last_date=…`, which returns every dish of a month with its date and meal (`Kahvaltı`, `Öğle`, `Öğle Vegan`, `Öğle Paket`, `Akşam`, `Akşam Vegan`, `Akşam Paket`). `fetch_yemek()` asks for this month and next month, keeps the days from yesterday on, and stores each day as meal key → dish ids, in the site's order. Each dish page is read once for its calories and ingredients (`parse_dish()`), at most `DISH_BATCH` new dishes per run, and kept by id. `parse_meal_hours()` reads the weekday and weekend tables of the service hours page; a meal a campus does not serve is stored as an empty string. Packed meals have their own hours, which the cafeteria does not publish, so the page shows none for them. In the browser the current meal comes from the Istanbul clock and the weekday or weekend table, and the selected campus and menu type are kept in `localStorage`.
 
 **HSS lists.** Registration publishes its HSS course lists as PDFs in the Announcements box of [its login page](https://registration.bogazici.edu.tr/buis/Login.aspx) (the new login screen reads the same box). `fetch_hss()` collects every link in that box whose title mentions HSS, and `parse_hss_pdf()` reads each new PDF once with `pdfplumber`. Every table row is one course, and `hss_code()` takes the first course code in the row's first lines, because 4-letter codes are sometimes written without a space (`FILM302`). The union of all lists is stored in `hss.codes`. The planner's HSS filter uses it.
 
