@@ -972,6 +972,28 @@ function renderCourse(view, arg, _q, m) {
   );
 }
 
+// Bölümün dönem dönem ders programı (Dersler sayfasında, liste üstünde açılır). Dersler ders sayfasına gider.
+function currPanel(dept) {
+  const progs = currPrograms(dept); if (!progs.length) return null;
+  const AC = allCourses(), short = p => p.replace(/^Matematik ve Fen Bilimleri Eğitimi · /, '');
+  const box = h('div', { class: 'currpanel fade' });
+  const draw = name => {
+    const sems = currSems(name), cr = cs => cs.reduce((t, c) => t + (+c[2] || 0), 0);
+    box.replaceChildren(
+      h('div', { class: 'cp-head' }, h('b', null, short(name)),
+        progs.length > 1 ? h('select', { class: 'input', 'aria-label': 'Program', onchange: e => draw(e.target.value) }, progs.map(p => h('option', { value: p, selected: p === name ? true : null }, short(p)))) : null,
+        h('span', { class: 'muted' }, `${sems.length} dönem · ${sems.reduce((t, [, cs]) => t + cr(cs), 0)} kredi`)),
+      h('p', { class: 'muted cp-note' }, 'Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: bu yıl açılıyor. Derse tıklayınca sayfası açılır.'),
+      h('div', { class: 'cp-grid' }, sems.map(([no, cs]) => h('div', { class: 'cp-sem' },
+        h('div', { class: 'cp-sh' }, h('b', null, `${no}. dönem`), h('span', null, `${cr(cs)} kredi`)),
+        cs.map(([cd, nm, k]) => cd
+          ? h('a', { class: 'cp-row', href: `#/ders/${enc(cd)}`, title: AC.has(cd) ? 'Bu yıl açılıyor' : 'Bu yıl açılmıyor' }, h('span', { class: `dot${AC.has(cd) ? ' on' : ''}` }), h('b', null, cd), h('span', null, nm), h('span', { class: 'cr' }, k))
+          : h('div', { class: 'cp-row el' }, h('span', { class: 'dot' }), h('b', null, 'Seçmeli'), h('span', null, nm), h('span', { class: 'cr' }, k)))))));
+  };
+  draw(progs.find(p => !/2\. seçenek|Senate Decision|Integrated/.test(p)) ?? progs[0]);
+  return box;
+}
+
 function renderCourseIndex(view, m, missing) {
   const AC = allCourses();
   const prefixes = [...new Set([...AC.keys()].map(b => b.split(' ')[0]))].sort(collator.compare);
@@ -981,10 +1003,23 @@ function renderCourseIndex(view, m, missing) {
   const chips = h('div', { class: 'chips scrollx', style: 'margin-top:14px' });
   const out = h('div');
   const exams = h('div');
+  // "Bölümün programını gör": bölüm seçiliyse ya da arama kutusuna sadece bir bölüm kodu yazıldıysa
+  const currBox = h('div');
+  let currOpen = false;
+  const drawCurr = () => {
+    const typed = input.value.trim().toUpperCase();
+    const dept = pre || (/^[A-Z]{2,5}$/.test(typed) && currPrograms(typed).length ? typed : '');
+    const progs = dept ? currPrograms(dept) : [];
+    if (!progs.length) { currBox.replaceChildren(); currOpen = false; return; }
+    const label = progs.length === 1 ? `${progs[0]} programını gör` : 'Bölümün programını gör';
+    currBox.replaceChildren(h('button', { class: `btn currbtn${currOpen ? ' on' : ''}`, type: 'button', 'aria-expanded': String(currOpen),
+      onclick: () => { currOpen = !currOpen; drawCurr(); } }, currOpen ? 'Programı kapat' : label), currOpen ? currPanel(dept) : null);
+  };
   add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${TERMS.map(t => `${TERM_NAME(t)} ${t.slice(0, 9)}`).join(' + ')} · ${AC.size} ders`),
-    h('h1', { class: 'title' }, 'Dersler'), h('div', { class: 'meta' }, input), chips, out, exams);
+    h('h1', { class: 'title' }, 'Dersler'), h('div', { class: 'meta' }, input), chips, currBox, out, exams);
   const draw = () => {
-    chips.replaceChildren(...prefixes.map(p => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(p === pre), onclick: () => { pre = pre === p ? '' : p; go(pre ? `#/ders?p=${enc(pre)}` : '#/ders', true); draw(); } }, p)));
+    chips.replaceChildren(...prefixes.map(p => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(p === pre), onclick: () => { pre = pre === p ? '' : p; currOpen = false; go(pre ? `#/ders?p=${enc(pre)}` : '#/ders', true); draw(); } }, p)));
+    drawCurr();
     const f = fold(input.value.trim()), sq = squash(input.value);
     let list = [...AC.keys()];
     if (pre) list = list.filter(b => b.split(' ')[0] === pre);
@@ -1311,14 +1346,23 @@ function renderPlanner(view, _arg, _q, m) {
   }
 
   // "Bölümün programını gör": bölüm kodu kutusunda tek bir bölüm varsa ve o bölümün müfredatı varsa
-  const prefDepts = () => [...new Set(F.pref.map(p => p.replace(/\d.*$/, "")).filter(Boolean))];
+  // Bölüm: "Bölüm kodları" kutusundan; o boşsa ve arama kutusuna sadece bir bölüm kodu yazıldıysa (ör. "ad") oradan
+  const prefDepts = () => {
+    const d = [...new Set(F.pref.map(p => p.replace(/\d.*$/, "")).filter(Boolean))];
+    if (d.length) return d;
+    const q = F.q.trim().toUpperCase();
+    if (/^[A-Z]{2,5}$/.test(q) && currPrograms(q).length) return [q];
+    // Programdan bir derse tıklandıysa (arama kutusunda ders kodu) son açılan bölümün düğmesi kalır
+    return lastCurrDept && /^[A-Z]{2,5}\s?\w{3}$/.test(q) ? [lastCurrDept] : [];
+  };
+  let lastCurrDept = "";
   function syncCurrBtn(){
     const d = prefDepts(), progs = d.length === 1 ? currPrograms(d[0]) : [];
     $("currBtn").hidden = !progs.length;
     if (progs.length) $("currBtn").textContent = progs.length === 1 ? `${progs[0]} programını gör` : "Bölümün programını gör";
   }
   function openCurr(){
-    const progs = currPrograms(prefDepts()[0]); if (!progs.length) return;
+    lastCurrDept = prefDepts()[0] || ""; const progs = currPrograms(lastCurrDept); if (!progs.length) return;
     const main = progs.find(p => !/2\. seçenek|Senate Decision|Integrated/.test(p)) ?? progs[0];
     $("cm").hidden = false; drawCurr(main);
   }
@@ -1664,13 +1708,13 @@ function renderPlanner(view, _arg, _q, m) {
 
   function bind(){
     let qt;
-    $("q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; shown = 150; renderResults(); }, 120); });
+    $("q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; shown = 150; renderResults(); syncCurrBtn(); }, 120); });
     $("pref").addEventListener("input", e => { F.pref = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); shown = 150; renderResults(); syncCurrBtn(); });
     $("currBtn").onclick = () => openCurr();
     $("cm").addEventListener("click", e => {
       if (e.target === $("cm") || e.target.closest("[data-cm-close]")) return closeCurr();
       const row = e.target.closest("button.cm-row[data-code]");
-      if (row) { const c = row.dataset.code; $("q").value = c; F.q = c; shown = 150; renderResults(); closeCurr(); }
+      if (row) { const c = row.dataset.code; $("q").value = c; F.q = c; shown = 150; renderResults(); syncCurrBtn(); closeCurr(); }
     });
     $("cm").addEventListener("change", e => { if (e.target.id === "pl-cmProg") drawCurr(e.target.value); });
     root.addEventListener("keydown", e => { if (e.key === "Escape" && !$("cm").hidden) closeCurr(); });
@@ -1695,7 +1739,7 @@ function renderPlanner(view, _arg, _q, m) {
     $("selClear").onclick = () => toggleCells([...F.cells], false);
     $("resetF").onclick = () => {
       Object.assign(F, { q: "", pref: [], level: "", mode: "any" }, F_DEFAULT); F.cells.clear(); F.camps.clear();
-      $("q").value = ""; $("pref").value = ""; $("level").value = ""; syncCurrBtn();
+      $("q").value = ""; $("pref").value = ""; $("level").value = ""; lastCurrDept = ""; syncCurrBtn();
       for (const [k, v] of Object.entries(F_DEFAULT)) $(k).checked = v;
       $("camps").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", "false"));
       syncFilterCount();
