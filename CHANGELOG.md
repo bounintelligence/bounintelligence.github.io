@@ -8,6 +8,9 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 - Fixed missing syllabi: departments with two- or three-letter codes (EC, AD, PSY and many more) never got their syllabus links, because registration expects the code padded with spaces. Every section was rescanned, and only real uploaded files count as syllabi now.
 - how-it-works.md was rewritten as a technical walkthrough: architecture, data model, refresh pipeline and every parser.
 - The GPA calculator's grey example is now headed "Yapıştıracağın örnek format:".
+- The course planner has an "All filters" menu: only courses with a syllabus, only HSS courses, courses without prerequisites, and one or more campuses. The LAB/P.S., conflict and no-hours options moved into it too, and the button shows how many filters are on.
+- HSS courses come from the HSS lists that registration publishes in its announcements each semester. The bot reads every new list once.
+- The planner's "add time range" picker is gone. Time slots are picked directly on the calendar, which leaves more room for the course list.
 - "GPA" instead of "GNO" everywhere on the site.
 - The weekly timetables on instructor and classroom pages are drawn as a lined grid again, so every class lines up with its day and hour.
 - The Erasmus/Exchange guide uses the same look. Its header band is gone: the Exchange schools, Erasmus schools and past placements tabs come right after the International Office announcements, with one line showing whether Exchange and Erasmus applications are open and Boğaziçi's QS and THE ranks.

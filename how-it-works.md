@@ -168,6 +168,8 @@ Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.
 
 **Notes.** [Bounot](https://www.bounot.com) allows crawling. `fetch_notes()` walks its sitemap and parses only note pages it hasn't seen before, unless `--notes-all` is given, with a 1.2-second delay between requests. [NoteKnock](https://noteknock.com.tr) disallows bots, so its list was collected by hand and is never refreshed automatically. A note is attached to its course and to any other course whose code appears in its title.
 
+**HSS lists.** Registration publishes its HSS course lists as PDFs in the Announcements box of [its login page](https://registration.bogazici.edu.tr/buis/Login.aspx) (the new login screen reads the same box). `fetch_hss()` collects every link in that box whose title mentions HSS, and `parse_hss_pdf()` reads each new PDF once with `pdfplumber`. Every table row is one course, and `hss_code()` takes the first course code in the row's first lines, because 4-letter codes are sometimes written without a space (`FILM302`). The union of all lists is stored in `hss.codes`. The planner's HSS filter uses it.
+
 **Erasmus/Exchange guide.** The guide's data was compiled from the partner-school lists and [BOUN Passport](https://www.bounpassport.com), with QS and THE 2027 ranks added. For specialised schools that are missing from the overall tables, a subject rank is shown instead, such as QS Business & Management for Bocconi. The scraper does not rebuild the guide. `--exchange <file>` embeds a new version, escaping it and adding the theme and height bridge. On the parent page, `applyState()` reads the International Office announcements and shows whether Exchange and Erasmus applications are open, closed or not yet open. It finds the latest "Call for … Applications" item for each program and checks it against a known deadline when there is one.
 
 ## Feature internals
@@ -177,7 +179,8 @@ Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.
 **Course planner.**
 
 - **Saving.** Plans are stored in `localStorage` under `boun-planner-state-v1:<term>`, one key per semester, so fall and spring plans never collide.
-- **Time filter.** It works on a set of selected (day, slot) cells and has three modes: sections that touch the selection, sections that fit inside it, and sections that avoid it.
+- **Time filter.** It works on a set of (day, slot) cells picked on the calendar by clicking or dragging, or a whole day or hour from the headers. It has three modes: sections that touch the selection, sections that fit inside it, and sections that avoid it.
+- **All filters.** The menu holds the rarer filters: sections with a syllabus link, HSS courses, courses without prerequisites (`reqPlain()` is empty), campuses (a section matches when any of its meetings is on a selected campus), plus the LAB/P.S., conflict and no-hours toggles. The button counts the filters that differ from the defaults.
 - **Draft generator.** It runs a depth-first search over every starred course's sections:
   - Each section is expanded into all of its compatible LAB/P.S. combinations (at most 16 per section).
   - The options are sorted so the most constrained course goes first.

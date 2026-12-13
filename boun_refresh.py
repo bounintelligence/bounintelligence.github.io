@@ -412,6 +412,67 @@ def parse_quota_pdf(data):
     return kind, rows
 
 
+# ---------------------------------------------------------------- HSS ders listesi
+# Registration giriş sayfasındaki "Announcements" kutusunda her dönem HSS PDF'leri yayımlanıyor
+# ("HSS 2026 FALL COURSE LIST", "HSS COURSE FULL LIST"). Her PDF bir kez okunur; tablo satırının ilk
+# satırlarındaki ilk ders kodu o satırın dersidir (kod bazen boşluksuz yazılıyor: "FILM302").
+BUIS_LOGIN = 'https://registration.bogazici.edu.tr/buis/Login.aspx'
+HSS_CODE = re.compile(r'(?<![A-Z])([A-Z]{2,5}) ?(\d{3}|\d{2}[A-Z])(?![A-Za-z0-9])')
+
+
+def hss_code(cell):
+    """HSS tablosunun bir hücresi -> 'FILM 302' ya da None (bölüm adı iki satıra bölünmüş satırlarda kod yok)."""
+    for line in (cell or '').split('\n')[:3]:
+        m = HSS_CODE.search(line)
+        if m:
+            return f'{m.group(1)} {m.group(2)}'
+    return None
+
+
+def parse_hss_pdf(data):
+    import pdfplumber
+    codes = set()
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        for page in pdf.pages:
+            for table in page.extract_tables():
+                for row in table:
+                    if row and row[0] and not row[0].startswith('DEPARTMENT'):
+                        c = hss_code(row[0])
+                        if c:
+                            codes.add(c)
+    return codes
+
+
+def fetch_hss(prev=None):
+    """{'files': {pdf: [başlık, [kodlar]]}, 'codes': [hepsinin birleşimi]}. Okunmuş PDF yeniden indirilmez;
+    liste kaybolursa ya da okunamazsa eski veri korunur."""
+    prev = prev or {}
+    page = get_utf8(BUIS_LOGIN)
+    a = page.find('id="duyhaber"')
+    body = page[a:page.find('</ul>', a)] if a >= 0 else ''
+    links = []
+    for href, txt in re.findall(r"<a[^>]*href=['\"]([^'\"]+)['\"][^>]*>(.*?)</a>", body, re.S):
+        title = _clean(txt)
+        if re.search(r'(?i)\bHSS\b', title) and href.lower().endswith('.pdf'):
+            links.append((title, urllib.parse.urljoin(BUIS_LOGIN, href)))
+    old = prev.get('files', {})
+    files = {}
+    for title, url in links:
+        if old.get(url, [None, []])[1]:
+            files[url] = [title, old[url][1]]
+            continue
+        try:
+            codes = sorted(parse_hss_pdf(get_bytes(url)))
+        except Exception as e:
+            print(f'  HSS PDF okunamadı ({e})', file=sys.stderr)
+            codes = []
+        if codes:
+            files[url] = [title, codes]
+    if not files:
+        return prev
+    return {'files': files, 'codes': sorted(set().union(*(set(v[1]) for v in files.values())))}
+
+
 QUOTA_KINDS = {'cap': r'çift ana dal|\bçap\b', 'yandal': r'yan dal', 'yatay': r'kurum içi yatay'}
 
 
@@ -1488,6 +1549,13 @@ def main(argv=None):
     except Exception as e:
         print(f'  ÇAP/yan dal/yatay okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
 
+    hss = data.get('hss', {})
+    try:
+        hss = fetch_hss(hss)
+        print(f'  HSS: {len(hss.get("codes", []))} ders ({len(hss.get("files", {}))} PDF)', file=sys.stderr)
+    except Exception as e:
+        print(f'  HSS listesi okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
+
     curr = data.get('curr', {})
     if args.syllabus or not curr:  # müfredat nadiren değişir: haftada bir (pazartesi) yenilenir
         try:
@@ -1539,6 +1607,7 @@ def main(argv=None):
         'req': reqs,
         'apply': apply_,
         'curr': curr,
+        'hss': hss,  # registration duyurularındaki HSS ders listeleri (PDF başına kodlar + birleşim)
         'hv': hv,  # veri/ dosyalarının sürümü: tarayıcı bu dosyaları ?v=hv ile ister, eski önbellek karışmaz
         'tchg': tchg,  # dönem -> verisinin son değiştiği gün (takip modu için)
     }
@@ -1554,6 +1623,9 @@ def selftest():
     assert is_syllabus_file('https://registration.boun.edu.tr/scripts/instructor/coursedescriptions/2026-2027-1/EC__10101.PDF')
     assert not is_syllabus_file('https://registration.boun.edu.tr/scripts/schedule/coursedescription.asp?course=SOC%20101&section=01')
     assert not is_syllabus_file('http://www.bogazici.edu.tr/tr-TR/Content/Akademik/Lisans_Katalogu')
+    assert hss_code('FILM AND MEDIA FILM302 FILM HISTORY I 3 6 The history') == 'FILM 302'
+    assert hss_code('MANAGEMENT AD 409 BUSINESS ETHICS 3 6 Senior standing') == 'AD 409'
+    assert hss_code('WESTERN CL 48G 3 6') == 'CL 48G' and hss_code('ENVIRONMENTAL\nSCIENCES') is None
     assert syllabus_url('2026/2027-1', 'EC 101.01').endswith('?course=EC%20%20101&section=01&term=2026/2027-1')
     assert 'course=ATA%20510&' in syllabus_url('2026/2027-1', 'ATA 510.01') and 'course=CMPE150&' in syllabus_url('2026/2027-1', 'CMPE 150.02')
     for raw, want in [('Washburn Hall, 501', 'İB 501'), ('ETAB-608', 'ET B608'), ('Room TB #140 B', 'TB 140B'), ('North Campus BM16C', 'BM 16C'),

@@ -25,8 +25,8 @@ The site is not official. For anything that really matters, always double-check 
 **Course Planner.** This is the heart of the project. I added every filter I could think of and wanted to use myself:
 
 - Search by course code, course name or instructor, and filter by department code or level.
-- Select hours on the calendar (click, drag, or add a time range) and choose how they are used: courses that touch the selection, courses fully inside it, or courses that avoid it completely. The last one is for days like "I don't want anything at 9 a.m."
-- Include LAB and P.S. sessions in the time filter, hide courses that clash with your plan, and hide courses without a set time.
+- Select hours right on the calendar (click a cell, drag, or click a day or hour header) and choose how they are used: courses that touch the selection, courses fully inside it, or courses that avoid it completely. The last one is for days like "I don't want anything at 9 a.m."
+- An "All filters" menu: only courses with a syllabus, only HSS courses (from the HSS lists registration publishes every semester), courses without prerequisites, and one or more campuses. LAB and P.S. sessions in the time filter, hiding courses that clash with your plan and hiding courses without a set time are there too.
 - Star candidate courses, and the planner generates every clash-free combination of their sections, LABs and P.S.s. It ranks them by the fewest days on campus and the fewest gaps. You can keep your current plan fixed, stay inside the hours you selected, and choose days you want completely free.
 - Warnings for overlapping classes, two finals on the same day, and back-to-back classes on different campuses, because ten minutes is not enough to get from South Campus to Hisar.
 - Every class shows its campus on the calendar, and you can resize the panels and the calendar height.
@@ -63,6 +63,7 @@ Everything comes from public pages. Only the information shown on the site is st
 - Final exam schedule: https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx
 - Prerequisites: https://registration.bogazici.edu.tr/requisiteframe.htm
 - Syllabi: the course description ("Desc.") pages on registration. Only the link to the file is kept.
+- HSS course lists: the PDFs in the Announcements box of https://registration.bogazici.edu.tr/buis/Login.aspx
 - Course descriptions and department curricula: the program pages at https://bogazici.edu.tr/tr/pages/lisans-programlari/301 and https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302
 - Academic calendar: https://akademiktakvim.bogazici.edu.tr
 - Announcements: the announcement pages of bogazici.edu.tr and of the Registrar's Office, International Relations, SKS, Dormitories, YADYOK, Library, IT, Medical Center and Sports units. Only the title, date and link are kept.

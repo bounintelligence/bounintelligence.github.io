@@ -1073,7 +1073,8 @@ function renderPlanner(view, _arg, _q, m) {
 
   // ---------- Data ----------
   let DATA = null, SEC = new Map(), LIST = [];
-  const F = { q: "", pref: [], level: "", cells: new Set(), mode: "any", useEx: false, hideConf: false, hideNoTime: true };
+  const F = { q: "", pref: [], level: "", cells: new Set(), mode: "any", useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, camps: new Set() };
+  const F_DEFAULT = { useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false };
   let previewId = null, shown = 150;
 
   function loadData(d){
@@ -1086,6 +1087,10 @@ function renderPlanner(view, _arg, _q, m) {
       const num = s.code.slice(s.prefix.length).trim();
       s._lvl = /^[1-4]/.test(num) ? "ug" : /^[5-9]/.test(num) ? "g" : "";
     }
+    // Kampüs filtresi: bu dönem dersi olan kampüsler, birden çok seçilebilir
+    const present = Object.keys(CAMP_SHORT).filter(c => LIST.some(s => campsOf(s.meetings.map(m => m.r)).includes(c)));
+    for (const c of [...F.camps]) if (!present.includes(c)) F.camps.delete(c);
+    $("camps").innerHTML = present.map(c => `<button type="button" data-c="${esc(c)}" aria-pressed="${F.camps.has(c)}">${esc(c)}</button>`).join("") || `<span class="hint">Bu dönemin ders saatleri ve derslikleri henüz yok.</span>`;
     const timed = d.sections.filter(s => s.meetings.length).length;
     $("semLabel").textContent = `${d.semester} · ${d.sections.length} section${timed ? "" : " · saatler henüz yok"}`;
     renderAll();
@@ -1242,6 +1247,10 @@ function renderPlanner(view, _arg, _q, m) {
     const rank = s => { const c = s.code.replace(/\s+/g, "").toLocaleLowerCase("tr"); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : 2; };
     return LIST.filter(s => {
       if (F.hideNoTime && !s.meetings.length) return false;
+      if (F.onlySyl && !s.syl) return false;
+      if (F.onlyHss && !HSS.has(s.code)) return false;
+      if (F.noReq && reqPlain(s.code)) return false;
+      if (F.camps.size && !campsOf(s.meetings.map(m => m.r)).some(c => F.camps.has(c))) return false;
       if (F.level && s._lvl !== F.level) return false;
       if (F.pref.length && !F.pref.some(p => s.id.replace(" ", "").toUpperCase().startsWith(p))) return false;
       if (q.length && !q.every(w => s._hay.includes(w))) return false;
@@ -1249,6 +1258,12 @@ function renderPlanner(view, _arg, _q, m) {
       if (occ && !plan().items.some(i => i.id === s.id) && conflictsWith(s.meetings, s.id, occ).size) return false;
       return true;
     }).sort((x, y) => rank(x) - rank(y));
+  }
+
+  // "Tüm filtreler" düğmesindeki sayı: varsayılandan farklı seçenekler + seçili kampüs sayısı
+  function syncFilterCount(){
+    const n = Object.entries(F_DEFAULT).filter(([k, v]) => F[k] !== v).length + F.camps.size;
+    $("fcount").hidden = !n; $("fcount").textContent = n;
   }
 
   // ---------- Render: results ----------
@@ -1297,7 +1312,7 @@ function renderPlanner(view, _arg, _q, m) {
     const n = F.cells.size;
     $("selInfo").classList.toggle("off", !n);
     $("selClear").classList.toggle("hidden", !n);
-    if (!n) { $("selText").textContent = "Saat seçilmedi. Takvimde hücrelere tıklayıp sürükleyerek de seçebilirsin."; return; }
+    if (!n) { $("selText").textContent = "Saat seçmek için takvimde hücrelere tıkla ya da sürükle."; return; }
     const ms = [...F.cells].map(k => { const [d, s] = k.split("-"); return { d, s: +s }; });
     const txt = fmt(ms);
     $("selText").textContent = txt.length > 90 ? `${n} saat seçili` : txt;
@@ -1536,20 +1551,6 @@ function renderPlanner(view, _arg, _q, m) {
   function renderAll(){ renderPlan(); renderCells(); renderCal(); renderResults(); renderDrafts(); }
 
   // ---------- Events ----------
-  function setupRange(){
-    $("rDay").innerHTML = `<option value="*">Her gün</option>` + DAYS.map(d => `<option value="${d[0]}">${d[2]}</option>`).join("");
-    $("rFrom").innerHTML = SLOTS.map(s => `<option value="${s}">${tStart(s)}</option>`).join("");
-    $("rTo").innerHTML = SLOTS.map(s => `<option value="${s}">${tEnd(s)}</option>`).join("");
-    $("rDay").value = "T"; $("rFrom").value = "1"; $("rTo").value = "3";
-    $("rAdd").onclick = () => {
-      const a = +$("rFrom").value, b = +$("rTo").value;
-      const [lo, hi] = a <= b ? [a, b] : [b, a];
-      const days = $("rDay").value === "*" ? DAYS.map(d => d[0]) : [$("rDay").value];
-      const ks = []; for (const d of days) for (let s = lo; s <= hi; s++) ks.push(key(d, s));
-      toggleCells(ks, true);
-    };
-  }
-
   let dragging = false, dragMode = true, lastK = null;
   function cellAt(e){
     const day = e.target.closest(".day"); if (!day) return null;
@@ -1586,15 +1587,30 @@ function renderPlanner(view, _arg, _q, m) {
     $("q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; shown = 150; renderResults(); }, 120); });
     $("pref").addEventListener("input", e => { F.pref = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); shown = 150; renderResults(); });
     $("level").onchange = e => { F.level = e.target.value; shown = 150; renderResults(); };
-    $("useEx").onchange = e => { F.useEx = e.target.checked; renderResults(); };
-    $("hideConf").onchange = e => { F.hideConf = e.target.checked; renderResults(); };
-    $("hideNoTime").onchange = e => { F.hideNoTime = e.target.checked; renderResults(); };
+    $("useEx").onchange = e => { F.useEx = e.target.checked; syncFilterCount(); renderResults(); };
+    $("hideConf").onchange = e => { F.hideConf = e.target.checked; syncFilterCount(); renderResults(); };
+    $("hideNoTime").onchange = e => { F.hideNoTime = e.target.checked; syncFilterCount(); renderResults(); };
+    for (const k of ["onlySyl", "onlyHss", "noReq"]) $(k).onchange = e => { F[k] = e.target.checked; shown = 150; syncFilterCount(); renderResults(); };
+    $("camps").onclick = e => {
+      const b = e.target.closest("button[data-c]"); if (!b) return;
+      const c = b.dataset.c; F.camps.has(c) ? F.camps.delete(c) : F.camps.add(c);
+      b.setAttribute("aria-pressed", F.camps.has(c)); shown = 150; syncFilterCount(); renderResults();
+    };
+    const pop = $("fpop"), more = $("fmore");
+    const openPop = on => { pop.hidden = !on; more.setAttribute("aria-expanded", on); };
+    more.onclick = () => openPop(pop.hidden);
+    $("fclose").onclick = () => openPop(false);
+    root.addEventListener("pointerdown", e => { if (!pop.hidden && !e.target.closest(".fmore")) openPop(false); });
+    root.addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) { openPop(false); more.focus(); } });
     const setMode = m => { F.mode = m; $("mAny").setAttribute("aria-pressed", m === "any"); $("mAll").setAttribute("aria-pressed", m === "all"); $("mNone").setAttribute("aria-pressed", m === "none"); renderResults(); };
     $("mAny").onclick = () => setMode("any"); $("mAll").onclick = () => setMode("all"); $("mNone").onclick = () => setMode("none");
     $("selClear").onclick = () => toggleCells([...F.cells], false);
     $("resetF").onclick = () => {
-      Object.assign(F, { q: "", pref: [], level: "", mode: "any", useEx: false, hideConf: false, hideNoTime: true }); F.cells.clear();
-      $("q").value = ""; $("pref").value = ""; $("level").value = ""; $("useEx").checked = false; $("hideConf").checked = false; $("hideNoTime").checked = true;
+      Object.assign(F, { q: "", pref: [], level: "", mode: "any" }, F_DEFAULT); F.cells.clear(); F.camps.clear();
+      $("q").value = ""; $("pref").value = ""; $("level").value = "";
+      for (const [k, v] of Object.entries(F_DEFAULT)) $(k).checked = v;
+      $("camps").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", "false"));
+      syncFilterCount();
       setMode("any"); renderCells(); renderDrafts();
     };
 
@@ -1670,7 +1686,7 @@ function renderPlanner(view, _arg, _q, m) {
   }
 
   // ---------- Init ----------
-  buildCal(); setupRange(); bindCal(); bind(); renderPlan();
+  buildCal(); bindCal(); bind(); renderPlan();
   loadData(plannerData(m.t));
   document.title = 'Ders planlayıcı · BOUN Intelligence';
 }
@@ -1784,6 +1800,8 @@ function newsList(items, showSrc = true) {
 // DATA.req = { 'CMPE 250': { p: ['CMPE 160;CMPE 210;IE 201'], g: [GPA, son sınıf, 3. sınıf, onay VE, onay VEYA], c: ['BIO 252'] } }
 // Birden çok ders (ayrı satırlar ya da ';') hepsi gerekli demek (VE); "OR" yazanlarda biri yeter (VEYA).
 const reqFor = code => DATA.req?.[baseCode(code)] ?? null;
+// Registration duyurularındaki HSS ders listeleri (bot her dönem okur): planlayıcıdaki "Sadece HSS dersleri" filtresi
+const HSS = new Set(DATA.hss?.codes ?? []);
 const REQ_CODE = /\b([A-Z]{2,5}) (\d{3}|\d{2}[A-Z])\b/g;
 // Bütün satırlar tek ifade: satırlar ve ';' -> "ve", "OR" -> "veya"; OR'lu satır başka şartla birlikteyse parantez içinde.
 function reqParts(rows) {
