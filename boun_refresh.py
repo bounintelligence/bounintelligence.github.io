@@ -645,9 +645,9 @@ def canon_names(names, current):
     return canon
 
 
-def read_history(vdir):
-    """veri/dersler/*.json -> ({dönem: {ders: [hocalar]}}, {ders: ad}, {ders: açıklama})."""
-    terms, titles, desc = defaultdict(dict), {}, {}
+def read_history(vdir, with_syl=False):
+    """veri/dersler/*.json -> ({dönem: {ders: [hocalar]}}, {ders: ad}, {ders: açıklama}[, {ders: {dönem: [[şube, uzantı, hoca]]}}])."""
+    terms, titles, desc, syl = defaultdict(dict), {}, {}, {}
     for f in sorted((vdir / 'dersler').glob('*.json')):
         for b, v in json.loads(f.read_text(encoding='utf-8')).items():
             if v.get('n'):
@@ -656,11 +656,13 @@ def read_history(vdir):
                 desc[b] = v['d']
             for row in v.get('h', []):
                 terms[long_term(row[0])][b] = row[1:]
-    return terms, titles, desc
+            if v.get('s'):
+                syl[b] = v['s']
+    return (terms, titles, desc, syl) if with_syl else (terms, titles, desc)
 
 
-def write_history(vdir, terms, titles, desc, current):
-    names = {n for t in terms.values() for l in t.values() for n in l}
+def write_history(vdir, terms, titles, desc, current, syl=None):
+    names = {n for t in terms.values() for l in t.values() for n in l} | {x for d in (syl or {}).values() for rows in d.values() for r in rows for x in re.split(r'\s*,\s*', r[2]) if x}
     canon = canon_names(names, current)
     order = sorted(terms, reverse=True)
     depts, rev = defaultdict(dict), defaultdict(lambda: defaultdict(list))
@@ -672,7 +674,10 @@ def write_history(vdir, terms, titles, desc, current):
                 hist.append([short_term(t)] + ppl)
                 for n in ppl:
                     rev[n][b].append(short_term(t))
-        e = {k: v for k, v in (('n', titles.get(b)), ('d', desc.get(b)), ('h', hist)) if v}
+        # Geçmiş dönem syllabusları: dönem -> [[şube, uzantı, hoca]] (hoca adı geçmişteki yazımla aynı olsun diye birleştirilir)
+        sy = {t: [[sec, ext, ', '.join(canon.get(x, x) for x in re.split(r'\s*,\s*', ins) if x)] for sec, ext, ins in rows]
+              for t, rows in (syl or {}).get(b, {}).items() if rows}
+        e = {k: v for k, v in (('n', titles.get(b)), ('d', desc.get(b)), ('h', hist), ('s', sy)) if v}
         depts[b.split(' ')[0]][b] = e
     (vdir / 'dersler').mkdir(parents=True, exist_ok=True)
     keep = set()
@@ -697,7 +702,23 @@ def write_history(vdir, terms, titles, desc, current):
 
 def update_history(vdir, data, rescan=(), descs=False):
     """Eksik dönemleri (ve rescan'dakileri) tarar, istenirse açıklamaları tazeler, dosyaları yazar. Sürüm özetini döner."""
-    terms, titles, desc = read_history(vdir)
+    terms, titles, desc, syl = read_history(vdir, with_syl=True)
+    # Bu dönemlerin syllabusları da arşive (dönem bitince ders sayfasında geçmiş syllabus olarak kalır)
+    for t, td in data.get('terms', {}).items():
+        st = short_term(t)
+        per = defaultdict(list)
+        for code, url in td.get('syl', {}).items():
+            course, sec = code.split('.')
+            p = td['courses'].get(code, [None] * 4)[3]
+            ins = td['people'][p] if isinstance(p, int) and p >= 0 else ''
+            ins = re.sub(r'\s+', ' ', re.sub(r'\bDR\.\s*', '', ins)).strip()   # geçmişteki yazımla aynı
+            if is_syllabus_file(url):
+                per[course].append([sec, url.rsplit('.', 1)[-1].upper(), ins])
+        for course in {c.split('.')[0] for c in td.get('courses', {})}:
+            if per.get(course):
+                syl.setdefault(course, {})[st] = sorted(per[course])
+            elif st in syl.get(course, {}):
+                del syl[course][st]
     last = max([t for t in data.get('terms', {})] or [f'{dt.date.today().year}/{dt.date.today().year + 1}-1'])
     want = [f'{y}/{y + 1}-{s}' for y in range(HIST_FROM, int(last[:4]) + 1) for s in (1, 2) if f'{y}/{y + 1}-{s}' <= last]
     todo = [t for t in want if t not in terms or t in rescan]
@@ -725,7 +746,7 @@ def update_history(vdir, data, rescan=(), descs=False):
         except Exception as e:
             print(f'  ders açıklamaları okunamadı ({e})', file=sys.stderr)
     current = {p for t in data.get('terms', {}).values() for p in t.get('people', [])}
-    return write_history(vdir, terms, titles, desc, current)
+    return write_history(vdir, terms, titles, desc, current, syl)
 
 
 PROGRAMS = 'https://bogazici.edu.tr/tr/pages/lisans-programlari/301'

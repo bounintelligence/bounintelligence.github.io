@@ -839,6 +839,10 @@ function histTerms() {
   for (let y = ly; y >= 2019; y--) for (const s of [2, 1]) if (y < ly || s <= ls) out.push(`${String(y).slice(2)}/${String(y + 1).slice(2)}-${s}`);
   return out;
 }
+// Geçmiş dönem syllabusu: registration'daki dosya kalıbı ("24/25-1", "EC 203", "01", "PDF" -> .../2024-2025-1/EC__20301.PDF)
+const pastSylUrl = (t, course, sec, ext) => { const [d, n] = course.split(' ');
+  return `https://registration.boun.edu.tr/scripts/instructor/coursedescriptions/20${t.slice(0, 2)}-20${t.slice(3, 5)}-${t.at(-1)}/${d.padEnd(4, '_')}${n}${sec}.${ext}`; };
+const sylMini = (url, title) => h('a', { class: 'sylmini', href: url, target: '_blank', rel: 'noopener', title, html: SYL_ICON + 'Syllabus' });
 function offerSummary(rows) {
   const last = TERMS.at(-1), ly = +last.slice(0, 4), ls = +last.at(-1);
   const avail = { 1: 0, 2: 0 };
@@ -874,9 +878,17 @@ function courseExtra(b) {
         all.sort((a, b) => b.slice(0, 2) - a.slice(0, 2) || b.at(-1) - a.at(-1));
         return all.map(t => {
           if (!by.has(t)) return [h('span', { class: 'ht off' }, termLabel(t)), h('span', { class: 'hp off' }, '—')];
-          const ppl = by.get(t);
+          const ppl = by.get(t), sy = c.s?.[t] ?? [], used = new Set();
+          // Her hocanın yanında o dönemki şubesinin syllabusu (birden çok şubesi varsa ilki; üstüne gelince şubeler)
+          const sylFor = n => {
+            const mine = sy.filter(r => r[2].split(', ').includes(n)); mine.forEach(r => used.add(r));
+            return mine.length ? [' ', sylMini(pastSylUrl(t, b, mine[0][0], mine[0][1]), `${termLabel(t)} · ${mine.map(r => `şube ${r[0]}`).join(', ')} syllabusu`)] : null;
+          };
+          const people = ppl.map((n, i) => [i ? ', ' : '', personLink(n), sylFor(n)]);
+          const rest = sy.filter(r => !used.has(r));
           return [h('span', { class: 'ht' }, termLabel(t)),
-            h('span', { class: 'hp' }, ppl.length ? ppl.map((n, i) => [i ? ', ' : '', personLink(n)]) : h('span', { class: 'muted' }, 'hoca belirtilmemiş (STAFF)'))];
+            h('span', { class: 'hp' }, ppl.length ? people : h('span', { class: 'muted' }, 'hoca belirtilmemiş (STAFF)'),
+              rest.map(r => [' ', sylMini(pastSylUrl(t, b, r[0], r[1]), `${termLabel(t)} · şube ${r[0]} syllabusu`)]))];
         });
       })()),
       h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, 'Kaynak: registration ders programı arşivi, bütün şubeler.'));
