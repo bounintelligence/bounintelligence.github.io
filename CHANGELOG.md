@@ -5,7 +5,7 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 ## v1.9 (December 2026)
 
 - Back to the original Course Planner look across the whole site: the Figtree font, the navy and amber palette and the grey-blue background, in light and dark mode. The course planner looks like it first did.
-- Fixed missing syllabi: departments with two- or three-letter codes (EC, AD, PSY and many more) never got their syllabus links, because registration expects the code padded with spaces. Every section was rescanned.
+- Fixed missing syllabi: departments with two- or three-letter codes (EC, AD, PSY and many more) never got their syllabus links, because registration expects the code padded with spaces. Every section was rescanned, and only real uploaded files count as syllabi now.
 - how-it-works.md was rewritten as a technical walkthrough: architecture, data model, refresh pipeline and every parser.
 - The GPA calculator's grey example is now headed "Yapıştıracağın örnek format:".
 - "GPA" instead of "GNO" everywhere on the site.

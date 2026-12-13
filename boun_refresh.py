@@ -950,19 +950,30 @@ def syllabus_url(term, code):
     return f'{SYL}?course={urllib.parse.quote(dept.ljust(4) + num.strip())}&section={sec}&term={term}'
 
 
+SYL_FILE = re.compile(r'(?i)/instructor/coursedescriptions/|\.(pdf|docx?|xlsx?|pptx?|odt|rtf|txt|zip)$')
+
+
+def is_syllabus_file(link):
+    """Sadece hocanın yüklediği dosya syllabus sayılır; katalog linki ya da sayfanın kendisi (ör. href="#") sayılmaz."""
+    path = urllib.parse.urlsplit(link).path
+    return bool(SYL_FILE.search(path)) and 'Lisans_Katalogu' not in link and not path.lower().endswith('.asp')
+
+
 def syllabus_link(term, code):
     """Şubenin "Desc." sayfasındaki (coursedescription.asp) syllabus dosyası linki; yoksa ''.
     Sayfada "No Syllabus File found" yazıyorsa hoca dosya yüklememiştir. Katalog linki ("Course Description") atlanır."""
     url = syllabus_url(term, code)
     page = get(url)
     a = page.find('CONTENT')
-    body = page[a:page.find('CONTENT', a + 10)] if a >= 0 else page
+    if a < 0:  # yük altında registration bazen başka/yarım sayfa dönüyor: hata say, eski link korunsun
+        raise ValueError('beklenmeyen sayfa')
+    body = page[a:page.find('CONTENT', a + 10)]
     if 'No Syllabus' in body:
         return ''
     for href, text in re.findall(r'<a[^>]*href=["\']?([^"\' >]+)[^>]*>(.*?)</a>', body, re.S | re.I):
-        if 'Course Description' in text or 'Lisans_Katalogu' in href:
-            continue
-        return urllib.parse.urljoin(url, H.unescape(href).strip())
+        link = urllib.parse.urljoin(url, H.unescape(href).strip())
+        if is_syllabus_file(link):
+            return link
     return ''
 
 
@@ -1150,7 +1161,7 @@ def term_signature(t):
 
 # ---------------------------------------------------------------- syllabuslardan ofis
 OFFICE_LINE = re.compile(r'(?i)\b(?:office|ofis)(?!\s*hours?)(?:\s*(?:room|no\.?|number))?\s*[:：]\s*([^\n|]{2,40})')
-SYL_OFFICE_BATCH = 400     # bir çalışmada en fazla bu kadar yeni syllabus dosyası indirilir; kalanı sonraki çalışmaya
+SYL_OFFICE_BATCH = 1200    # bir çalışmada en fazla bu kadar yeni syllabus dosyası indirilir; kalanı sonraki çalışmaya
 
 
 def syllabus_text(data, url):
@@ -1540,6 +1551,9 @@ def selftest():
     assert office_from_text('Instructor: X\nOffice: KB 331-L\nOffice Hours: Mon') == 'KB 331-L', office_from_text('Office: KB 331-L')
     assert office_from_text('Office hours: Monday 10:00') == ''
     assert office_from_text('Office: Chemistry Department') == ''
+    assert is_syllabus_file('https://registration.boun.edu.tr/scripts/instructor/coursedescriptions/2026-2027-1/EC__10101.PDF')
+    assert not is_syllabus_file('https://registration.boun.edu.tr/scripts/schedule/coursedescription.asp?course=SOC%20101&section=01')
+    assert not is_syllabus_file('http://www.bogazici.edu.tr/tr-TR/Content/Akademik/Lisans_Katalogu')
     assert syllabus_url('2026/2027-1', 'EC 101.01').endswith('?course=EC%20%20101&section=01&term=2026/2027-1')
     assert 'course=ATA%20510&' in syllabus_url('2026/2027-1', 'ATA 510.01') and 'course=CMPE150&' in syllabus_url('2026/2027-1', 'CMPE 150.02')
     for raw, want in [('Washburn Hall, 501', 'İB 501'), ('ETAB-608', 'ET B608'), ('Room TB #140 B', 'TB 140B'), ('North Campus BM16C', 'BM 16C'),
