@@ -11,6 +11,10 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 - Every section on course pages and in the course planner links to its live quota page on registration (capacity, department quotas and current enrollment).
 - Fixed the search results opening behind the Empty Classrooms card.
 - The course planner shows the classroom next to each class time and campus.
+- Course registration watch mode: when a new semester is being published, its schedule refreshes every two hours and its syllabi and instructor history every day.
+- Instructor offices are also read from the syllabi that instructors upload, and staff profiles are rescanned every month.
+- More course descriptions: departments that write course codes in mixed case (such as ChE) are now read correctly.
+- The Erasmus/Exchange guide shows subject rankings for schools that are not in the overall QS or THE rankings, for example "QS İşletme 10" for Bocconi.
 - This changelog was added.
 - The technical notes were rewritten in plain English as how-it-works.md.
 - Fixed the "BOUN Intelligence" logo text being cut off when the sidebar is narrow.

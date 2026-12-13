@@ -20,7 +20,7 @@ The site is not official. For anything that really matters, always double-check 
 
 **Instructors.** Each instructor page shows their weekly schedule, the courses they teach this semester, their office and e-mail, and a link to their Boğaziçi Çim page. I also pulled every semester of the registration archive back to 2019–20, so each page lists every course the instructor has taught and when. Instructors who no longer teach still get a page with their past courses.
 
-**Courses.** One search box looks through both the fall and spring catalogs at the same time, and every result is tagged with the terms it is offered in. A course page has the catalog description, the final exam date, time and rooms, the syllabus, all sections, the prerequisites and the courses it unlocks. It also has a term-by-term list of who taught it since 2019–20, where every name links to the instructor's page. If someone shared past exams or notes for the course on Bounot or NoteKnock, they are linked at the bottom.
+**Courses.** One search box looks through both the fall and spring catalogs at the same time, and every result is tagged with the terms it is offered in. A course page has the catalog description, the final exam date, time and rooms, the syllabus, all sections, the prerequisites and the courses it unlocks. Each section links to its live quota page on registration. It also has a term-by-term list of who taught it since 2019–20, where every name links to the instructor's page. If someone shared past exams or notes for the course on Bounot or NoteKnock, they are linked at the bottom.
 
 **Course Planner.** This is the heart of the project. I added every filter I could think of and wanted to use myself:
 
@@ -42,7 +42,7 @@ The planner started from a draft by Ömer Faruk Fidan, and I built the rest on t
 
 **ÇAP, Minor and Internal Transfer.** Current application announcements with their dates and official PDFs. The site also reads the official quota and requirements PDFs and turns them into program-by-program tables. If you select your major, it shows the double majors you can apply to. If you enter your GPA, it marks the programs where you meet the requirement.
 
-**Erasmus/Exchange.** International Office announcements and every Exchange and Erasmus partner school, with filters for ranking, country, department and language. Each school shows housing, cost of living, the scores of students placed there in past years, and short summaries of BOUN Passport stories with links.
+**Erasmus/Exchange.** International Office announcements and every Exchange and Erasmus partner school, with filters for ranking, country, department and language. Specialised schools that are not in the overall QS or THE rankings show their subject ranking instead, such as Bocconi's place in QS Business & Management. Each school shows housing, cost of living, the scores of students placed there in past years, and short summaries of BOUN Passport stories with links.
 
 ## Keeping it up to date
 

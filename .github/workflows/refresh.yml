@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '0 4 * * *'      # her gün 07:00 (İstanbul)
     - cron: '30 4 * * 1'     # pazartesi 07:30: syllabus linklerini ve tüm Bounot notlarını da tara
-    - cron: '20 */2 * * *'   # iki saatte bir: resmi duyurular ve ÇAP/yan dal/yatay kontenjan PDF'leri (değişmediyse commit yok)
+    - cron: '20 */2 * * *'   # iki saatte bir: duyurular, ÇAP/yan dal/yatay PDF'leri ve ders seçim döneminde yeni dönemin ders programı (değişmediyse commit yok)
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,9 +26,12 @@ jobs:
       - name: Veriyi yenile
         run: |
           if [ "${{ github.event.schedule }}" = "30 4 * * 1" ]; then
-            python3 boun_refresh.py index.html --syllabus --notes-all
+            # ayın ilk pazartesisi hoca profillerindeki ofisler de baştan taranır (~20 dk)
+            if [ "$(date +%d)" -le 7 ]; then OFF=--offices; else OFF=; fi
+            python3 boun_refresh.py index.html --syllabus --notes-all $OFF
           elif [ "${{ github.event.schedule }}" = "20 */2 * * *" ]; then
-            python3 boun_refresh.py index.html --only-news
+            # duyurular + takipteki (yeni açılan) dönemin ders programı
+            python3 boun_refresh.py index.html --only-news --watch
           else
             python3 boun_refresh.py index.html
           fi

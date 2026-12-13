@@ -35,7 +35,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unicodedata import combining, normalize
@@ -505,7 +505,8 @@ def scan_history_term(term, workers=4):
     return res
 
 
-DESC_HEAD = re.compile(r'^([A-Z]{2,5})\s?(\d{2,3}[A-Z0-9]?)\s+(.+?)\s*\((\d+\s*\+\s*\d+\s*\+\s*\d+)\)\s*(\d+(?:[.,]\d+)?)?\s*(?:ECTS\s*(\d+(?:[.,]\d+)?))?\s*$')
+# Ders kodu bazı bölümlerde karışık harfle yazılıyor ("ChE 110"): harf kısmı büyük-küçük harf duyarsız, sonra büyütülür.
+DESC_HEAD = re.compile(r'^([A-Za-z]{2,5})\s?(\d{2,3}[A-Za-z0-9]?)\s+(.+?)\s*\((\d+\s*\+\s*\d+\s*\+\s*\d+)\)\s*(\d+(?:[.,]\d+)?)?\s*(?:ECTS\s*(\d+(?:[.,]\d+)?))?\s*$')
 
 
 def parse_desc(page):
@@ -518,7 +519,7 @@ def parse_desc(page):
         for l in lines:
             hm = DESC_HEAD.match(l)
             if hm:
-                cur = out[f'{hm.group(1)} {hm.group(2)}'] = [hm.group(3).strip(), '', hm.group(4).replace(' ', ''), hm.group(5) or '', hm.group(6) or '', '', '']
+                cur = out[f'{hm.group(1).upper()} {hm.group(2).upper()}'] = [hm.group(3).strip(), '', hm.group(4).replace(' ', ''), hm.group(5) or '', hm.group(6) or '', '', '']
                 continue
             if not cur or not l:
                 continue
@@ -1078,6 +1079,147 @@ def buis_terms():
     return sorted(values[i:i + 2])
 
 
+# ---------------------------------------------------------------- ders seçim dönemi: takip modu
+# Yeni dönemin ders saatleri, derslikleri ve syllabusları kayıttan önceki günlerde parça parça girilir.
+# Bir dönem "takipte" iken iki saatte bir çalışan kontrol (--only-news --watch) o dönemin ders programını da yeniler;
+# günlük çalışma da syllabus linklerini ve hoca geçmişini (normalde haftalık) her gün tazeler.
+WATCH_DAYS = 14            # verisi son bu kadar günde değişen dönem takipte kalır
+REG_WINDOW = (-3, 10)      # akademik kayıt / ekle-bırak başlangıcına kalan gün bu aralıktaysa bütün dönemler takipte
+PROBE_DEPTS = ('MATH', 'EC', 'CMPE', 'HIST')   # saati henüz olmayan dönemi ucuza yoklamak için birkaç büyük bölüm
+
+
+def registration_soon(cal, today=None):
+    """Akademik takvimde akademik kayıt ya da ders ekleme/bırakma dönemi yakın mı (ya da sürüyor mu)?"""
+    today = today or dt.date.today()
+    for title, start, end, kind, *_ in cal.values():
+        if kind != 'Kayıt' or not start or not re.search(r'(?i)akademik kayıt|ekleme/bırakma', title):
+            continue
+        try:
+            a = (dt.date.fromisoformat(start) - today).days
+            b = (dt.date.fromisoformat(end or start) - today).days
+        except ValueError:
+            continue
+        if a <= REG_WINDOW[1] and b >= REG_WINDOW[0]:
+            return True
+    return False
+
+
+def watched_terms(data, terms, today=None):
+    """Takipteki dönemler: henüz ders saati yok, verisi son WATCH_DAYS günde değişmiş ya da kayıt dönemi yakın."""
+    today = today or dt.date.today()
+    tchg, reg = data.get('tchg', {}), registration_soon(data.get('cal', {}), today)
+    out = []
+    for t in terms:
+        cur = data.get('terms', {}).get(t) or {}
+        recent = False
+        if t in tchg:
+            try:
+                recent = (today - dt.date.fromisoformat(tchg[t])).days <= WATCH_DAYS
+            except ValueError:
+                pass
+        if not cur.get('m') or recent or reg:
+            out.append(t)
+    return out
+
+
+def term_has_hours(term):
+    """Saatleri henüz yok sanılan dönem için birkaç bölüm sayfasına bakar (bütün dönemi çekmekten çok daha ucuz)."""
+    sel = get(BASE + 'schdepsel.asp', {'semester': term})
+    deps = [q for q in sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel))) if re.search(r'kisaadi=(%s)&' % '|'.join(PROBE_DEPTS), q)]
+    for q in deps:
+        sink = {'rooms': set(), 'courses': {}, 'meets': set(), 'ex': defaultdict(list)}
+        parse_page(get(BASE + H.unescape(q)), sink)
+        if any(m[4] for m in sink['meets']):
+            return True
+    return False
+
+
+def term_signature(t):
+    """Bir dönemin ders, saat ve derslik verisinin özeti: değişti mi diye bakmak için."""
+    import hashlib
+    keep = {k: t.get(k) for k in ('courses', 'm', 'rooms', 'ex')} if t else {}
+    return hashlib.sha1(json.dumps(keep, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+# ---------------------------------------------------------------- syllabuslardan ofis
+OFFICE_LINE = re.compile(r'(?i)\b(?:office|ofis)(?!\s*hours?)(?:\s*(?:room|no\.?|number))?\s*[:：]\s*([^\n|]{2,40})')
+SYL_OFFICE_BATCH = 400     # bir çalışmada en fazla bu kadar yeni syllabus dosyası indirilir; kalanı sonraki çalışmaya
+
+
+def syllabus_text(data, url):
+    """PDF (pdfplumber varsa) ya da DOCX syllabusun ilk sayfalarının metni; okunamazsa ''."""
+    low = url.lower()
+    try:
+        if low.endswith('.pdf'):
+            import pdfplumber
+            with pdfplumber.open(io.BytesIO(data)) as pdf:
+                return '\n'.join((p.extract_text() or '') for p in pdf.pages[:2])
+        if low.endswith('.docx'):
+            import zipfile
+            xml = zipfile.ZipFile(io.BytesIO(data)).read('word/document.xml').decode('utf-8', 'replace')
+            return H.unescape(re.sub(r'<[^>]+>', ' ', xml.replace('</w:p>', '\n')))
+    except Exception:
+        return ''
+    return ''
+
+
+# Syllabuslarda binalar farklı yazılıyor ("Washburn Hall, 501", "ETAB-608", "Room TB #140 B"); hepsi sitedeki
+# bina koduna çevrilir. Bina kodu ve en az iki haneli oda numarası çıkarılamayan satır kullanılmaz.
+SYL_OFFICE_BUILDINGS = {
+    'WASHBURN HALL': 'İB', 'WASHBURNHALL': 'İB', 'JOHN FREELY HALL': 'JF', 'JOHN FREELY': 'JF', 'PERKINS HALL': 'M',
+    'ANDERSON HALL': 'TB', 'SLOANE HALL': 'SH', 'HAMLIN HALL': 'HH', 'NATUK BIRKAN': 'NB', 'NATUK BİRKAN': 'NB',
+    'KARE BLOK': 'KB', 'NEW HALL': 'NH', 'YENİ BİNA': 'NH', 'ETA-B': 'ETB', 'ETA / B': 'ETB', 'ETA B': 'ETB', 'ETAB': 'ETB',
+    'HKB': 'HB', 'HKC': 'HC', 'IB': 'İB', 'İİBF': 'İB', 'IIBF': 'İB',
+}
+SYL_OFFICE_CODES = ['ETB', 'GKM', 'KB', 'TB', 'İB', 'JF', 'BM', 'NB', 'SH', 'HH', 'EF', 'NH', 'KP', 'YD', 'HA', 'HB', 'HC', 'HD', 'HE', 'M']
+
+
+def office_code(raw):
+    """Serbest yazılmış ofis -> "TB 140B" / "ET B601"; tanınmazsa ''."""
+    t = raw.upper()
+    for k, v in sorted(SYL_OFFICE_BUILDINGS.items(), key=lambda kv: -len(kv[0])):
+        t = re.sub(r'(?<![A-ZÇĞİÖŞÜ])' + re.escape(k) + r'(?![A-ZÇĞİÖŞÜ])', v, t)
+    t = re.sub(r'NORTH CAMPUS|SOUTH CAMPUS|KUZEY KAMPÜS|GÜNEY KAMPÜS|ROOM|OFFICE|\bNO\b\.?|#|,', ' ', t)
+    m = re.search(r'(?<![A-ZÇĞİÖŞÜ])(' + '|'.join(SYL_OFFICE_CODES) + r')\s*-?\s*(\d{2,4})\s?([A-Z](?![A-Z]))?((?:-[A-Z])?)', t)
+    if not m:
+        return ''
+    code = m.group(1)
+    room = m.group(2) + (m.group(3) or '') + (m.group(4) or '')
+    return f'ET B{room}' if code == 'ETB' else f'{code} {room}'
+
+
+def office_from_text(text):
+    """Syllabus metnindeki "Office: KB 331" satırından ofis kodu; tanınmazsa ''."""
+    for m in OFFICE_LINE.finditer(text):
+        raw = re.split(r'(?i)\s{2,}|\b(?:office hours?|phone|tel|e-?mail|ext)\b', m.group(1))[0].strip(' ,;.-')
+        code = office_code(raw) if raw else ''
+        if code:
+            return code
+    return ''
+
+
+def offices_from_syllabi(terms, cache):
+    """Şubelerin syllabus dosyalarından hoca ofisleri: {hoca: ofis}. cache = {url: ofis ya da ''} (aynı dosya bir kez okunur)."""
+    todo = []
+    for t in terms.values():
+        for code, url in t.get('syl', {}).items():
+            if url not in cache:
+                todo.append(url)
+    for url in todo[:SYL_OFFICE_BATCH]:
+        try:
+            cache[url] = office_from_text(syllabus_text(get_bytes(url), url))
+        except Exception:
+            cache[url] = ''
+        time.sleep(0.3)
+    found = defaultdict(Counter)
+    for t in terms.values():
+        for code, url in t.get('syl', {}).items():
+            p = t['courses'].get(code, [None] * 4)[3]
+            if cache.get(url) and isinstance(p, int) and p >= 0:
+                found[t['people'][p]][cache[url]] += 1
+    return {name: c.most_common(1)[0][0] for name, c in found.items()}, len(todo[:SYL_OFFICE_BATCH]), max(0, len(todo) - SYL_OFFICE_BATCH)
+
+
 def guess_terms(today=None):
     """Bugünün tarihinden içinde bulunulan + sıradaki dönem. -1 güz, -2 bahar, -3 yaz."""
     t = today or dt.date.today()
@@ -1150,6 +1292,37 @@ def embed_exchange(page, path):
     return page[:a] + packed + page[b:]
 
 
+def watch_refresh(data, today=None):
+    """Takipteki dönemlerin ders programını yeniden çeker; değişen varsa data['terms'] ve data['tchg'] güncellenir."""
+    today = today or dt.date.today()
+    try:
+        terms = buis_terms() or guess_terms()
+    except Exception:
+        terms = guess_terms()
+    changed = False
+    for t in watched_terms(data, terms, today):
+        cur = data.get('terms', {}).get(t)
+        try:
+            if not (cur or {}).get('m') and not term_has_hours(t):
+                print(f'  takip: {t} ders saatleri henüz yok', file=sys.stderr)
+                continue
+            new = term_data(t)
+        except Exception as e:
+            print(f'  takip: {t} okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
+            continue
+        if not new['m'] and (cur or {}).get('m'):
+            continue
+        new['syl'] = {c: u for c, u in (cur or {}).get('syl', {}).items() if c in new['courses']}
+        if term_signature(new) != term_signature(cur):
+            data.setdefault('terms', {})[t] = new
+            data.setdefault('tchg', {})[t] = today.isoformat()
+            changed = True
+            print(f'  takip: {t} güncellendi ({len(new["courses"])} şube, {len(new["m"])} ders saati)', file=sys.stderr)
+        else:
+            print(f'  takip: {t} değişmemiş', file=sys.stderr)
+    return changed
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('html', nargs='?', help='güncellenecek index.html')
@@ -1162,6 +1335,7 @@ def main(argv=None):
     ap.add_argument('--notes-all', action='store_true', help="Bounot notlarının hepsini baştan oku (~7 dk)")
     ap.add_argument('--no-notes', action='store_true', help="Bounot'a bakma, eldeki not listesini koru")
     ap.add_argument('--only-news', action='store_true', help='sadece resmi duyuruları yenile (ders verisine dokunmaz)')
+    ap.add_argument('--watch', action='store_true', help='--only-news ile: takipteki (yeni açılan) dönemlerin ders programını da yenile')
     ap.add_argument('--exchange', type=Path, help='yeni Exchange rehberi HTML dosyasını göm (veri çekmeden)')
     ap.add_argument('--test', action='store_true', help='ağsız testleri çalıştır')
     args = ap.parse_args(argv)
@@ -1187,7 +1361,10 @@ def main(argv=None):
             apply_.update(news=an, quota=fetch_quotas(an, apply_.get('quota')))
         except Exception as e:
             print(f'  ÇAP/yan dal/yatay okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
-        if news != data.get('news') or apply_ != data.get('apply'):
+        terms_changed = False
+        if args.watch:
+            terms_changed = watch_refresh(data)
+        if terms_changed or news != data.get('news') or apply_ != data.get('apply'):
             data['news'], data['apply'] = news, apply_
             path.write_text(write_data(page, data), encoding='utf-8')
         print(f'duyurular: {sum(map(len, news["items"].values()))} kayıt; kontenjan tabloları: '
@@ -1203,6 +1380,9 @@ def main(argv=None):
             terms = None
         terms = terms or guess_terms()
         print('dönemler:', ', '.join(terms), file=sys.stderr)
+    watch = set(watched_terms(data, terms))
+    if watch:
+        print('takipteki dönemler (syllabus ve hoca geçmişi her gün):', ', '.join(sorted(watch)), file=sys.stderr)
     fresh = {}
     for t in terms:
         print(f'{t} çekiliyor...', file=sys.stderr)
@@ -1223,7 +1403,7 @@ def main(argv=None):
     for k, v in fresh.items():
         if v is old.get(k):
             continue
-        if args.syllabus and v['courses']:
+        if (args.syllabus or k in watch) and v['courses']:
             print(f'  {k}: syllabus linkleri taranıyor ({len(v["courses"])} şube)...', file=sys.stderr)
             v['syl'], failed = fetch_syllabi(k, list(v['courses']))
             print(f'  {len(v["syl"])} şubede syllabus var' + (f', {failed} sayfa okunamadı' if failed else ''), file=sys.stderr)
@@ -1233,6 +1413,12 @@ def main(argv=None):
         else:
             v['syl'] = {c: u for c, u in old.get(k, {}).get('syl', {}).items() if c in v['courses']}
 
+    # Hangi dönemin verisi bugün değişti: takip modu bu tarihe bakar.
+    tchg = dict(data.get('tchg', {}))
+    for k, v in fresh.items():
+        if term_signature(v) != term_signature(old.get(k)):
+            tchg[k] = dt.date.today().isoformat()
+
     everyone = set().union(*(v['people'] for v in fresh.values())) if fresh else set()
     if args.profiles:
         src['profiles'] = json.loads(args.profiles.read_text(encoding='utf-8'))
@@ -1241,7 +1427,16 @@ def main(argv=None):
         print(f'  {len(src["profiles"])} profil ofisi eşleşti', file=sys.stderr)
     if args.burehber:
         src['burehber'] = json.loads(args.burehber.read_text(encoding='utf-8'))
-    merged = {**src.get('profiles', {}), **src.get('burehber', {})}
+    # Syllabuslardaki "Office:" satırları: profili ve elle girilen listesi olmayan hocaların ofisini tamamlar.
+    if args.syllabus or watch:
+        try:
+            cache = src.setdefault('sylo', {})
+            src['syllabus'], read, left = offices_from_syllabi(fresh, cache)
+            print(f'  syllabus ofisleri: {len(src["syllabus"])} hoca ({read} dosya okundu' + (f', {left} sonraki çalışmaya' if left else '') + ')',
+                  file=sys.stderr)
+        except Exception as e:
+            print(f'  syllabus ofisleri okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
+    merged = {**src.get('syllabus', {}), **src.get('profiles', {}), **src.get('burehber', {})}
 
     cal, news = data.get('cal', {}), data.get('news', {})
     try:
@@ -1294,7 +1489,7 @@ def main(argv=None):
     # taranır, açıklamalar tazelenir; diğer günler sadece eksik dönem varsa (ör. yeni dönem açıldıysa) taranır.
     hv = data.get('hv', '')
     try:
-        hv = update_history(path.parent / 'veri', {'terms': fresh}, rescan=set(fresh) if args.syllabus else (), descs=args.syllabus)
+        hv = update_history(path.parent / 'veri', {'terms': fresh}, rescan=set(fresh) if args.syllabus else watch & set(fresh), descs=args.syllabus)
         hv = hv[0]
         print(f'  ders geçmişi: sürüm {hv}', file=sys.stderr)
     except Exception as e:
@@ -1327,6 +1522,7 @@ def main(argv=None):
         'apply': apply_,
         'curr': curr,
         'hv': hv,  # veri/ dosyalarının sürümü: tarayıcı bu dosyaları ?v=hv ile ister, eski önbellek karışmaz
+        'tchg': tchg,  # dönem -> verisinin son değiştiği gün (takip modu için)
     }
     shutil.copyfile(path, path.with_suffix(path.suffix + '.bak'))
     path.write_text(write_data(page, data), encoding='utf-8')
@@ -1334,6 +1530,17 @@ def main(argv=None):
 
 
 def selftest():
+    assert office_from_text('Instructor: X\nOffice: KB 331-L\nOffice Hours: Mon') == 'KB 331-L', office_from_text('Office: KB 331-L')
+    assert office_from_text('Office hours: Monday 10:00') == ''
+    assert office_from_text('Office: Chemistry Department') == ''
+    for raw, want in [('Washburn Hall, 501', 'İB 501'), ('ETAB-608', 'ET B608'), ('Room TB #140 B', 'TB 140B'), ('North Campus BM16C', 'BM 16C'),
+                      ('TB 140B Class Room: TB 130', 'TB 140B'), ('KB 331-L', 'KB 331-L'), ('CMPE Building, 2nd Floor', ''), ('KB 3, Chemistry', '')]:
+        assert office_code(raw) == want, (raw, office_code(raw), want)
+    cal = {'1': ['Akademik kayıt sisteminin açılışı (10:00)', '2027-01-13', '', 'Kayıt', 'x']}
+    assert registration_soon(cal, dt.date(2027, 1, 8)) and not registration_soon(cal, dt.date(2026, 12, 13))
+    d = {'terms': {'2026/2027-1': {'m': [1]}, '2026/2027-2': {'m': []}}, 'tchg': {'2026/2027-1': '2026-12-01'}, 'cal': cal}
+    assert watched_terms(d, ['2026/2027-1', '2026/2027-2'], dt.date(2026, 12, 20)) == ['2026/2027-2']
+    assert watched_terms(d, ['2026/2027-1', '2026/2027-2'], dt.date(2026, 12, 5)) == ['2026/2027-1', '2026/2027-2']
     assert short_term('2019/2020-1') == '19/20-1' and long_term('19/20-1') == '2019/2020-1'
     c = canon_names({'UĞUR AKDOĞAN', 'MUSTAFA UĞUR AKDOĞAN', 'EMİNE AYBİKE YILMAZ', 'EMİNE CEYLAN YILMAZ'}, set())
     assert c['UĞUR AKDOĞAN'] == 'MUSTAFA UĞUR AKDOĞAN' and c['EMİNE AYBİKE YILMAZ'] == 'EMİNE AYBİKE YILMAZ', c
