@@ -2213,8 +2213,7 @@ function renderGpa(view) {
       h('datalist', { id: 'gnoCodes' }, allCodes.map(c => h('option', { value: c }))));
   };
   add(view,
-    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, 'Çok dönemlik'),
-    h('h1', { class: 'title' }, 'GPA hesaplayıcı'),
+    h('h1', { class: 'title', style: 'margin-top:28px' }, 'GPA hesaplayıcı'),
     h('article', { class: 'card gpaste' },
       h('p', { style: 'margin:0 0 8px' }, h('a', { href: 'https://registration.bogazici.edu.tr/', target: '_blank', rel: 'noopener' }, 'registration.bogazici.edu.tr'), "'de (OBİKAS) ", h('b', null, 'Academic Records'), ' sayfasını aç, ', h('b', null, 'Ctrl+A'), ' ile hepsini seç, ', h('b', null, 'Ctrl+C'), ' ile kopyala ve buraya yapıştır. Bütün dönemler, krediler ve notlar kendiliğinden okunur. Ekran görüntüsü de olur: dosyayı seç ya da görüntüyü kutuya yapıştır.'),
       ta,
@@ -2408,8 +2407,7 @@ function renderRing(view) {
       pass.length ? [h('h2', { class: 'sec' }, 'Buradan geçenler', h('small', null, 'ara durak')), h('div', { class: 'grid-cards ringgrid' }, pass.map(r => card(r, true)))] : null);
   };
   add(view,
-    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, 'Mekik servisleri · ücretsiz'),
-    h('h1', { class: 'title' }, 'Ring saatleri'),
+    h('h1', { class: 'title', style: 'margin-top:28px' }, 'Ring saatleri'),
     routes.length ? [h('p', { class: 'muted', style: 'margin:4px 0 10px' }, 'Nereden biniyorsun?'), chips, out] : h('p', { class: 'muted' }, 'Ring saatleri henüz yok; yenileyici bir sonraki çalışmasında ekleyecek.'),
     h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Saatler ', h('a', { href: MEKIK_URL, target: '_blank', rel: 'noopener' }, 'mekik.bogazici.edu.tr'),
       " adresinden her gün alınır. Gün yazmayan seferler her gün gösterilir; hafta sonu, tatil ve sınav dönemlerinde değişebilir, emin olmak için mekik sitesine bak."));
