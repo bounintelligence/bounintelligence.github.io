@@ -1113,7 +1113,11 @@ function renderPlanner(view, _arg, _q, m) {
   // Her oturumun kampüsü dersliğinden çıkar. Arka arkaya iki ders (aradaki 10 dakikalık teneffüsle) farklı kampüsteyse uyarılır.
   const CAMP_SHORT = { "Güney": "G", "Kuzey": "K", "Hisar": "H", "Uçaksavar": "U", "Kandilli": "Ka", "Kilyos": "Ki" };
   const campsOf = rooms => [...new Set(rooms.filter(Boolean).flatMap(r => r.split(/,\s*/)).map(campusOf).filter(c => c in CAMP_SHORT))];
-  const fmtC = ms => mergeRuns(ms).map(r => { const cs = campsOf(r.rooms); return `${DAYNAME[r.d]} ${tStart(r.start)}–${tEnd(r.end)}${cs.length ? " · " + cs.join("/") : ""}`; }).join(", ");
+  // Saat + derslik + kampüs: "Pzt 11:00–13:50 · İB 201 · Güney". Derslik yazılmamışsa sadece saat kalır.
+  const fmtC = ms => mergeRuns(ms).map(r => {
+    const cs = campsOf(r.rooms), rooms = [...new Set(r.rooms.flatMap(x => x.split(/,\s*/)).filter(Boolean))];
+    return `${DAYNAME[r.d]} ${tStart(r.start)}–${tEnd(r.end)}${rooms.length ? " · " + rooms.join(", ") : ""}${cs.length ? " · " + cs.join("/") : ""}`;
+  }).join(", ");
   function campusHops(items){
     const runs = [];
     for (const it of items) {

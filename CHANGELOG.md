@@ -10,6 +10,7 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 - The GPA calculator moves courses that have no grade yet into the current semester, where you can pick the grade you expect, instead of listing them as "no grade".
 - Every section on course pages and in the course planner links to its live quota page on registration (capacity, department quotas and current enrollment).
 - Fixed the search results opening behind the Empty Classrooms card.
+- The course planner shows the classroom next to each class time and campus.
 - This changelog was added.
 - The technical notes were rewritten in plain English as how-it-works.md.
 - Fixed the "BOUN Intelligence" logo text being cut off when the sidebar is narrow.
