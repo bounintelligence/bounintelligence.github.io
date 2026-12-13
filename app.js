@@ -852,7 +852,7 @@ function offerSummary(rows) {
   const f = got[1].size, sp = got[2].size, rf = f / (avail[1] || 1), rs = sp / (avail[2] || 1);
   const text = f + sp <= 2 ? 'Nadiren açılır' : rf >= .7 && rs >= .7 ? 'Her dönem açılır' : rf >= .6 && rs <= .3 ? "Genelde Güz'de açılır"
     : rs >= .6 && rf <= .3 ? "Genelde Bahar'da açılır" : 'Düzensiz açılır';
-  return { text, tip: `2019–20'den bu yana · Güz: ${avail[1]} dönemin ${f}'inde açıldı · Bahar: ${avail[2]} dönemin ${sp}'inde açıldı` };
+  return { text, tip: `2019–20'den bu yana · Güz: ${avail[1]} dönemin ${f}${trIn(f)} açıldı · Bahar: ${avail[2]} dönemin ${sp}${trIn(sp)} açıldı` };
 }
 
 function courseExtra(b) {
