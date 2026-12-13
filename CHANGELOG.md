@@ -2,11 +2,10 @@
 
 Every version of BOUN Intelligence and what changed in it. The data itself (schedules, finals, announcements and so on) updates automatically every day, so it is not listed here. This file only covers new features and design changes.
 
-## v1.8 (December 2026)
+## v1.9 (December 2026)
 
-- Announcement search on the Calendar and Announcements page: the search bar at the top finds a specific announcement or calendar date.
-- The site now keeps the last 60 announcements from each office instead of the last 14, so search reaches further back and keeps growing over time.
-- The README was rewritten in English, with the story behind the project and every data source.
+- Back to the original Course Planner look across the whole site: the Figtree font, the navy and amber palette and the grey-blue background, in light and dark mode. The course planner looks like it first did.
+- The Erasmus/Exchange guide uses the same look. Its header band is gone: the Exchange schools, Erasmus schools and past placements tabs come right after the International Office announcements, with one line showing whether Exchange and Erasmus applications are open and Boğaziçi's QS and THE ranks.
 - The GPA calculator moves courses that have no grade yet into the current semester, where you can pick the grade you expect, instead of listing them as "no grade".
 - Every section on course pages and in the course planner links to its live quota page on registration (capacity, department quotas and current enrollment).
 - Fixed the search results opening behind the Empty Classrooms card.
@@ -15,6 +14,12 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 - Instructor offices are also read from the syllabi that instructors upload, and staff profiles are rescanned every month.
 - More course descriptions: departments that write course codes in mixed case (such as ChE) are now read correctly.
 - The Erasmus/Exchange guide shows subject rankings for schools that are not in the overall QS or THE rankings, for example "QS İşletme 10" for Bocconi.
+
+## v1.8 (December 2026)
+
+- Announcement search on the Calendar and Announcements page: the search bar at the top finds a specific announcement or calendar date.
+- The site now keeps the last 60 announcements from each office instead of the last 14, so search reaches further back and keeps growing over time.
+- The README was rewritten in English, with the story behind the project and every data source.
 - This changelog was added.
 - The technical notes were rewritten in plain English as how-it-works.md.
 - Fixed the "BOUN Intelligence" logo text being cut off when the sidebar is narrow.

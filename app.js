@@ -1678,6 +1678,20 @@ function renderPlanner(view, _arg, _q, m) {
 // =====================================================================
 // Görünüm: Exchange rehberi (iframe içinde; kendi sekmeleri ve hafızası yalıtılmış)
 // =====================================================================
+// Başvuru durumu: ofisin "Call for ... Applications" duyurusundan. Bilinen son tarih geçtiyse "kapandı".
+// Son tarihi bilinmeyen bir çağrı 3 hafta "açık" sayılır; çağrı yoksa "henüz açılmadı".
+const APPLY_CLOSE = { Exchange: '2026-12-11T16:00:00+03:00' };
+function applyState(prog, items) {
+  const re = new RegExp(`call for.*${prog}|${prog}.*call for`, 'i');
+  const call = items.find(x => re.test(x[1]) && !/staff|traineeship|teaching|personel/i.test(x[1]));
+  if (!call) return ['soon', null];
+  const now = new Date(), posted = new Date(call[0]), age = (now - posted) / 864e5;
+  const close = APPLY_CLOSE[prog] ? new Date(APPLY_CLOSE[prog]) : null;
+  if (close && posted <= close && age < 120) return [now < close ? 'open' : 'closed', call];
+  return age < 21 ? ['open', call] : ['soon', null];
+}
+const APPLY_TXT = { open: 'başvuruları açık', closed: 'başvuruları kapandı', soon: 'başvuruları henüz açılmadı' };
+
 function renderExchange(view) {
   const src = document.getElementById('exchange-src').textContent.replaceAll('<@/script', '</script').replaceAll('<@!--', '<!--');
   const theme = document.documentElement.dataset.theme || 'light';
@@ -1686,8 +1700,17 @@ function renderExchange(view) {
   const intl = (DATA.news?.items?.intl ?? []).slice(0, 6).map(x => [...x, 'intl']);
   add(view, intl.length ? h('section', { class: 'xnews' },
     h('h2', { class: 'sec', style: 'margin-top:8px' }, 'Uluslararası İlişkiler Ofisi duyuruları', h('small', null, h('a', { href: DATA.news.src.intl[1], target: '_blank', rel: 'noopener' }, 'tümü ↗'))),
-    newsList(intl, false)) : null, f);
+    newsList(intl, false)) : null, exchangeStatus(), f);
   document.title = 'Erasmus/Exchange · BOUN Intelligence';
+}
+function exchangeStatus() {
+  const items = DATA.news?.items?.intl ?? [];
+  const pill = prog => {
+    const [k, call] = applyState(prog, items), txt = `${prog} ${APPLY_TXT[k]}`;
+    return call ? h('a', { class: `xst ${k}`, href: call[2], target: '_blank', rel: 'noopener', title: call[1] }, txt) : h('span', { class: `xst ${k}` }, txt);
+  };
+  return h('div', { class: 'xstatus' }, pill('Exchange'), pill('Erasmus'),
+    h('span', { class: 'xrank' }, h('b', null, "Boğaziçi'nin sırası"), ' QS 2027 ', h('b', null, '#=345'), ' · THE 2027 ', h('b', null, '401–450')));
 }
 addEventListener('message', e => {
   const f = document.querySelector('.xframe');

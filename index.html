@@ -6,7 +6,7 @@
 <title>BOUN Intelligence</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=EB+Garamond:wght@400;500&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
 <meta name="color-scheme" content="dark light">
 <meta name="author" content="Ömer Cem Batırel">
 <link rel="icon" type="image/svg+xml" href="img/icon.svg">
@@ -970,89 +970,30 @@
   .xframe { display: block; width: calc(100% + 64px); margin: 0 -32px; border: 0; min-height: 80vh; background: var(--bg); }
   @media (max-width: 900px) { .xframe { width: calc(100% + 28px); margin: 0 -14px; } }
 
-  /* =====================================================================
-     Sıcak kâğıt teması: Cursor tarzı renk, yazı ve köşeler; linkler mavi. Yerleşim ve düğmeler aynı; sadece görünüm.
-     Yazı: Inter (arayüz), EB Garamond (açıklama metinleri), JetBrains Mono (ders kodları, saatler, etiketler).
-     ===================================================================== */
-  :root {
-    --bg: #181714; --bg2: #1d1c18; --panel: #22211d; --panel2: #2b2a25; --line: #33312b; --line2: #423f37;
-    --text: #ecebe5; --muted: #a8a69e; --faint: #7c7a72;
-    --primary: #ecebe5; --primary-d: #f7f7f4; --primary-soft: #33312a; --on-primary: #181714;
-    --accent: #ecebe5; --accent-ink: #181714; --accent-soft: #33312a;
-    --amber: #d69a4a; --amber-soft: #3a2f1e; --logo: #7fb0ee;
-    --free: #5bb08d; --free-soft: #1e3229; --free-line: #2f5243;
-    --busy: #2b2a25; --busy-ink: #cfcdc5; --hot: #e46a86; --hot-soft: #3d2128;
-    --band: #2b2a25; --band-ink: #ecebe5;
-    --shadow: 0 1px 2px rgb(0 0 0 / .25), 0 14px 32px rgb(0 0 0 / .3);
-    --r: 4px;
-    --link: #7fb0ee;
-    --sans: "Inter", system-ui, -apple-system, "Helvetica Neue", "Segoe UI", sans-serif;
-    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --code: var(--mono);
-    --serif: "EB Garamond", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-    --p-yellow: #36301c; --p-green: #1e3229; --p-purple: #2d2536; --p-pink: #3a2128; --p-blue: #212d38; --p-gray: #2b2a25;
-  }
-  :root[data-theme=light] {
-    --bg: #f7f7f4; --bg2: #f2f1ed; --panel: #f2f1ed; --panel2: #e6e5e0; --line: #dddcd6; --line2: #cdcdc9;
-    --text: #26251e; --muted: #6b6a65; --faint: #8f8e89;
-    --primary: #26251e; --primary-d: #000; --primary-soft: #e6e5e0; --on-primary: #f7f7f4;
-    --accent: #26251e; --accent-ink: #f7f7f4; --accent-soft: #e6e5e0;
-    --amber: #c08532; --amber-soft: #f3e6cf; --logo: #2b5fad;
-    --free: #34785c; --free-soft: #e1ece5; --free-line: #bcd6c8;
-    --busy: #e6e5e0; --busy-ink: #4a4943; --hot: #cf2d56; --hot-soft: #f8e3e8;
-    --band: #26251e; --band-ink: #f7f7f4;
-    --shadow: 0 1px 2px rgb(38 37 30 / .05), 0 14px 32px rgb(38 37 30 / .07);
-    --link: #2b5fad;
-    --p-yellow: #f1ead3; --p-green: #e1ece5; --p-purple: #ebe4f1; --p-pink: #f6e1e6; --p-blue: #e2e9f0; --p-gray: #e6e5e0;
-  }
-  ::selection { background: #8bc4f8; color: #26251e; }
+  /* Ders Planlayıcı (Ömer Faruk) paleti ve Figtree yukarıdaki :root bloklarında. Burada sadece küçük düzeltmeler var. */
   /* Arama sonuçları sayfadaki kartların (ör. Boş derslikler kartı) üstünde açılsın */
   .omni { z-index: 60; }
   .omni .pop { z-index: 60; }
-  body { font-feature-settings: "tnum", "cv11"; }
-  /* Başlıklar kalın değil; büyüdükçe harf aralığı daralır */
-  h1.title { font-weight: 500; letter-spacing: -.028em; }
-  h2.sec { font-weight: 500; letter-spacing: -.005em; }
-  .brand b { font-weight: 600; letter-spacing: -.02em; font-size: 18px; white-space: nowrap; }
-  .ref-hero h1, .ref .rlegend { font-weight: 500; }
-  .ref .rpills > *, .ref select, .ref .go { font-weight: 600; }
-  .stats div b { font-weight: 500; letter-spacing: -.02em; }
-  .planner .ptitle { font-weight: 500; }
-  .applycard .atitle { font-weight: 600; }
   .app.side-mini .brand::before { content: none; } /* dar menüde sadece beyin ikonu */
   /* Logo yazısı menü genişliğine göre küçülür; menü daraltılınca kesilmez */
   .side { container-type: inline-size; }
   .brand { min-width: 0; }
   .brand > span { min-width: 0; }
-  .side .brand b { font-size: clamp(11px, calc((100cqi - 62px) / 8.6), 18px); overflow: hidden; text-overflow: ellipsis; line-height: 1.35; padding-bottom: 1px; }
-  /* Ders kodları, saatler ve etiketler: mono */
-  .list .k, .week td .c, .section .sh b, .planner .card .code, .planner .item .code, .grow .gcode, .termtag, .eyebrow, .week thead th, .week.wv tbody th, .badge, .omni kbd, .planner .tl b, .rtimes .rt {
-    font-family: var(--mono); font-weight: 500; letter-spacing: -.01em;
-  }
-  .list .k { font-size: 12.5px; }
-  .eyebrow { letter-spacing: .02em; }
-  /* Açıklama metinleri: serif */
-  .cdesc p:not(.muted) { font-family: var(--serif); font-size: 17px; line-height: 1.5; }
-  /* Köşeler: keskin (4px); hap biçimi yok */
-  .chip, .pill, .room, .count b, .termtag, .ref .rtag, .ref .rpills > *, .ref select, .planner .sem, .planner .chip, .focus-exit, .steps > li::before { border-radius: 4px; }
-  .card, .input, .btn, .seg, .badge, .sylbtn, .notebtn, .histrows, .ref .go, .planner .cal, .planner .blk, .planner .ptool select, .gaddsem { border-radius: 4px; }
-  .planner .ptool { border-radius: 8px 8px 0 0; }
-  .planner .seg { flex-wrap: nowrap; }
+  .side .brand b { white-space: nowrap; font-size: clamp(11px, calc((100cqi - 62px) / 8.6), 18px); overflow: hidden; text-overflow: ellipsis; line-height: 1.35; padding-bottom: 1px; }
+  /* Planlayıcı: seçili düğmelerde yazı her temada okunur; "Seçime değen" düğmeleri tek satır */
   .planner .btn.primary, .planner .btn.primary:hover, .planner .seg button[aria-pressed="true"], .planner .chip[aria-pressed="true"] { color: var(--on-primary); }
-  .planner .ptool select { background-color: #f7f7f4; color: #26251e; }
-  .planner .seg button { white-space: nowrap; font-size: 12px; padding-left: 2px; padding-right: 2px; }
-  .planner .papp { border-radius: 0 0 8px 8px; }
-  /* Linkler: mavi metin (dolgu değil) */
-  .sylbtn { color: var(--link); background: transparent; border-color: var(--line2); }
-  .sylbtn:hover { background: var(--primary-soft); color: var(--link); border-color: var(--line2); }
-  .crumbs a, .tolink, .howlink, .qmore summary, .doc a, .cdesc a, .awhen a { color: var(--link); }
-  /* Tıklanabilen metinler mavi: hoca adları, ders kodları, derslik ve ön koşul linkleri */
-  .plink, .cimcode, .cimname, .meet dd a, .reqb a, .req a { color: var(--link); }
-  .plink { border-bottom-color: color-mix(in srgb, var(--link) 45%, transparent); }
-  .plink:hover, .applycard .atitle:hover, .cimcode:hover, .cimname:hover, .meet dd a:hover { color: var(--link); border-bottom-color: var(--link); text-decoration: underline; }
-  /* "Boş derslikleri göster": aynı 3D tuş, orman yeşili */
-  .ref .go { background: #34785c; box-shadow: 0 5px 0 #235640, 0 7px 10px rgb(35 86 64 / .25); }
-  .ref .go:hover { background: #3c8768; box-shadow: 0 6px 0 #235640, 0 9px 14px rgb(35 86 64 / .28); }
+  .planner .seg { flex-wrap: nowrap; }
+  .planner .seg button { white-space: nowrap; }
+  /* Erasmus/Exchange: başvuru durumu ve Boğaziçi'nin sırası, duyuruların hemen altında tek satır */
+  .xstatus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 14px 0 2px; font-size: 13.5px; }
+  .xst { padding: 4px 11px; border-radius: 999px; font-weight: 600; text-decoration: none; border: 1px solid transparent; }
+  .xst.open { background: var(--free-soft); color: var(--free); border-color: var(--free-line); }
+  .xst.closed { background: var(--panel2); color: var(--muted); border-color: var(--line); }
+  .xst.soon { background: var(--amber-soft); color: var(--text); border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+  a.xst:hover { text-decoration: underline; }
+  .xrank { margin-left: auto; color: var(--muted); }
+  .xrank b { color: var(--text); }
+  .xrank > b:first-child { font-weight: 600; margin-right: 2px; }
 </style>
 <!-- Cloudflare Web Analytics (çerezsiz; sadece ziyaret sayısı) --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "5cef9745512a484d8a35566f87965272"}'></script><!-- End Cloudflare Web Analytics -->
 </head>
@@ -1226,7 +1167,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
 <style>
 /* Layout: navy header band with the deadline, a filter panel, then a ranked ledger that the Boğaziçi line splits into "ahead" and "behind". */
 :root {
@@ -1491,66 +1432,30 @@ body { -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; 
 h1, h2, h3 { font-family: var(--f-display); font-weight: 800 !important; letter-spacing: -.01em !important; }
 h3 { font-weight: 700 !important; }
 
-/* Sıcak kâğıt teması (sitenin geri kalanıyla aynı: krem zemin, mürekkep yazı, mavi linkler, Inter + JetBrains Mono, 4px köşe) ve ince üst şerit */
+/* Sitenin geri kalanıyla aynı: Ders Planlayıcı paleti (gri-mavi zemin, lacivert, kehribar) ve Figtree */
 :root, :root[data-theme="light"] {
-  --bg: #f7f7f4; --surface: #f2f1ed; --sunk: #e6e5e0; --ink: #26251e; --muted: #6b6a65; --line: #dddcd6;
-  --accent: #2b5fad; --accent-ink: #f7f7f4; --band: #26251e; --band-ink: #f7f7f4; --band-muted: #bdbcb5; --band-line: #45433b;
-  --warm: #c08532; --up: #34785c; --up-bg: #e1ece5; --down: #cf2d56; --down-bg: #f8e3e8; --mid: #8a6a1f; --mid-bg: #f3e6cf; --na: #6b6a65; --na-bg: #e6e5e0;
-  --f-display: "Inter", system-ui, -apple-system, "Helvetica Neue", sans-serif; --f-body: "Inter", system-ui, -apple-system, "Helvetica Neue", sans-serif;
-  --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; --r: 4px;
+  --bg: #edf0f3; --surface: #ffffff; --sunk: #eef1f4; --ink: #17202b; --muted: #5e6a78; --line: #d9dfe6;
+  --accent: #1c4e80; --accent-ink: #ffffff; --band: #1c4e80; --band-ink: #ffffff; --band-muted: #c9d6e6; --band-line: #2f6296;
+  --warm: #e9a92e; --up: #2f7d55; --up-bg: #ddf2e6; --down: #c23b35; --down-bg: #fbe6e4; --mid: #8a6512; --mid-bg: #fcefd0; --na: #5e6a78; --na-bg: #e6e9ee;
+  --f-display: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif; --f-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif; --r: 8px;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #181714; --surface: #22211d; --sunk: #1d1c18; --ink: #ecebe5; --muted: #a8a69e; --line: #33312b;
-  --accent: #7fb0ee; --accent-ink: #181714; --band: #2b2a25; --band-ink: #ecebe5; --band-muted: #a8a69e; --band-line: #45433b;
-  --warm: #d69a4a; --up: #5bb08d; --up-bg: #1e3229; --down: #e46a86; --down-bg: #3d2128; --mid: #d6b35a; --mid-bg: #36301c; --na: #a8a69e; --na-bg: #2b2a25;
+  --bg: #0f1620; --surface: #17202b; --sunk: #121a25; --ink: #e3e9f0; --muted: #9aa7b5; --line: #2a3644;
+  --accent: #6fa3da; --accent-ink: #0f1620; --band: #16324f; --band-ink: #e3e9f0; --band-muted: #9aa7b5; --band-line: #2a4a6e;
+  --warm: #e9a92e; --up: #5cc48c; --up-bg: #173326; --down: #e8665f; --down-bg: #3a1d1c; --mid: #e2c35b; --mid-bg: #3a2e12; --na: #9aa7b5; --na-bg: #222d3a;
   color-scheme: dark;
 }
-::selection { background: #8bc4f8; color: #26251e; }
-h1, h2, h3 { font-weight: 500 !important; letter-spacing: -.02em !important; }
-h3 { font-weight: 600 !important; }
-.stat .n, .ref-card .v { font-weight: 500; }
-.hero { padding-top: calc(env(safe-area-inset-top, 0px) + 1.1rem); padding-bottom: 1.1rem; }
-.hero .wrap { align-items: center; gap: 10px 28px; }
-.hero h1 { font-size: clamp(1.45rem, 2.6vw, 2rem); line-height: 1.15; margin-top: .2rem; }
-.hero p { font-size: 13.5px; line-height: 1.5; margin-top: .4rem; max-width: 92ch; }
-.hero .eyebrow { font-size: 11px; }
-.ref { grid-template-columns: auto auto; gap: 8px; min-width: 0; }
-.ref-card { padding: 8px 12px; }
-.ref-card .k { font-size: 11.5px; }
-.ref-card .v { font-size: 1.05rem; }
-.ref-card.deadline .v { color: var(--band-ink); }
-.ranks-ref { gap: 14px; }
-.ranks-ref .num { font-size: 1.05rem; font-weight: 500; }
-@media (max-width: 720px) { .ref { grid-template-columns: 1fr 1fr; } }
+body { font-variant-numeric: tabular-nums; }
+.mono { font-weight: 600; }
 .rk.sub { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
 .rk.sub b { font-size: 9px; letter-spacing: .02em; white-space: nowrap; }
 </style>
 
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <div class="eyebrow">Boğaziçi Üniversitesi · Exchange ve Erasmus 2027–2028</div>
-      <h1>BOUN Exchange ve Erasmus Rehberi</h1>
-      <p>2027–28 exchange partner listesindeki <b id="openCount">62</b> anlaşma ve Erasmus partner listesindeki <b id="erasInstCount">220</b> okul. Bölümünü seç; başvurabileceğin okulları, <b>QS 2027</b> ve <b>THE 2027</b> sıralamalarını, yaşam maliyetini ve 2013–14'ten bu yana yerleşenlerin puanlarını gör. Şartlar partner listelerinden, öğrenci deneyimleri BOUN Passport'tan.</p>
-    </div>
-    <div class="ref">
-      <div class="ref-card deadline">
-        <div class="k">Exchange başvurusu 11 Aralık 2026'da kapandı</div>
-        <div class="v" id="countdown">Erasmus: Ocak 2027</div>
-      </div>
-      <div class="ref-card">
-        <div class="k">Boğaziçi'nin sırası</div>
-        <div class="ranks-ref">
-          <div><span class="lab">QS 2027</span><span class="num">#=345</span></div>
-          <div><span class="lab">THE 2027</span><span class="num">401–450</span></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</header>
 
-<main class="wrap">
+
+<main class="wrap" style="padding-top: 6px">
   <nav class="tabs" aria-label="Sayfalar">
     <a href="#" id="tabList">Exchange okulları</a>
     <a href="#erasmus" id="tabEras">Erasmus okulları</a>
@@ -1950,8 +1855,8 @@ h3 { font-weight: 600 !important; }
     const v = QS ? qc : (THE ? tc : 'na');
     return Object.assign({}, r, { QS, THE, qc, tc, v, basis: QS ? 'QS' : (THE ? 'THE' : ''), st: storiesBy[r.code] || [] });
   });
-  document.getElementById('openCount').textContent = rows.length;
-  document.getElementById('erasInstCount').textContent = (D.eras && D.eras.inst.length) || 0;
+  
+  
 
   // Selects
   const countries = {};
@@ -2541,6 +2446,6 @@ function rk(label, raw, c, full) {
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=2be5261a58"></script>
+<script src="app.js?v=d8512dbd15"></script>
 </body>
 </html>
