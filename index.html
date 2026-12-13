@@ -1816,13 +1816,7 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   </div>
 
   <div id="viewEras" hidden>
-    <section aria-labelledby="erasTitle">
-      <div class="sec-head">
-        <div class="eyebrow" style="color: var(--muted)">Erasmus partner listesi · 2026–27</div>
-        <h2 id="erasTitle">Erasmus partner okulları</h2>
-        <p>Erasmus partner listesindeki <b id="erasTotal">457</b> anlaşma, okul bazında <b id="erasInst">220</b> satırda toplandı. Bölümünü seçince sadece senin bölümüne açık anlaşması olan okullar kalır. Her okulun altında anlaşmaları, şehrin yaşam maliyeti ve 2013–14'ten bu yana o okula yerleşenlerin puanları var. 2027–28 listesi Ocak 2027'deki Erasmus duyurusuyla gelecek; anlaşmalar değişebilir.</p>
-      </div>
-      <div class="statgrid" id="erasStats"></div>
+    <section aria-label="Erasmus partner okulları">
       <div class="filters" role="search">
         <div class="frow">
           <div class="field">
@@ -2364,7 +2358,6 @@ function rk(label, raw, c, full) {
   const erPlcBy = {};
   ER_PLC.forEach(p => p.k.forEach(c => (erPlcBy[c] = erPlcBy[c] || []).push(p)));
   Object.values(erPlcBy).forEach(a => a.sort((x, y) => EP.years.indexOf(x.y) - EP.years.indexOf(y.y) || x.r - y.r || y.p - x.p));
-  $('erasTotal').textContent = E.total; $('erasInst').textContent = ERI.length;
   [...new Set(ERI.map(r => r.country))].sort((a, b) => a.localeCompare(b, 'tr')).forEach(c => {
     const o = document.createElement('option'); o.value = c; o.textContent = c; $('eCountry').appendChild(o);
     $('eEx').appendChild(o.cloneNode(true));
@@ -2517,13 +2510,6 @@ function rk(label, raw, c, full) {
       ['down', "Boğaziçi'den kötü", 'QS 2027 sırası geride (QS yoksa THE)'], ['na', 'Sıralamasız', 'QS ve THE 2027 listelerinde yok'], ['nd', 'Sıralama eklenmedi', 'Bu okulun sıralaması henüz eklenmedi']]);
     if (ES.verdict) for (let k = list.length - 1; k >= 0; k--) if (list[k].v !== ES.verdict) list.splice(k, 1);
     list.sort(eSorter);
-    $('erasStats').innerHTML = [
-      [list.length, 'okul (' + list.reduce((t, i) => t + i.ags.length, 0) + ' anlaşma)'],
-      [list.filter(i => i.ags.some(a => a.lang === 'İngilizce')).length, 'İngilizce ders dili olan'],
-      [list.filter(i => i.v === 'up').length, "Boğaziçi'den iyi (QS, yoksa THE)"],
-      [list.filter(i => i.lt).length, (ES.dept ? 'bu bölümden ' : '') + 'son 4 yılda yerleşen olan'],
-      [list.length ? money(list.reduce((t, i) => t + i.cost.total, 0) / list.length, 'EUR') : '—', 'ortalama aylık yaşam maliyeti'],
-    ].map(([n, t]) => '<div class="stat"><div class="n">' + n + '</div><div class="t">' + t + '</div></div>').join('');
     $('eTitle').textContent = list.length + ' / ' + ERI.length + ' okul';
     if (!list.length) { $('eLedger').innerHTML = '<div class="empty">Bu filtrelerle eşleşen okul yok. Filtreleri gevşetmeyi dene.</div>'; return; }
     const ranked = ES.sort === 'qs' || ES.sort === 'the', bk = ES.sort === 'the' ? BT.lo : BQ.lo;

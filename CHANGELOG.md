@@ -22,6 +22,7 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 - The planner's "add time range" picker is gone. Time slots are picked directly on the calendar, which leaves more room for the course list.
 - "GPA" instead of "GNO" everywhere on the site.
 - The weekly timetables on instructor and classroom pages are drawn as a lined grid again, so every class lines up with its day and hour.
+- The Erasmus tab of the guide starts straight with the search: the heading, intro paragraph and number boxes are gone.
 - Erasmus/Exchange guide: the big "better / worse than Boğaziçi / unranked" tiles became a "World ranking" filter next to the search, on both the Exchange and Erasmus lists, with the counts in the options. The Exchange schools, Erasmus schools and past placements tabs are bigger and show how many schools each list has.
 - The Erasmus/Exchange guide uses the same look. Its header band is gone: the Exchange schools, Erasmus schools and past placements tabs come right after the International Office announcements, with one line showing whether Exchange and Erasmus applications are open and Boğaziçi's QS and THE ranks.
 - The GPA calculator moves courses that have no grade yet into the current semester, where you can pick the grade you expect, instead of listing them as "no grade".
