@@ -819,8 +819,22 @@ const personName = n => {
 const personLink = n => h('a', { class: 'plink', href: `#/hoca/${enc(n)}`, title: n }, personName(n));
 const termLabel = s => `${TERM_NAME(s)} 20${s.slice(0, 2)}–${s.slice(3, 5)}`; // "19/20-1" -> "Güz 2019–20"
 // Ders sayfası ekleri: katalog açıklaması ve dönem dönem kim verdi. Yer tutucular hemen, içerik dosya gelince dolar.
+// "Genelde hangi dönem açılır": 2019–20'den bu yana arşivdeki güz ve bahar dönemlerinden.
+// Arşiv sadece güz ve bahar dönemlerini tarar; son dönem sitedeki en yeni dönemdir.
+function offerSummary(rows) {
+  const last = TERMS.at(-1), ly = +last.slice(0, 4), ls = +last.at(-1);
+  const avail = { 1: 0, 2: 0 };
+  for (let y = 2019; y <= ly; y++) for (const s of [1, 2]) if (y < ly || s <= ls) avail[s]++;
+  const got = { 1: new Set(), 2: new Set() };
+  for (const [t] of rows) { const s = +t.at(-1); if (got[s]) got[s].add(t.slice(0, 5)); }
+  const f = got[1].size, sp = got[2].size, rf = f / (avail[1] || 1), rs = sp / (avail[2] || 1);
+  const text = f + sp <= 2 ? 'Nadiren açılır' : rf >= .7 && rs >= .7 ? 'Her dönem açılır' : rf >= .6 && rs <= .3 ? "Genelde Güz'de açılır"
+    : rs >= .6 && rf <= .3 ? "Genelde Bahar'da açılır" : 'Düzensiz açılır';
+  return { text, tip: `2019–20'den bu yana · Güz: ${avail[1]} dönemin ${f}'inde açıldı · Bahar: ${avail[2]} dönemin ${sp}'inde açıldı` };
+}
+
 function courseExtra(b) {
-  const desc = h('div'), hist = h('div');
+  const desc = h('div'), hist = h('div'), often = h('span', { class: 'pill often', hidden: true });
   deptFile(b).then(f => {
     const c = f?.[b];
     if (!c || !desc.isConnected && !hist.isConnected) return;
@@ -832,13 +846,14 @@ function courseExtra(b) {
       d[6] ? h('p', { class: 'muted', style: 'font-size:13px;margin:0' }, h('b', null, 'Katalogdaki ön koşul: '), d[6]) : null,
       h('p', { class: 'muted', style: 'font-size:12px;margin:0' }, 'Açıklama bölümün bogazici.edu.tr sayfasındaki ders kataloğundan.')));
     const rows = c.h ?? [];
+    if (rows.length) { const o = offerSummary(rows); often.textContent = o.text; often.title = o.tip; often.hidden = false; }
     if (rows.length) hist.replaceChildren(
       h('h2', { class: 'sec' }, 'Dönem dönem kim verdi', h('small', null, `2019–20'den bu yana ${rows.length} dönemde açıldı`)),
       h('div', { class: 'histrows fade' }, rows.map(([t, ...ppl]) => [h('span', { class: 'ht' }, termLabel(t)),
         h('span', { class: 'hp' }, ppl.length ? ppl.map((n, i) => [i ? ', ' : '', personLink(n)]) : h('span', { class: 'muted' }, 'hoca belirtilmemiş (STAFF)'))])),
       h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, 'Kaynak: registration ders programı arşivi, bütün şubeler.'));
   });
-  return { desc, hist };
+  return { desc, hist, often };
 }
 // Bu yıl açılmayan ama geçmişte açılmış bir ders: arşiv sayfası (yoksa ders listesine düşer).
 function renderCourseArchive(view, b, m) {
@@ -854,7 +869,7 @@ function renderCourseArchive(view, b, m) {
       h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
       h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
       h('h1', { class: 'title fade' }, c.d?.[0] || titleCase(c.n || b)),
-      h('div', { class: 'meta' }, h('span', { class: 'pill' }, 'Bu yıl açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null),
+      h('div', { class: 'meta' }, h('span', { class: 'pill' }, 'Bu yıl açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null, ext.often),
       ext.desc, reqBlock(b, m), ext.hist);
   });
 }
@@ -912,7 +927,7 @@ function renderCourse(view, arg, _q, m) {
     h('div', { class: 'meta' }, TERMS.length > 1 ? h('div', { class: 'seg termseg', role: 'group', 'aria-label': 'Dönem' }, TERMS.map(t => h('button', {
         type: 'button', 'aria-pressed': String(t === state.term), disabled: !ac.terms.includes(t), title: ac.terms.includes(t) ? t : `${t} döneminde açılmıyor`,
         onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); } }, TERM_NAME(t) + (ac.terms.includes(t) ? '' : ' · yok')))) : null,
-      cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} şube`),
+      cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} şube`), ext.often,
       exams.map(e => { const x = examInfo(e); return h('span', { class: `pill ${x && x.days >= 0 && x.days <= 14 ? 'acc' : ''}` }, `Final: ${x ? `${x.text} · ${x.rel}` : e}`); })),
     ext.desc,
     reqBlock(b, m),
@@ -1028,6 +1043,29 @@ function plannerData(t) {
 }
 
 let plWindowWired = false, plDragEnd = () => {};
+// Bölüm müfredatları (DATA.curr: program adı -> [[dönem, [[kod, ad, kredi], ...]], ...]) bölüm koduna göre.
+// Programın kodu, derslerinde en çok geçen bölüm kodudur. Matematik ve Fen Bilimleri Eğitimi programları SCED'e,
+// "(2. seçenek)" programları ana programın koduna bağlanır. HUM, ESC gibi bölüm olmayan kodların programı yoktur.
+let CURR_BY_CODE = null;
+function currPrograms(code) {
+  if (!CURR_BY_CODE) {
+    CURR_BY_CODE = new Map();
+    const pref = {};
+    for (const [name, sems] of Object.entries(DATA.curr ?? {})) {
+      if (name.startsWith('Matematik ve Fen Bilimleri Eğitimi')) { pref[name] = 'SCED'; continue; }
+      const c = {};
+      for (const [, cs] of sems) for (const [cd] of cs) if (cd) { const p = cd.split(' ')[0].toUpperCase(); c[p] = (c[p] || 0) + 1; }
+      pref[name] = Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0];
+    }
+    for (const name of Object.keys(pref)) {
+      const p = pref[name.replace(/\s*\(2\. seçenek\)$/, '')] ?? pref[name];
+      if (p) push(CURR_BY_CODE, p, name);
+    }
+  }
+  return CURR_BY_CODE.get(code) ?? [];
+}
+const currSems = name => DATA.curr?.[name] ?? [];
+
 // Planlayıcı başlığındaki dönem seçicisi: her dönem, şube sayısı ve saatler yayımlandı mı
 function plannerTermOptions() {
   return TERMS.map(t => {
@@ -1251,6 +1289,8 @@ function renderPlanner(view, _arg, _q, m) {
   function filtered(){
     const q = F.q.trim().toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
     const occ = F.hideConf ? occupancy(null) : null;
+    // Tam ders kodu aranıyorsa (ör. programdan tıklanan MATH 101) bölüm kodu filtresi uygulanmaz
+    const exactQ = /^[a-z]{2,5}\s?\d{3}[a-z0-9]?$|^[a-z]{2,5}\s?\d{2}[a-z]$/i.test(F.q.trim());
     // Sıralama: kodu yazılanla başlayanlar önce (math -> MATH 101, 102, ...), sonra kodunda geçenler, en son adında/hocasında geçenler;
     // her grup kendi içinde kod sırasında (küçükten büyüğe).
     const qq = F.q.toLocaleLowerCase("tr").replace(/\s+/g, "");
@@ -1262,12 +1302,42 @@ function renderPlanner(view, _arg, _q, m) {
       if (F.noReq && reqPlain(s.code)) return false;
       if (F.camps.size && !campsOf(s.meetings.map(m => m.r)).some(c => F.camps.has(c))) return false;
       if (F.level && s._lvl !== F.level) return false;
-      if (F.pref.length && !F.pref.some(p => s.id.replace(" ", "").toUpperCase().startsWith(p))) return false;
+      if (F.pref.length && !exactQ && !F.pref.some(p => s.id.replace(" ", "").toUpperCase().startsWith(p))) return false;
       if (q.length && !q.every(w => s._hay.includes(w))) return false;
       if (!matchTime(s)) return false;
       if (occ && !plan().items.some(i => i.id === s.id) && conflictsWith(s.meetings, s.id, occ).size) return false;
       return true;
     }).sort((x, y) => rank(x) - rank(y));
+  }
+
+  // "Bölümün programını gör": bölüm kodu kutusunda tek bir bölüm varsa ve o bölümün müfredatı varsa
+  const prefDepts = () => [...new Set(F.pref.map(p => p.replace(/\d.*$/, "")).filter(Boolean))];
+  function syncCurrBtn(){
+    const d = prefDepts(), progs = d.length === 1 ? currPrograms(d[0]) : [];
+    $("currBtn").hidden = !progs.length;
+    if (progs.length) $("currBtn").textContent = progs.length === 1 ? `${progs[0]} programını gör` : "Bölümün programını gör";
+  }
+  function openCurr(){
+    const progs = currPrograms(prefDepts()[0]); if (!progs.length) return;
+    const main = progs.find(p => !/2\. seçenek|Senate Decision|Integrated/.test(p)) ?? progs[0];
+    $("cm").hidden = false; drawCurr(main);
+  }
+  function closeCurr(){ $("cm").hidden = true; $("currBtn").focus(); }
+  function drawCurr(name){
+    const progs = currPrograms(prefDepts()[0]), sems = currSems(name);
+    const offered = new Set(LIST.map(s => s.code)), mine = new Set(plan().items.map(i => SEC.get(i.id)?.code).filter(Boolean));
+    const short = p => p.replace(/^Matematik ve Fen Bilimleri Eğitimi · /, "");
+    const total = sems.reduce((t, [, cs]) => t + cs.reduce((u, c) => u + (+c[2] || 0), 0), 0);
+    $("cm").innerHTML = `<div class="cm-panel" role="dialog" aria-label="${esc(name)} ders programı">
+      <div class="cm-head"><b>${esc(short(name))}</b>${progs.length > 1 ? `<select id="pl-cmProg" aria-label="Program">${progs.map(p => `<option value="${esc(p)}"${p === name ? " selected" : ""}>${esc(short(p))}</option>`).join("")}</select>` : ""}
+        <span class="hint">${sems.length} dönem · ${total} kredi</span><button class="btn small" type="button" data-cm-close>Kapat</button></div>
+      <p class="cm-note">Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: bu dönem açılıyor. Bir derse tıklayınca şubeleri listede gösterilir.</p>
+      <div class="cm-grid">${sems.map(([no, cs]) => `<div class="cm-sem"><div class="cm-sh"><b>${esc(no)}. dönem</b><span>${cs.reduce((t, c) => t + (+c[2] || 0), 0)} kredi</span></div>${cs.map(([cd, nm, cr]) => {
+        const code = (cd || "").toUpperCase();
+        return code ? `<button type="button" class="cm-row${mine.has(code) ? " mine" : ""}" data-code="${esc(code)}" title="${offered.has(code) ? "Bu dönem açılıyor" : "Bu dönem açılmıyor"}"><span class="dot${offered.has(code) ? " on" : ""}"></span><b>${esc(code)}</b><span>${esc(nm)}</span><span class="cr">${esc(cr)}</span></button>`
+          : `<div class="cm-row el"><span class="dot"></span><b>Seçmeli</b><span>${esc(nm)}</span><span class="cr">${esc(cr)}</span></div>`;
+      }).join("")}</div>`).join("")}</div></div>`;
+    $("cm").querySelector("[data-cm-close]").focus();
   }
 
   // "Tüm filtreler" düğmesindeki sayı: varsayılandan farklı seçenekler + seçili kampüs sayısı
@@ -1595,7 +1665,15 @@ function renderPlanner(view, _arg, _q, m) {
   function bind(){
     let qt;
     $("q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; shown = 150; renderResults(); }, 120); });
-    $("pref").addEventListener("input", e => { F.pref = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); shown = 150; renderResults(); });
+    $("pref").addEventListener("input", e => { F.pref = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); shown = 150; renderResults(); syncCurrBtn(); });
+    $("currBtn").onclick = () => openCurr();
+    $("cm").addEventListener("click", e => {
+      if (e.target === $("cm") || e.target.closest("[data-cm-close]")) return closeCurr();
+      const row = e.target.closest("button.cm-row[data-code]");
+      if (row) { const c = row.dataset.code; $("q").value = c; F.q = c; shown = 150; renderResults(); closeCurr(); }
+    });
+    $("cm").addEventListener("change", e => { if (e.target.id === "pl-cmProg") drawCurr(e.target.value); });
+    root.addEventListener("keydown", e => { if (e.key === "Escape" && !$("cm").hidden) closeCurr(); });
     $("level").onchange = e => { F.level = e.target.value; shown = 150; renderResults(); };
     $("useEx").onchange = e => { F.useEx = e.target.checked; syncFilterCount(); renderResults(); };
     $("hideConf").onchange = e => { F.hideConf = e.target.checked; syncFilterCount(); renderResults(); };
@@ -1617,7 +1695,7 @@ function renderPlanner(view, _arg, _q, m) {
     $("selClear").onclick = () => toggleCells([...F.cells], false);
     $("resetF").onclick = () => {
       Object.assign(F, { q: "", pref: [], level: "", mode: "any" }, F_DEFAULT); F.cells.clear(); F.camps.clear();
-      $("q").value = ""; $("pref").value = ""; $("level").value = "";
+      $("q").value = ""; $("pref").value = ""; $("level").value = ""; syncCurrBtn();
       for (const [k, v] of Object.entries(F_DEFAULT)) $(k).checked = v;
       $("camps").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", "false"));
       syncFilterCount();

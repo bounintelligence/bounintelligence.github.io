@@ -755,9 +755,14 @@ def parse_curriculum(page):
         for r in rows[1:]:
             if len(r) < 3 or r[0].upper().startswith(('TOPLAM', 'TOTAL')):
                 continue
+            # Kredi toplamı satırı: kodu ve adı yok ya da adı sadece sayı ("17")
+            if not r[0].strip() and (not r[1].strip() or re.fullmatch(r'[\d.,\s]+', r[1])):
+                continue
             cr = re.match(r'^(\d+(?:[.,]\d+)?)', r[2] or '')
             code = re.sub(r'\s+', ' ', r[0].replace('*', '')).strip()
-            courses.append([code if re.match(r'^[A-Z]{2,5} ?\w{3}$', code) else '', r[1] or r[0], float(cr.group(1).replace(',', '.')) if cr else 0])
+            # Kod bazı bölümlerde karışık harfle yazılıyor ("ChE 110"): büyük harfe çevrilir
+            ok = re.match(r'^([A-Za-z]{2,5}) ?(\w{3})$', code)
+            courses.append([f'{ok.group(1).upper()} {ok.group(2).upper()}' if ok else '', r[1] or r[0], float(cr.group(1).replace(',', '.')) if cr else 0])
         if not courses:
             continue
         ttl = ([x for p, x in titles if p < m.start()] or [''])[-1]
