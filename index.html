@@ -1487,25 +1487,36 @@ body { font-variant-numeric: tabular-nums; }
 .mono { font-weight: 600; }
 .rk.sub { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
 .rk.sub b { font-size: 9px; letter-spacing: .02em; white-space: nowrap; }
+.tabs { gap: 0 30px; border-bottom: 2px solid var(--line); margin: 6px 0 22px; }
+.tabs a { font-family: var(--f-display); font-size: 1.2rem; font-weight: 700; letter-spacing: -.01em; padding: 12px 2px 11px; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -2px; display: inline-flex; align-items: baseline; gap: 7px; transition: color .15s, border-color .15s; }
+.tabs a:hover { color: var(--ink); border-bottom-color: var(--line); }
+.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tabs .tn { font-size: 12px; font-weight: 700; color: var(--muted); background: var(--sunk); border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+.tabs .tn:empty { display: none; }
+.tabs a[aria-current="page"] .tn { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); }
+select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+@media (max-width: 600px) { .tabs { gap: 0 18px; } .tabs a { font-size: 1.02rem; } }
 </style>
 
 
 
 <main class="wrap" style="padding-top: 6px">
   <nav class="tabs" aria-label="Sayfalar">
-    <a href="#" id="tabList">Exchange okulları</a>
-    <a href="#erasmus" id="tabEras">Erasmus okulları</a>
+    <a href="#" id="tabList">Exchange okulları <span class="tn" id="tnList"></span></a>
+    <a href="#erasmus" id="tabEras">Erasmus okulları <span class="tn" id="tnEras"></span></a>
     <a href="#yerlesmeler" id="tabBiz">Geçmiş yerleştirmeler</a>
   </nav>
   <div id="viewList">
   <section aria-label="Üniversiteler">
-    <div class="tally" id="tally"></div>
-
     <div class="filters" role="search">
       <div class="frow">
         <div class="field">
           <label for="q">Ara</label>
           <input id="q" type="search" placeholder="Üniversite, ülke veya anlaşma kodu" autocomplete="off">
+        </div>
+<div class="field narrow" style="flex-basis: 215px;">
+          <label for="verdict">Dünya sıralaması</label>
+          <select id="verdict"><option value="">Hepsi</option></select>
         </div>
         <div class="field narrow">
           <label for="sort">Sırala</label>
@@ -1752,6 +1763,10 @@ body { font-variant-numeric: tabular-nums; }
               <option value="D">Doktora</option>
             </select>
           </div>
+          <div class="field narrow" style="flex-basis: 215px;">
+            <label for="eVerdict">Dünya sıralaması</label>
+            <select id="eVerdict"><option value="">Hepsi</option></select>
+          </div>
           <div class="field narrow" style="flex-basis: 190px;">
             <label for="eSort">Sırala</label>
             <select id="eSort">
@@ -1950,6 +1965,14 @@ body { font-variant-numeric: tabular-nums; }
     };
   }
   const syncEx = exWidget('exCountry', 'exChips', () => S.ex, ex => { S.ex = ex; syncEx(); save(); render(); });
+  // "Dünya sıralaması" seçicisi: Boğaziçi'den iyi / kötü / sıralamasız, yanında o anki sayılar
+  function fillVerdict(id, counts, cur, opts) {
+    const sel = $(id);
+    sel.innerHTML = '<option value="">Hepsi</option>' + opts.filter(o => counts[o[0]] || o[0] === cur)
+      .map(o => '<option value="' + o[0] + '" title="' + esc(o[2]) + '">' + o[1] + ' (' + (counts[o[0]] || 0) + ')</option>').join('');
+    sel.value = cur || '';
+    sel.classList.toggle('on', !!cur);
+  }
   function syncControls() {
     syncEx();
     $('q').value = S.q; $('country').value = S.country; $('dept').value = S.dept; $('lvl').value = S.lvl;
@@ -2130,7 +2153,8 @@ function rk(label, raw, c, full) {
       ['down', "Boğaziçi'den kötü", 'QS 2027 sırası geride (QS yoksa THE)'],
       ['na', 'Sıralamasız', 'QS ve THE 2027 listelerinde yok'],
     ].filter(t => t[0] !== 'mid' || rows.some(r => r.v === 'mid'));
-    $('tally').innerHTML = tiles.map(([v, t, s]) => '<button type="button" class="tile" data-v="' + v + '" aria-pressed="' + (S.verdict === v) + '"><span class="n">' + counts[v] + '</span><span class="t">' + t + '</span><span class="s">' + s + '</span></button>').join('');
+    fillVerdict('verdict', counts, S.verdict, tiles);
+    $('tnList').textContent = rows.length;
 
     const list = base.filter(r => !S.verdict || r.v === S.verdict).sort(sorter);
     const total = rows.length;
@@ -2151,7 +2175,7 @@ function rk(label, raw, c, full) {
   }
 
   // Events
-  $('tally').addEventListener('click', e => { const b = e.target.closest('.tile'); if (!b) return; S.verdict = S.verdict === b.dataset.v ? '' : b.dataset.v; save(); render(); });
+  $('verdict').addEventListener('change', () => { S.verdict = $('verdict').value; save(); render(); });
   [['q', 'input'], ['country', 'change'], ['dept', 'change'], ['lvl', 'change'], ['gpa', 'input'], ['sort', 'change']].forEach(([id, ev]) =>
     $(id).addEventListener(ev, () => { S[id] = $(id).value; save(); render(); if (id === 'dept' && $(id).value) syncDeptAcross($(id).value); }));
   ['hideLang', 'onlyStory', 'onlyHouse', 'onlyBurs'].forEach(id => $(id).addEventListener('change', () => { S[id] = $(id).checked; save(); render(); }));
@@ -2267,7 +2291,7 @@ function rk(label, raw, c, full) {
     $('eEx').appendChild(o.cloneNode(true));
   });
   $('eDept').innerHTML = '<option value="">Tüm bölümler</option>' + E.depts.slice().sort((a, b) => a.tr.localeCompare(b.tr, 'tr')).map(d => '<option value="' + esc(d.k) + '">' + esc(d.tr) + '</option>').join('');
-  const EDEF = { q: '', dept: '', lvl: '', g: '', country: '', ex: [], sort: 'last', plc: false, hideLang: false, onlyStory: false, onlyHouse: false, onlyBurs: false };
+  const EDEF = { q: '', dept: '', lvl: '', g: '', country: '', ex: [], verdict: '', sort: 'last', plc: false, hideLang: false, onlyStory: false, onlyHouse: false, onlyBurs: false };
   const EFLAGS = [['eHideLang', 'hideLang'], ['eOnlyStory', 'onlyStory'], ['eOnlyHouse', 'onlyHouse'], ['eOnlyBurs', 'onlyBurs']];
   const eHouse = i => i.house || { s: 'n', n: 'Bu okul için konaklama bilgisi bulunamadı; okulun incoming exchange sayfasına bak.' };
   const eBurs = i => i.burs || { r: 'n', n: 'Bu okul için ek burs bilgisi bulunamadı.' };
@@ -2408,6 +2432,11 @@ function rk(label, raw, c, full) {
       if (ES.plc && !lt) return;
       list.push(Object.assign({}, i, { ags, lt, qt: ags.reduce((t, a) => t + a.quota, 0) }));
     });
+    const vc = {};
+    list.forEach(i => { vc[i.v] = (vc[i.v] || 0) + 1; });
+    fillVerdict('eVerdict', vc, ES.verdict, [['up', "Boğaziçi'den iyi", 'QS 2027 sırası önde (QS yoksa THE)'], ['mid', 'Aynı bant', 'THE bandı Boğaziçi ile aynı'],
+      ['down', "Boğaziçi'den kötü", 'QS 2027 sırası geride (QS yoksa THE)'], ['na', 'Sıralamasız', 'QS ve THE 2027 listelerinde yok'], ['nd', 'Sıralama eklenmedi', 'Bu okulun sıralaması henüz eklenmedi']]);
+    if (ES.verdict) for (let k = list.length - 1; k >= 0; k--) if (list[k].v !== ES.verdict) list.splice(k, 1);
     list.sort(eSorter);
     $('erasStats').innerHTML = [
       [list.length, 'okul (' + list.reduce((t, i) => t + i.ags.length, 0) + ' anlaşma)'],
@@ -2434,6 +2463,7 @@ function rk(label, raw, c, full) {
   [['eLvl', 'lvl'], ['eCountry', 'country'], ['eSort', 'sort']].forEach(([id, k]) => $(id).addEventListener('change', () => { ES[k] = $(id).value; esave(); erasRender(); }));
   $('ePlc').addEventListener('change', () => { ES.plc = $('ePlc').checked; esave(); erasRender(); });
   EFLAGS.forEach(([id, k]) => $(id).addEventListener('change', () => { ES[k] = $(id).checked; esave(); erasRender(); }));
+  $('eVerdict').addEventListener('change', () => { ES.verdict = $('eVerdict').value; esave(); erasRender(); });
   $('eReset').addEventListener('click', () => { ES = Object.assign({}, EDEF); esave(); erasRender(); });
 
   // A department chosen in one tab carries over to the others (when that tab has the department).
@@ -2464,6 +2494,7 @@ function rk(label, raw, c, full) {
   window.addEventListener('hashchange', route);
   $('tabList').addEventListener('click', e => { e.preventDefault(); if (location.hash) location.hash = ''; else route(); });
 
+  $('tnList').textContent = rows.length; $('tnEras').textContent = ERI.length;
   syncControls(); route();
 })();
 <@/script>
