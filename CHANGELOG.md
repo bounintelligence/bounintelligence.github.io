@@ -7,6 +7,7 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 - Announcement search on the Calendar and Announcements page: the search bar at the top finds a specific announcement or calendar date.
 - The site now keeps the last 60 announcements from each office instead of the last 14, so search reaches further back and keeps growing over time.
 - The README was rewritten in English, with the story behind the project and every data source.
+- The GPA calculator moves courses that have no grade yet into the current semester, where you can pick the grade you expect, instead of listing them as "no grade".
 - This changelog was added.
 - The technical notes were rewritten in plain English as how-it-works.md.
 - Fixed the "BOUN Intelligence" logo text being cut off when the sidebar is narrow.

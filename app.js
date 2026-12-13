@@ -1861,7 +1861,9 @@ const GPA_SAMPLE = [
 ].join('\n');
 function renderGpa(view) {
   document.title = 'GNO hesaplayıcı · BOUN Intelligence';
-  let st = { txt: '', edits: {}, future: [], target: '' };
+  // taken: transkriptte notu henüz girilmemiş olup "Bu dönem"e aktarılmış ders kodları (aynı transkriptte bir kez aktarılır;
+  // kullanıcı sonra silerse geri gelmez). Yeni transkript okununca sıfırlanır.
+  let st = { txt: '', edits: {}, future: [], target: '', taken: [] };
   // Eski sürümün kaydı ('bi-gno') okunmaz ve silinir; yeni kayıt 'bi-gno-v2'. Kayıt yoksa uydurma notlu örnek görünür.
   try { localStorage.removeItem('bi-gno'); } catch {}
   try { st = { ...st, ...JSON.parse(store.get('bi-gno-v2') || '{}') }; } catch {}
@@ -1872,7 +1874,7 @@ function renderGpa(view) {
   const ta = h('textarea', { class: 'input gnota', rows: 8, placeholder: 'Örnek (uydurma notlar):\n\n' + GPA_SAMPLE.replace(/ \t/g, '   ') });
   ta.value = st.txt;
   // Kutu elle boşaltılırsa kayıt da silinir; sayfa yeniden açılınca örnek görünür.
-  ta.addEventListener('input', () => { if (!ta.value.trim() && st.txt) { st.txt = ''; st.edits = {}; save(); draw(); } });
+  ta.addEventListener('input', () => { if (!ta.value.trim() && st.txt) { st.txt = ''; st.edits = {}; st.taken = []; save(); draw(); } });
   const out = h('div');
   const ocrMsg = h('span', { class: 'muted', style: 'font-size:13px' });
   const fromImage = async file => {
@@ -1880,19 +1882,43 @@ function renderGpa(view) {
     ocrMsg.textContent = 'Resim okunuyor…';
     try {
       const txt = await ocrImage(file, p => { ocrMsg.textContent = `Resim okunuyor… %${p}`; });
-      ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt; st.txt = ta.value; st.edits = {}; save(); draw();
+      ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt; st.txt = ta.value; st.edits = {}; st.taken = []; save(); draw();
       ocrMsg.textContent = 'Okundu. Yazı tanıma hata yapabilir; dersleri ve notları aşağıda kontrol et, gerekirse kutuda düzeltip Oku\'ya bas.';
     } catch (e) { ocrMsg.textContent = `Olmadı: ${e.message}`; }
   };
   const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async e => { for (const f of e.target.files) await fromImage(f); e.target.value = ''; } });
   const gradeSel = (val, on, blank = false) => {
-    const sel = h('select', { class: 'gsel', onchange: e => on(e.target.value) }, blank ? h('option', { value: '' }, '—') : null, ...GRADES.map(g => h('option', { value: g }, g)));
+    const sel = h('select', { class: 'gsel', onchange: e => on(e.target.value) }, blank ? h('option', { value: '' }, 'not seç') : null, ...GRADES.map(g => h('option', { value: g }, g)));
     sel.value = GRADES.includes(val) ? val : (blank ? '' : 'BB'); return sel;
   };
   const draw = () => {
     out.replaceChildren();
     const demo = false;
-    const sems = parseTranscript(st.txt);
+    // Notu henüz girilmemiş dersler (not sütunu boş) devam eden döneme aittir: geçmiş dönemler arasında "not yok" diye
+    // durmazlar, "Bu dönem" kartına beklenen notu seçilecek satırlar olarak taşınırlar. Sadece bu derslerden oluşan dönem
+    // listeden kalkar; P, W, I gibi harfli işaretler olduğu gibi kalır.
+    const pendingGrade = g => !g || g === '-';
+    const pending = [];
+    let curTerm = '';
+    const sems = parseTranscript(st.txt).filter(sm => {
+      const open = sm.rows.filter(r => pendingGrade(r.grade));
+      if (!open.length) return true;
+      pending.push(...open);
+      if (sm.term) curTerm = sm.term;
+      sm.rows = sm.rows.filter(r => !pendingGrade(r.grade));
+      return sm.rows.length > 0;
+    });
+    st.taken ??= [];
+    const toAdd = pending.filter(r => r.code && !st.taken.includes(r.code));
+    if (toAdd.length) {
+      if (!st.future.length) st.future.push({ rows: [] });
+      const now = st.future[0];
+      for (const r of toAdd) {
+        if (!now.rows.some(x => x.code === r.code)) now.rows.push({ code: r.code, name: titleCase(r.name), credit: r.credit, grade: '', open: true });
+        st.taken.push(r.code);
+      }
+      save();
+    }
     const run = gpaRun(sems, st.edits);
     const last = run.per.at(-1);
     // Gelecek dönemler sırayla uygulanır; tekrar alınan ders eski notun yerine geçer. Kodsuz satırlar (seçmeli) ayrı sayılır.
@@ -1909,7 +1935,7 @@ function renderGpa(view) {
     let Cb = 0, Pb = 0; for (const v of base.values()) { Cb += v.c; Pb += v.p; }
     let Cs = 0; { const fm = new Map(); st.future.forEach((fs, fi) => fs.rows.forEach((x, ri) => { if (x.grade in GP && x.credit) fm.set(keyOf(x, fi, ri), x.credit); })); for (const c of fm.values()) Cs += c; }
     const endGpa = plan.at(-1)?.gpa ?? null;
-    const semLabel = i => i === 0 ? 'Bu dönem' : i === 1 ? 'Sonraki dönem' : `${i} dönem sonra`;
+    const semLabel = i => i === 0 ? `Bu dönem${curTerm ? ` · ${curTerm}` : ''}` : i === 1 ? 'Sonraki dönem' : `${i} dönem sonra`;
     // Hazır bölüm programı: tek açılır liste, program > dönem; seçince o dönemin bütün dersleri eklenir.
     const currSel = fs => {
       const sel = h('select', { class: 'gsel gcurr', onchange: e => {
@@ -1955,8 +1981,9 @@ function renderGpa(view) {
             h('input', { class: 'input', list: 'gnoCodes', value: x.code || x.name || '', placeholder: 'Ders kodu (ör. MATH 102)', title: x.name || '',
               onchange: e => { const v = e.target.value.trim(); if (/^[A-Z]{2,5}\s*\w{3}$/i.test(v)) { x.code = gpaCode(v); x.name = ''; x.credit = credOf(x.code) || x.credit; } else { x.code = ''; x.name = v; } save(); draw(); } }),
             h('input', { class: 'input gcr', type: 'number', min: 0, step: 1, value: x.credit || '', placeholder: 'kredi', title: 'Kredi', onchange: e => { x.credit = +e.target.value || 0; save(); draw(); } }),
-            gradeSel(x.grade, g => { x.grade = g; save(); draw(); }),
-            prevHas(fi, x.code) ? h('span', { class: 'muted gnote' }, 'tekrar: eski notun yerine geçer') : h('span', { class: 'gnote muted' }, x.code ? '' : 'seçmeli'),
+            gradeSel(x.grade, g => { x.grade = g; save(); draw(); }, x.open || !x.grade),
+            prevHas(fi, x.code) ? h('span', { class: 'muted gnote' }, 'tekrar: eski notun yerine geçer')
+              : h('span', { class: 'gnote muted' }, !x.code ? 'seçmeli' : x.open && !(x.grade in GP) ? 'transkriptten · beklediğin notu seç' : ''),
             h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sil', onclick: () => { fs.rows.splice(i, 1); save(); draw(); } }, '×')))) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders ekle, hazır bölüm programı seç ya da planlayıcıdaki planını getir.'),
           h('div', { class: 'gbtns' },
             h('button', { class: 'btn small', type: 'button', onclick: () => { fs.rows.push({ code: '', credit: 0, grade: 'BB' }); save(); draw(); } }, '+ Ders ekle'),
@@ -2000,15 +2027,15 @@ function renderGpa(view) {
     h('article', { class: 'card gpaste' },
       h('p', { style: 'margin:0 0 8px' }, h('a', { href: 'https://registration.bogazici.edu.tr/', target: '_blank', rel: 'noopener' }, 'registration.bogazici.edu.tr'), "'de (OBİKAS) ", h('b', null, 'Academic Records'), ' sayfasını aç, ', h('b', null, 'Ctrl+A'), ' ile hepsini seç, ', h('b', null, 'Ctrl+C'), ' ile kopyala ve buraya yapıştır. Bütün dönemler, krediler ve notlar kendiliğinden okunur. Ekran görüntüsü de olur: dosyayı seç ya da görüntüyü kutuya yapıştır.'),
       ta,
-      h('div', { class: 'gbtns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { st.txt = ta.value; st.edits = {}; save(); draw(); } }, 'Oku'),
+      h('div', { class: 'gbtns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { st.txt = ta.value; st.edits = {}; st.taken = []; save(); draw(); } }, 'Oku'),
         h('button', { class: 'btn small', type: 'button', onclick: () => fileIn.click(), title: 'Transkriptin ekran görüntüsünü seç ya da kutuya yapıştır' }, 'Ekran görüntüsünden oku'), fileIn,
-        h('button', { class: 'btn small', type: 'button', onclick: () => { ta.value = ''; st.txt = ''; st.edits = {}; save(); draw(); } }, 'Transkripti sil')),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { ta.value = ''; st.txt = ''; st.edits = {}; st.taken = []; save(); draw(); } }, 'Transkripti sil')),
       ocrMsg),
     out);
   ta.addEventListener('paste', e => {
     const img = [...(e.clipboardData?.items ?? [])].find(it => it.type.startsWith('image/'));
     if (img) { e.preventDefault(); return fromImage(img.getAsFile()); }
-    setTimeout(() => { st.txt = ta.value; st.edits = {}; save(); draw(); }, 0);
+    setTimeout(() => { st.txt = ta.value; st.edits = {}; st.taken = []; save(); draw(); }, 0);
   });
   draw();
 }
