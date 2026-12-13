@@ -942,11 +942,18 @@ def term_data(term):
 SYL = BASE + 'schedule/coursedescription.asp'
 
 
+def syllabus_url(term, code):
+    """Şubenin "Desc." sayfası. Registration bölüm kodunu 4 karaktere boşlukla tamamlıyor ("AD  211", "ATA 510",
+    "CMPE150"); boşluksuz sorulursa kısa kodlu bölümlerde sayfa "No Syllabus" diyor."""
+    course, sec = code.split('.')
+    dept, num = course.split(' ', 1)
+    return f'{SYL}?course={urllib.parse.quote(dept.ljust(4) + num.strip())}&section={sec}&term={term}'
+
+
 def syllabus_link(term, code):
     """Şubenin "Desc." sayfasındaki (coursedescription.asp) syllabus dosyası linki; yoksa ''.
     Sayfada "No Syllabus File found" yazıyorsa hoca dosya yüklememiştir. Katalog linki ("Course Description") atlanır."""
-    course, sec = code.replace(' ', '').split('.')
-    url = f'{SYL}?course={course}&section={sec}&term={term}'
+    url = syllabus_url(term, code)
     page = get(url)
     a = page.find('CONTENT')
     body = page[a:page.find('CONTENT', a + 10)] if a >= 0 else page
@@ -1533,6 +1540,8 @@ def selftest():
     assert office_from_text('Instructor: X\nOffice: KB 331-L\nOffice Hours: Mon') == 'KB 331-L', office_from_text('Office: KB 331-L')
     assert office_from_text('Office hours: Monday 10:00') == ''
     assert office_from_text('Office: Chemistry Department') == ''
+    assert syllabus_url('2026/2027-1', 'EC 101.01').endswith('?course=EC%20%20101&section=01&term=2026/2027-1')
+    assert 'course=ATA%20510&' in syllabus_url('2026/2027-1', 'ATA 510.01') and 'course=CMPE150&' in syllabus_url('2026/2027-1', 'CMPE 150.02')
     for raw, want in [('Washburn Hall, 501', 'İB 501'), ('ETAB-608', 'ET B608'), ('Room TB #140 B', 'TB 140B'), ('North Campus BM16C', 'BM 16C'),
                       ('TB 140B Class Room: TB 130', 'TB 140B'), ('KB 331-L', 'KB 331-L'), ('CMPE Building, 2nd Floor', ''), ('KB 3, Chemistry', '')]:
         assert office_code(raw) == want, (raw, office_code(raw), want)

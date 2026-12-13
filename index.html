@@ -11,10 +11,10 @@
 <meta name="author" content="Ömer Cem Batırel">
 <link rel="icon" type="image/svg+xml" href="img/icon.svg">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<meta name="description" content="Boğaziçi Üniversitesi için boş sınıf, ders ve hoca arama, program planlayıcı, çıkmış sorular, GNO hesaplayıcı, ring saatleri, akademik takvim, ÇAP/yan dal ve Erasmus rehberi.">
+<meta name="description" content="Boğaziçi Üniversitesi için boş sınıf, ders ve hoca arama, program planlayıcı, çıkmış sorular, GPA hesaplayıcı, ring saatleri, akademik takvim, ÇAP/yan dal ve Erasmus rehberi.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="BOUN Intelligence">
-<meta property="og:description" content="Registration'ı düzelttik. Boş sınıf, ders, plan, GNO, ring, takvim, ÇAP ve Erasmus tek yerde.">
+<meta property="og:description" content="Registration'ı düzelttik. Boş sınıf, ders, plan, GPA, ring, takvim, ÇAP ve Erasmus tek yerde.">
 <meta property="og:url" content="https://bounintelligence.github.io/">
 <meta property="og:image" content="https://bounintelligence.github.io/img/kart.jpg">
 <meta property="og:image:width" content="1200">
@@ -872,7 +872,7 @@
   .trow .trh a { color: var(--text); text-decoration: none; }
   .trow .trs { display: flex; gap: 14px; flex-wrap: wrap; font-size: 14px; }
   .trow .tdig { margin: 0; font-size: 13.5px; }
-  /* GNO hesaplayıcı */
+  /* GPA hesaplayıcı */
   .gpaste { display: grid; gap: 8px; }
   .gnota { width: 100%; min-height: 110px; font: 13px var(--code); resize: vertical; }
   .gbtns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -984,6 +984,16 @@
   .planner .btn.primary, .planner .btn.primary:hover, .planner .seg button[aria-pressed="true"], .planner .chip[aria-pressed="true"] { color: var(--on-primary); }
   .planner .seg { flex-wrap: nowrap; }
   .planner .seg button { white-space: nowrap; }
+  /* Haftalık tablo (hoca, derslik): planlayıcıdaki gibi panel üstünde çizgili ızgara; hangi saatin hangi güne denk geldiği okunur */
+  table.week { border-collapse: separate; border-spacing: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .week thead th, .week thead td { padding: 9px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .week thead th { border-left: 1px solid var(--line2); }
+  .week tbody th { padding: 0 10px; vertical-align: middle; border-top: 1px solid var(--line2); }
+  .week td { border-radius: 0; border-left: 1px solid var(--line2); border-top: 1px solid var(--line2); }
+  .week tbody tr:first-child > th, .week tbody tr:first-child > td { border-top: 0; }
+  .week td.none { background: transparent; }
+  .week td.cur { outline-offset: -2px; }
+  .week.wv tbody th { vertical-align: top; padding: 6px 6px 0 4px; }
   /* Erasmus/Exchange: başvuru durumu ve Boğaziçi'nin sırası, duyuruların hemen altında tek satır */
   .xstatus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 14px 0 2px; font-size: 13.5px; }
   .xst { padding: 4px 11px; border-radius: 999px; font-weight: 600; text-decoration: none; border: 1px solid transparent; }
@@ -1557,7 +1567,7 @@ body { font-variant-numeric: tabular-nums; }
           <li>Lisans: en az 2 dönem, YL: en az 1 dönem tamamlanmış olmalı (hazırlık hariç).</li>
           <li>Not ortalaması: lisans en az 2.50, yüksek lisans en az 3.00.</li>
           <li>Partner okulun dil ve not şartlarının hepsini karşılamalısın. Karşılamadığın bir okulu seçersen başvurun iptal olabilir.</li>
-          <li>Nominasyondan önce F / GNO / dil kontrolü yapılıyor; kalırsan hakkını kaybedersin.</li>
+          <li>Nominasyondan önce F / GPA / dil kontrolü yapılıyor; kalırsan hakkını kaybedersin.</li>
           <li>İngilizce dışı eğitim dilinde okul için o dilde 201 veya üstü derse kayıtlı olmak ya da B1 belgesi gerekiyor.</li>
         </ul>
       </div>
@@ -1598,7 +1608,7 @@ body { font-variant-numeric: tabular-nums; }
     </div>
     <div class="tbl-wrap">
       <table>
-        <thead><tr><th>Üniversite</th><th>Ülke</th><th>Bölüm</th><th>Dönem</th><th>Başvuru GNO</th><th>Dönem masrafı</th></tr></thead>
+        <thead><tr><th>Üniversite</th><th>Ülke</th><th>Bölüm</th><th>Dönem</th><th>Başvuru GPA</th><th>Dönem masrafı</th></tr></thead>
         <tbody id="otherBody"></tbody>
       </table>
     </div>
@@ -2032,7 +2042,7 @@ function rk(label, raw, c, full) {
   function rowHtml(r) {
     const chips = [];
     chips.push('<span class="chip">Kontenjan ' + r.quota + '</span>');
-    chips.push('<span class="chip">' + (r.gpa != null ? 'Min GNO ' + r.gpa.toFixed(2) : 'GNO şartı belirtilmemiş') + '</span>');
+    chips.push('<span class="chip">' + (r.gpa != null ? 'Min GPA ' + r.gpa.toFixed(2) : 'GPA şartı belirtilmemiş') + '</span>');
     chips.push('<span class="chip h-' + hKey(r) + '" title="' + esc(r.house.n) + '">' + HTXT[hKey(r)] + '</span>');
     chips.push('<span class="chip burs-' + r.burs.r + '" title="' + esc(r.burs.n) + '">' + STXT[r.burs.r] + '</span>');
     chips.push('<span class="chip cost" title="' + esc(r.cost.city) + ', tek kişi, kira dahil aylık tahmin (' + (r.cost.n === 2 ? 'livingcost ve Numbeo ortalaması' : 'sadece livingcost') + ')">~' + money(r.cost.avg, r.cost.cur) + '/ay</span>');
@@ -2045,7 +2055,7 @@ function rk(label, raw, c, full) {
                   : '<span class="chip plc off">Son 4 yılda yerleşen yok</span>');
     const basisTxt = r.basis ? r.basis + "'" + (r.basis === 'QS' ? 'e' : 'ye') + ' göre' : 'QS ve THE listesinde yok';
     const stories = r.st.map(s => '<div class="story"><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.title) + '</a>' +
-      '<div class="sm">' + esc(s.who) + ' · ' + esc(s.term) + ' · Başvuru GNO ' + esc(s.gpa) + '</div>' +
+      '<div class="sm">' + esc(s.who) + ' · ' + esc(s.term) + ' · Başvuru GPA ' + esc(s.gpa) + '</div>' +
       '<div class="sm">Dönem masrafı: ' + esc(s.cost) + '</div>' +
       '<div class="sm">Konaklama: ' + esc(s.stay) + ' · Tekrar gider miydi? ' + esc(s.again) + '</div>' +
       '<p>' + esc(s.sum) + '</p></div>').join('');
@@ -2299,7 +2309,7 @@ function rk(label, raw, c, full) {
     if (!langs.length) chips.push('<span class="chip">Ders dili belirtilmemiş</span>');
     chips.push('<span class="chip">' + (ags.length > 1 ? ags.length + ' anlaşma · ' : '') + 'Kontenjan ' + i.qt + '</span>');
     const g = Math.max(0, ...ags.map(a => a.gpa || 0));
-    if (g) chips.push('<span class="chip">Min GNO ' + g.toFixed(2) + '</span>');
+    if (g) chips.push('<span class="chip">Min GPA ' + g.toFixed(2) + '</span>');
     chips.push('<span class="chip cost" title="' + esc(i.city) + ', tek kişi, kira dahil aylık tahmin (livingcost.org)">~' + money(i.cost.total, 'EUR') + '/ay</span>');
     const eh = eHouse(i), eb = eBurs(i);
     chips.push('<span class="chip h-' + eh.s + '" title="' + esc(eh.n) + '">' + HTXT[eh.s] + '</span>');
@@ -2315,7 +2325,7 @@ function rk(label, raw, c, full) {
     const notes = i.ag.filter(a => a.notes).map(a => '<p class="orig"><b>' + esc(agDepts(a)) + ':</b> ' + esc(a.notes) + '</p>').join('');
     const links = i.links.map(l => '<a href="' + esc(l.u) + '" target="_blank" rel="noopener">' + esc(l.l) + '</a>').join('');
     const stories = st.map(s => '<div class="story"><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.title) + '</a>' +
-      '<div class="sm">' + esc(s.who) + ' · ' + esc(s.term) + ' · Başvuru GNO ' + esc(s.gpa) + '</div>' +
+      '<div class="sm">' + esc(s.who) + ' · ' + esc(s.term) + ' · Başvuru GPA ' + esc(s.gpa) + '</div>' +
       '<div class="sm">Dönem masrafı: ' + esc(s.cost) + '</div>' +
       '<div class="sm">Konaklama: ' + esc(s.stay) + ' · Tekrar gider miydi? ' + esc(s.again) + '</div>' +
       '<p>' + esc(s.sum) + '</p></div>').join('');
@@ -2338,7 +2348,7 @@ function rk(label, raw, c, full) {
           '<div><dt>Sıralama</dt><dd>' + (i.rk ? esc(cmpText(i.qc, 'QS')) + '<br>' + esc(cmpText(i.tc, 'THE')) + (i.rname ? '<br><span style="color: var(--muted)">Sıralamadaki adı: ' + esc(i.rname) + '</span>' : '')
                                                : 'QS ve THE 2027 sıraları bu okul için henüz eklenmedi.') + '</dd></div>' +
         '</dl>' +
-        '<div><h3>Anlaşmalar</h3><div class="tbl-wrap inner"><table><thead><tr><th>Bölümler</th><th>Seviye</th><th>Kontenjan</th><th>Ders dili</th><th>Min GNO</th></tr></thead><tbody>' + agRows + '</tbody></table></div>' +
+        '<div><h3>Anlaşmalar</h3><div class="tbl-wrap inner"><table><thead><tr><th>Bölümler</th><th>Seviye</th><th>Kontenjan</th><th>Ders dili</th><th>Min GPA</th></tr></thead><tbody>' + agRows + '</tbody></table></div>' +
           (ES.dept ? '<p class="note">Yeşil satırlar seçtiğin bölüme açık anlaşmalar.</p>' : '') + '</div>' +
         plcBlock(erPlcBy[i.ec] || [], EP.years, ES.dept) +
         eCostHtml(i) +
@@ -2446,6 +2456,6 @@ function rk(label, raw, c, full) {
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=d8512dbd15"></script>
+<script src="app.js?v=ae6806f83f"></script>
 </body>
 </html>

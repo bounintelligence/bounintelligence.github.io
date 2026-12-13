@@ -1,109 +1,244 @@
 # How BOUN Intelligence works
 
-This page explains how the site is put together, where every piece of data comes from, and how it keeps itself up to date. I tried to write it so that you can follow it even if you have never built a website.
+This is the technical walkthrough: how the site is built, how the data is modelled, how a Python script and GitHub Actions keep it fresh, and how each source is scraped and parsed. Function names refer to `boun_refresh.py` and `app.js`, so you can jump straight into the code.
 
-## The big picture
+## Architecture
 
-BOUN Intelligence has no server and no database. It is a set of plain files that GitHub Pages serves for free. When you open the site, your browser downloads these files and does all the work itself. That is why it is fast and why nothing you type, such as your transcript, ever leaves your device.
+BOUN Intelligence is a static site on GitHub Pages. There is no backend, no database, no framework and no build step. Everything the site knows ships inside the files it serves, and every query, from "which rooms are free at 14:00?" to a GPA calculation, runs in the browser.
 
-The repository has five main parts:
+| Path | What it is |
+| --- | --- |
+| `index.html` | Layout, CSS, SVG icons and the main dataset as an inline JSON block (about 2.5 MB). |
+| `app.js` | The whole interface in vanilla JavaScript, around 2,400 lines. |
+| `veri/dersler/<DEPT>.json`, `veri/hocalar.json` | Course descriptions and instructor history since 2019–20, split per department and loaded on demand. |
+| `boun_refresh.py` | The scraper, around 1,600 lines. It uses only the standard library, plus `pdfplumber` for PDFs. |
+| `.github/workflows/refresh.yml` | The schedule that runs the scraper and commits its output. |
 
-- `index.html` is the page itself. It holds the layout, the styles and most of the data. The data sits inside the page as one big block of JSON, so the site can answer questions like "which rooms are free at 14:00?" without asking any server.
-- `app.js` is all of the code that makes the pages work: the search, the empty classroom finder, the course planner, the GPA calculator, the calendar and so on.
-- `veri/` holds two kinds of extra data: course descriptions, and which instructor taught which course in every semester since 2019–20. There is one small file per department. Your browser only downloads a file when you open a page that needs it, so the first load stays light.
-- `boun_refresh.py` is a Python script that collects the data from Boğaziçi's public pages and writes it into `index.html` and `veri/`.
-- `.github/workflows/refresh.yml` tells GitHub when to run that script.
+A few design decisions shape everything else:
 
-## How the data stays fresh
+- **Data lives inside the page.** The dataset sits in `<script id="bi-data" type="application/json">` and is read with a single `JSON.parse` at startup. One request brings the page and its data together, there is no CORS to deal with, and a cached copy works offline. Before writing the blob, the scraper escapes every `<` as `<` so the JSON can never close its own script tag. For the same reason, the script spells its own markers as `'<scr' + 'ipt'`.
+- **Cache busting by content hash.** `index.html` loads `app.js?v=<first 10 hex characters of its SHA-1>`, so a new deploy is never mixed with a stale script. The `veri/` files are requested as `veri/<file>?v=<hv>`, where `hv` is a SHA-1 over all of the `veri/` JSON, written into the dataset by the scraper.
+- **The Erasmus/Exchange guide is isolated.** It is a complete HTML document of its own, stored as text in `<script id="exchange-src" type="text/plain">`. Because it lives inside a script tag, `</script` is escaped as `<@/script` and `<!--` as `<@!--`. `app.js` unescapes it and mounts it in an `iframe` through `srcdoc`, so its CSS, scripts and `localStorage` keys never collide with the main app. The two sides talk through `postMessage`. The parent sends the current theme, and the guide reports its content height with a `ResizeObserver` so the iframe grows to fit without its own scrollbar.
 
-I don't update anything by hand. GitHub Actions runs the Python script on a schedule and saves the result back to the repository, and GitHub Pages publishes the new version a minute later.
+## The data model
 
-- **Every morning at 07:00 (Istanbul time)**, the script collects the course schedule, the final exam schedule, prerequisites, the academic calendar, shuttle times, new notes from Bounot and the latest announcements.
-- **Every Monday morning**, it also collects the syllabus links, the course descriptions and the department curricula, which change much less often. It also rescans the current semesters for the instructor history.
-- **Every two hours**, it checks the announcement pages and the ÇAP, minor and internal transfer pages. If a new quota PDF has been published, it reads it right away.
-- **Around course registration**, the bot switches to a watch mode for the new semester. A semester is watched while its class hours haven't been published yet, while its data has changed in the last two weeks, or when academic registration or add/drop is less than ten days away. While a semester is watched, its course schedule is refreshed every two hours, and its syllabus links and instructor history every day. To keep this light, a semester without any class hours is first checked on a few large departments, and the full schedule is only downloaded once hours appear.
-- **On the first Monday of each month**, it also rescans the staff profile pages for office numbers.
+The scraper writes one JSON object. Its top-level keys are:
 
-If nothing changed, nothing is saved. If a source is down or its page cannot be read, the script keeps the old data instead of wiping it, so a broken page at school never empties the site.
+| Key | Contents |
+| --- | --- |
+| `v`, `built` | Schema version and build time (Istanbul time). |
+| `terms` | One entry per semester, e.g. `"2026/2027-1"`. The ending is 1 for fall, 2 for spring and 3 for summer. |
+| `offices`, `offices_src`, `emails` | Instructor offices, the raw per-source office tables behind them, and e-mails. |
+| `cal`, `news` | Academic calendar events and the announcements of ten university offices. |
+| `finals` | The final and make-up exam schedule, with rooms resolved to the site's room codes. |
+| `req` | Prerequisites, corequisites and GPA or class-standing requirements per course. |
+| `apply` | ÇAP, minor and internal transfer announcements, plus quota tables rebuilt from PDFs. |
+| `curr` | Semester-by-semester curricula for every undergraduate program. |
+| `ring` | Shuttle routes, stops and departures. |
+| `notes`, `noteknock` | Past exam and lecture-note listings. |
+| `hv`, `tchg` | The `veri/` version hash, and the last date each semester's data changed (used by watch mode). |
 
-## Where each piece of data comes from
+A semester entry is built for size. Instructor names are interned into a `people` array and referenced by index everywhere else:
 
-Everything comes from public pages. The site only keeps what it shows. Notes, PDFs and syllabus files are always linked, never copied.
+```jsonc
+{
+  "rooms":   ["BM A2", "NH 101", "TB 130", ...],
+  "people":  ["AHMET YILMAZ", ...],
+  "courses": { "CMPE 150.01": ["INTRO. TO COMPUTING", "3", "", 17, "6", "CMPE"] },
+  //                           name                  credits exam teacher ECTS  required for
+  "m":       [["CMPE 150.01", "", 17, "M", 3, "BM A2"]],
+  //           section       kind teacher day slot rooms
+  "ex":      { "CMPE 150.01": [["LAB", 42, [["W", 7, "BM B5"]]]] },
+  "depts":   { "Computer Engineering": [17, 42] },
+  "syl":     { "CMPE 150.01": "https://registration.../syllabus.pdf" },
+  "dlv":     {}, "dep": {}
+}
+```
 
-**Course schedule.** The registration site lists every course in every department, with its sections, instructors, days, hours and rooms: https://registration.boun.edu.tr/scripts/schdepsel.asp. The script reads one page per department. One tricky part is that the hours are written without separators. For example, a class on Monday, Monday and Tuesday at slots 11, 12 and 13 shows up as "MMT" and "111213". The script tries every way of splitting the numbers and picks the one that makes sense.
+Days use registration's codes (`M T W Th F St Su`). Slot `s` runs from `(8+s):00` to `(8+s):50`, so slot 1 is 09:00 and slot 14 is 22:00. `m` holds one row per weekly meeting. `kind` is empty for the lecture itself and `LAB` or `P.S.` for problem sessions and labs, which are also listed in `ex` as separate options the planner can pick between. `dlv` (delivery method) and `dep` (departments allowed to take a section) only hold the sections where registration actually fills those columns.
 
-**Empty classrooms.** A room counts as empty when no class is scheduled in it at that hour. Club events, make-up classes and locked doors are not in any official data, so the site cannot know about them. During finals, regular classes are over, so the site stops using the weekly schedule and uses the final exam schedule instead (https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx). To know when classes start and end, it reads the academic calendar: classes are on from "start of classes" until "last day of classes", and holidays are skipped. This switch happens automatically every semester.
+The `veri/` files hold everything that is too big to embed:
 
-**Prerequisites.** The registration site has a prerequisite checker that returns the whole table at once: https://registration.bogazici.edu.tr/requisiteframe.htm. When several courses are listed, you need all of them. When "OR" is written, you need only one. Course pages show both a course's prerequisites and the courses it unlocks.
+```jsonc
+// veri/dersler/CMPE.json
+{ "CMPE 150": { "n": "INTRO. TO COMPUTING", "d": "Description text…",
+                "h": [["26/27-1", "AHMET YILMAZ", "AYŞE KAYA"], ["25/26-2", "AHMET YILMAZ"]] } }
+// veri/hocalar.json
+{ "terms": ["26/27-1", "25/26-2", ...],
+  "p": { "AHMET YILMAZ": [["CMPE 150", 0, 1], ["CMPE 250", 3]] } }   // indexes into terms, 0 = newest
+```
 
-**Instructor history.** The same registration schedule page also keeps old semesters, so the script went back to fall 2019–20 and read every department in every semester. The same person is sometimes written in different ways, for example "UĞUR AKDOĞAN" in one semester and "MUSTAFA UĞUR AKDOĞAN" in another. The script merges two names only when the last names match and one set of first names fits inside the other, and only when there is exactly one possible match. A looser rule merged different people, so I kept it strict. Names are shown as normal first and last names, so "FATİH F.YILMAZ" becomes "Fatih Yılmaz". Past semesters never change, so they are only scanned once.
+A course page fetches only its department's file, and an instructor page fetches only `hocalar.json`. The fetch promise is memoised, so each file downloads at most once per visit.
 
-**Course descriptions and curricula.** Each department's page on bogazici.edu.tr has a "Course Descriptions" section and a semester-by-semester curriculum: https://bogazici.edu.tr/tr/pages/lisans-programlari/301 and https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302. The script reads both. Some departments write their codes in mixed case ("ChE 110"), which the reader handles. Some units, such as the Faculty of Law, publish only course names, so those courses have no description. The descriptions appear on course pages, and the curricula feed the "add your department's semester" option in the GPA calculator.
+## The interface
 
-**Academic calendar.** Every event on https://akademiktakvim.bogazici.edu.tr is read with its title, start and end dates and type, and shown as a monthly calendar.
+`app.js` is organised around a few small pieces.
 
-**Announcements.** The site reads the announcement lists of bogazici.edu.tr and of the Registrar's Office, International Relations, SKS, Dormitories, YADYOK, Library, IT, Medical Center and Sports. It keeps only the title, date and link of each one, and it keeps the last 60 announcements from each office, so the search on the calendar page can reach back in time.
+- **Routing.** Routing is hash-based (`#/bos`, `#/derslik/<room>`, `#/hoca/<name>`, `#/ders/<code>`, `#/plan`, `#/gno` and so on). `route()` parses the hash, picks the renderer from `ROUTES` and redraws the main view. Query strings carry view state, for example `#/bos?s=M-3-5` for Monday, slots 3 to 5.
+- **DOM.** Elements are created with a tiny `h(tag, props, ...children)` helper, so there is no templating and no virtual DOM. Text is always inserted as text nodes, never as HTML, unless a renderer asks for HTML on purpose.
+- **Indexes.** `model(term)` builds the per-semester indexes the first time a page needs them, then caches them. The main one is `room → day+slot → [meetings]`. There are also meetings per instructor, sections per course, courses per instructor and departments per instructor. A room is free in slot `s` on day `d` when `at.get(room).get(d + s)` is empty, so a free-room query is a loop over rooms and slots with constant-time lookups.
+- **Search.** `searchIndex()` collects rooms, instructors and courses (fall and spring together) into one list. Each entry is stored folded (lower-cased, diacritics removed, Turkish `ı/İ` normalised) and squashed (spaces and punctuation removed), so `cmpe150`, `CMPE 150` and `özgür`/`ozgur` all match. Every query token must appear in the entry. Results rank exact matches first, then prefix matches, then word-prefix matches, then plain substring matches, with at most six results per type.
+- **Themes.** Light and dark are two sets of CSS custom properties on `:root[data-theme]`, saved in `localStorage` and passed to the guide iframe.
+- **Fonts and palette.** The site uses Figtree and the navy and amber palette of the original Course Planner.
 
-**ÇAP, minor and internal transfer.** The script searches the university announcements for double major, minor and transfer news (https://bogazici.edu.tr/tr/announcements) and picks up the official PDFs and application dates. For the quota and requirements PDFs, it goes one step further: it turns each PDF into text and rebuilds the table inside it, so the site can show program-by-program tables with quotas, GPA requirements and contacts. A PDF is read only once. If a PDF can't be read, the old table stays. An older table from https://adaylar.bogazici.edu.tr is kept as a backup for internal transfers.
+## The refresh pipeline
 
-**Shuttle times.** The shuttle site, https://mekik.bogazici.edu.tr, lists every route with its stops and departure times. Some routes say things like "every 5 minutes between 08:30 and 19:00", so the site expands those into real times and calculates the next departure using Istanbul time.
+`refresh.yml` runs `boun_refresh.py` on GitHub's Ubuntu runners with Python 3.12 on three schedules (times are UTC; Istanbul is UTC+3):
 
-**Instructor offices and e-mails.** The university publishes an office number on only about one in eight staff profiles, so offices come from three places. The staff profiles on bogazici.edu.tr are read every month. A hand-checked list comes next. The syllabi instructors upload are the third source: many contain a line like "Office: KB 331", and these are turned into the site's building codes ("Washburn Hall, 501" becomes İB 501). A syllabus office is only used when a building code and a room number can be recognised, and only for instructors who have no office from the first two sources. E-mails come from department pages and https://avesis.bogazici.edu.tr. An e-mail is only added when the name clearly matches, and this list is updated by hand.
+| Cron | Command | What it adds |
+| --- | --- | --- |
+| `0 4 * * *` | `boun_refresh.py index.html` | The full daily run: schedules, finals, prerequisites, calendar, announcements, shuttles, new Bounot notes and any missing history semesters. |
+| `30 4 * * 1` | `--syllabus --notes-all` (plus `--offices` on the first Monday of the month) | Syllabus links, descriptions, curricula, a rescan of the current semesters' history, a full Bounot rescan and the staff profile office scan. |
+| `20 */2 * * *` | `--only-news --watch` | Announcements, ÇAP/minor/transfer PDFs and the schedules of watched semesters. |
 
-**Past exams and notes.** Bounot (https://www.bounot.com) allows automated reading, so new notes are picked up every day. NoteKnock (https://noteknock.com.tr) does not allow bots, so its list was collected by hand and is not refreshed automatically. Only the title, course code and link are kept. A note is linked to its course, and also to any other course whose code appears in its title.
+Every run starts with `boun_refresh.py --test`, an offline test suite over the parsers, and a failing test stops the run before anything is written. A `concurrency` group keeps runs from overlapping, and the job times out after 80 minutes. The last step stages `index.html` and `veri/` and commits only if `git diff --cached` is not empty. The two-hourly run rewrites the file only when its data actually changed. The daily run always stamps a new build time, so it commits once a day.
 
-**Other links.** Syllabi are links to the files instructors uploaded on registration. Boğaziçi Çim (https://bogazicicim.com) is only linked from course and instructor names. No data is taken from it.
+**Failure handling** follows one rule: never replace good data with worse data. Each source is fetched in its own `try` block, and on failure the previous value from the embedded JSON is kept and a warning goes to the log. More specifically:
 
-## How some of the features work
+- A semester that comes back with no meetings never overwrites one that has meetings. This happens when registration has published a term but not its hours yet.
+- A history semester is written all-or-nothing. If any department page fails, `scan_history_term()` returns `None` and the old data stays.
+- A syllabus page that fails to load keeps its previous link.
+- An announcement source that fails keeps its previous list.
+- A quota PDF is matched by URL, so a PDF that was already parsed is never downloaded again.
 
-**Course search.** The fall and spring catalogs are searched together, and every course is tagged with the semesters it is offered in. If you open a course that is not offered in the semester you selected, the site switches to the semester that has it.
+**Networking** uses `urllib` with three attempts and linear backoff. Registration pages are decoded as ISO-8859-9 (Turkish Latin-5). Department pages are fetched with 12 threads, syllabus pages with 8, staff profiles with 8 and history semesters with 4. Sources that are rate-sensitive, such as the calendar, announcements, Bounot and the shuttle site, are fetched one by one with a 0.7 to 1.2 second delay between requests.
 
-**Quotas.** Every section on course pages and in the planner links to its quota page on registration, which shows the classroom capacity, department and class quotas and the current enrollment. Quotas change by the minute, so the site links to the live page instead of copying it. Registration removes these pages after the semester ends, but the link is kept anyway.
+**Choosing semesters.** `buis_terms()` reads the semester dropdown of the BUIS schedule page and takes the semester that is selected for registration plus the one before it. If that page is down, `guess_terms()` derives the pair from today's date.
 
-**Course planner.** Plans are saved in your own browser, separately for each semester. Class times are shown with the classroom and the campus. The time filter has three modes: courses that touch the hours you selected, courses that fit completely inside them, and courses that avoid them. The draft generator tries every combination of sections, LABs and P.S.s for your starred courses, throws away the ones with clashes, and ranks the rest by the fewest days on campus and the fewest gaps. Every class gets a campus label from its building. When two classes are back to back on different campuses, the planner warns you. South and North Campus count as "tight but walkable", and anything else counts as "very hard to make in ten minutes".
+### Watch mode
 
-**GPA calculator.** Everything happens in your browser. When you paste the Academic Records page from OBİKAS, the calculator finds each semester and each course line by itself. If you upload a screenshot instead, the text is read on your device with an open-source reading tool (Tesseract.js) that only downloads when you use it. The rules follow the university's undergraduate regulation. For a repeated course, only the last grade counts. A P (pass) grade adds to your completed credits but not to your average. Honor (3.00–3.49) and high honor (3.50 and above) are based on your overall GPA. Courses that have no grade yet belong to the semester in progress, so they are moved into the "this semester" card with a grade picker, where you choose the grade you expect. The grey example in the box uses made-up grades, so nobody's real transcript is ever shown.
+In the week before course registration, a new semester's courses, hours, rooms and syllabi appear piece by piece. Watch mode follows that semester much more closely. `watched_terms()` marks a semester as watched when any of these is true:
 
-**Calendar search.** On the calendar page, the top search bar looks through all saved announcements and the whole academic calendar. Every word you type has to appear in the title. Turkish letters are matched loosely, so "kayit" also finds "kayıt". Upcoming calendar events come first.
+1. It has no meetings yet, meaning registration lists it but has no hours.
+2. Its `tchg` date is less than 14 days old (`WATCH_DAYS`).
+3. An academic calendar event matching *akademik kayıt* or *ekleme/bırakma* starts between 3 days ago and 10 days from now (`REG_WINDOW`). In that case every current semester is watched.
+
+During the two-hourly run, `watch_refresh()` re-scrapes each watched semester. To keep the cost low, a semester without hours is first probed with `term_has_hours()` on four large departments (`MATH`, `EC`, `CMPE`, `HIST`), and the full scrape of about 120 department pages only happens once hours appear. `term_signature()` hashes the courses, meetings, rooms and LAB/P.S. options. If the hash changed, the semester is replaced and `tchg` is set to today. While a semester is watched, the daily run also refreshes its syllabus links, syllabus offices and instructor history, which otherwise refresh weekly.
+
+## Sources and parsers
+
+Everything comes from public pages. Notes, PDFs and syllabus files are linked, never re-hosted.
+
+**Course schedule.** `term_data()` posts the semester to [schdepsel.asp](https://registration.boun.edu.tr/scripts/schdepsel.asp), collects every department's `sch.asp` link and parses each page with `parse_page()`. That function relies on fixed column positions:
+
+`0 Code.Sec · 1 Desc · 2 Name · 3 Cr · 4 Ects · 5 Quota · 6 Instr · 7 Days · 8 Hours · 9 Delivery · 10 Final Exam Location · 11 Rooms · 12 Exam · 13 Sl · 14 Required · 15 Departments`
+
+- A row with an empty code is a LAB or P.S. that belongs to the section above it.
+- An instructor written as `STAFF` is stored as no instructor.
+- The `Departments` column sometimes holds junk such as `hdjhkhk`, so it is only kept when it matches `[A-Z]{2,5}(\s*[;,]\s*[A-Z]{2,5})*`.
+
+The hard part is the hours. Registration concatenates the slot numbers without separators, so Monday, Monday and Tuesday at slots 11, 12 and 13 come out as `MMT` and `111213`. `splits(s, n)` recursively enumerates every way to cut the string into `n` numbers between 1 and 14, and the parser keeps the candidate with the most distinct (day, slot) pairs, since a section never meets twice in the same slot. The `Rooms` cell is split on `|`, one room per meeting. If only one room is listed, it applies to every meeting.
+
+**Rooms and campuses.** A room's building is the prefix of its code. `ALIASES` folds alternative spellings into one code, `BUILDINGS` maps each building to its name and campus, and `OTHER_CAMPUS` handles venues outside the main buildings. A room in an unknown building falls into "Other" until it is added there.
+
+**Final exams.** `parse_finals()` walks [coursefinalprogram.aspx](https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx) and its `?p=ex` make-up page as a stream of date headers, slot headers and rows. Slot times are taken from each slot header, because they differ on some days. `final_rooms()` resolves compressed room lists such as `EF106,116,206`, `BMA2,A3` or `TÜM NEW HALL` to real room codes by carrying the building prefix forward and comparing normalised keys. In the browser, `classesOn(date)` uses the academic calendar to decide whether regular classes are in session. Between the last day of classes and the end of finals, the free-room finder stops using the weekly schedule and uses `finalsOn(date)` instead.
+
+**Prerequisites.** Posting an empty query to [prerequisitecheck.asp](https://registration.bogazici.edu.tr/scripts/prerequisitecheck.asp) returns the whole table in one response. `parse_requisites()` splits it into its sections (course prerequisites, GPA and class-standing conditions, corequisites) and normalises codes to the `DEPT 123` form. Course pages render the stored strings: listed courses must all be passed, and `OR` means any one of them. The same data is inverted to show which courses a course unlocks.
+
+**Syllabi.** For each section, `syllabus_link()` opens `coursedescription.asp?course=…&section=…&term=…`, skips the catalog link and returns the first uploaded file, or nothing if the page says "No Syllabus". The `course` parameter has to match registration's own spelling: the department code is padded with spaces to four characters (`AD  211`, `ATA 510`, `CMPE150`), which `syllabus_url()` reproduces. Unpadded, the page answers "No Syllabus" for every department with a code shorter than four letters. With about 3,000 sections per semester, this is the slowest part of the weekly run.
+
+**Instructor history.** `scan_history_term()` reads every department page of every semester since fall 2019–20. `parse_hist()` finds the columns from the header row, because older semesters lack the Quota column and the fixed positions don't hold. Past semesters never change, so each is scanned once. Only the current semesters are rescanned on Mondays, and every day while they are watched.
+
+`canon_names()` merges spellings of the same person. Two names are merged when the surnames match after folding and one set of given names is a strict subset of the other, for example `UĞUR AKDOĞAN` and `MUSTAFA UĞUR AKDOĞAN`. The merge only happens when there is exactly one candidate. A looser rule merged different people, so the rule stays strict. When the merged group includes a current instructor, the current registration spelling wins, because instructor URLs are built from it.
+
+**Course descriptions and curricula.** `fetch_descriptions()` reads the "Course Descriptions" section of every program page listed under [lisans-programlari](https://bogazici.edu.tr/tr/pages/lisans-programlari/301) and [lisansustu-programlari](https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302). Each entry is recognised by `DESC_HEAD`, a regex for a heading like `CMPE 150 Introduction to Computing (2+0+2) 3 ECTS 6`. The code part is case-insensitive, because some departments write `ChE 110`, and codes are upper-cased afterwards. Some units, such as the Faculty of Law, publish only course names, so their courses have no description. `parse_curriculum()` reads the semester-by-semester tables in both Turkish and English (`first semester` or `birinci yarıyıl`), and the GPA calculator uses them to fill a semester in one click.
+
+**Instructor offices** come from three sources, merged with a clear precedence:
+
+1. **A hand-checked list**, which wins over everything else.
+2. **Staff profiles.** `fetch_profiles()` requests `bogazici.edu.tr/en/personel/x/<id>` for ids 1 to 8500. That takes about 20 minutes, so it runs on the first Monday of each month. `match_offices()` folds names, strips academic titles and accepts a match only when exactly one current instructor has that name and exactly one office comes out of it. Only about one profile in eight has an office at all, which is why the next source exists.
+3. **Syllabi.** `offices_from_syllabi()` downloads syllabus files, at most 400 new ones per run, and caches the result per URL in `offices_src.sylo`, so a file is read once. `syllabus_text()` reads the first two pages of a PDF with `pdfplumber`, or `word/document.xml` of a DOCX. `office_from_text()` looks for `Office:` lines but skips `Office hours`. `office_code()` then maps free-form building names to site codes (`Washburn Hall, 501` → `İB 501`, `ETAB-608` → `ET B608`, `Room TB #140 B` → `TB 140B`) and rejects anything without a known building and a room number of at least two digits. When an instructor's syllabi disagree, the most common office wins.
+
+`office_label()` gives every office the same format before it reaches the site. E-mails come from department pages and [AVESİS](https://avesis.bogazici.edu.tr). They are matched by name by hand, and the scraper leaves them untouched.
+
+**Academic calendar.** `fetch_calendar()` reads the sitemap of [akademiktakvim.bogazici.edu.tr](https://akademiktakvim.bogazici.edu.tr), which lists about 200 events. For each event it takes the title, start, end and type, and turns Turkish dates like `13 Aralık 2026` into ISO dates.
+
+**Announcements.** `fetch_news()` reads the first two list pages of ten offices (`NEWS_SOURCES`). New items are merged with the stored ones by URL, sorted by date and capped at the latest 60 per office, so the archive grows past what the offices themselves keep on their first pages. Only the date, title and link are stored.
+
+**ÇAP, minor and internal transfer.** `fetch_apply_news()` filters university announcements for double major, minor and transfer news and collects their PDF attachments and application dates. `fetch_quotas()` picks the newest "Kontenjan" PDF of each kind. `parse_quota_pdf()` then rebuilds its table from `pdfplumber`'s `extract_tables()`:
+
+- The faculty title is carried over from earlier pages, because continuation pages don't repeat it.
+- Empty program cells continue the row above.
+- `split_majors()` separates major names that the PDF wraps across lines.
+- The internal-transfer PDF is laid out with fields as rows and programs as columns, so its table is transposed.
+
+Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.tr) is kept as a fallback.
+
+**Shuttles.** `fetch_shuttles()` reads every route on [mekik.bogazici.edu.tr](https://mekik.bogazici.edu.tr). Fixed departures are stored with their day restrictions, and patterns like "every 5 minutes between 08:30 and 19:00" are stored as `[start, end, minutes]`. The browser expands those patterns and finds the next departure using `Intl.DateTimeFormat` with `Europe/Istanbul`, so the answer is right in any time zone.
+
+**Notes.** [Bounot](https://www.bounot.com) allows crawling. `fetch_notes()` walks its sitemap and parses only note pages it hasn't seen before, unless `--notes-all` is given, with a 1.2-second delay between requests. [NoteKnock](https://noteknock.com.tr) disallows bots, so its list was collected by hand and is never refreshed automatically. A note is attached to its course and to any other course whose code appears in its title.
+
+**Erasmus/Exchange guide.** The guide's data was compiled from the partner-school lists and [BOUN Passport](https://www.bounpassport.com), with QS and THE 2027 ranks added. For specialised schools that are missing from the overall tables, a subject rank is shown instead, such as QS Business & Management for Bocconi. The scraper does not rebuild the guide. `--exchange <file>` embeds a new version, escaping it and adding the theme and height bridge. On the parent page, `applyState()` reads the International Office announcements and shows whether Exchange and Erasmus applications are open, closed or not yet open. It finds the latest "Call for … Applications" item for each program and checks it against a known deadline when there is one.
+
+## Feature internals
+
+**Quotas** are deliberately not scraped. Enrollment counts change by the minute, so every section links to its live `quotasearch.asp?abbr=…&code=…&section=…&donem=…` page. Registration deletes these pages after the semester ends, but the link is kept anyway.
+
+**Course planner.**
+
+- **Saving.** Plans are stored in `localStorage` under `boun-planner-state-v1:<term>`, one key per semester, so fall and spring plans never collide.
+- **Time filter.** It works on a set of selected (day, slot) cells and has three modes: sections that touch the selection, sections that fit inside it, and sections that avoid it.
+- **Draft generator.** It runs a depth-first search over every starred course's sections:
+  - Each section is expanded into all of its compatible LAB/P.S. combinations (at most 16 per section).
+  - The options are sorted so the most constrained course goes first.
+  - Any branch that reuses an occupied cell is pruned, and the search stops at 400 solutions or 60,000 nodes.
+  - Solutions are scored by `100 × days on campus + 10 × gap slots`.
+  - Drafts with identical time layouts are merged, and the best six are shown.
+- **Campus warnings.** Every meeting gets a campus from its room. Two consecutive slots on different campuses trigger a warning, since only the 10-minute break separates them. South to North is labelled tight but walkable. Any other pair is labelled very hard.
+
+**GPA calculator.** Everything stays on the device.
+
+- **Pasted transcripts.** `parseTranscript()` handles both the tab-separated text you get when copying the OBİKAS table and a space-separated fallback for messier pastes. It finds semesters from `Semester: YYYY/YYYY-N` lines.
+- **Screenshots.** They are read with Tesseract.js, which is loaded from a CDN only when you upload an image.
+- **Grading rules.** `gpaRun()` follows the undergraduate regulation:
+  - For a repeated course, only the last attempt counts.
+  - `P` adds credits but doesn't change the average, and `W`, `I`, `T` and the other non-letter grades are ignored.
+  - Honor (3.00–3.49) and high honor (3.50 and above) are based on the cumulative GPA.
+- **Courses without a grade.** They belong to the semester in progress, so they move into the "this semester" card with a grade picker. `st.taken` remembers which courses were already imported, so the same course is never added twice.
+- **The grey example in the box** only shows the format to paste. It is a placeholder and never counts toward anything.
+
+**Calendar search.** The search bar on the calendar page queries the stored announcements and calendar events together, using the same folding as the main search. Every token must appear in the title, and upcoming events rank first.
 
 ## Running it yourself
 
-You need Python 3.8 or newer. The script only uses Python's standard library, with one exception: reading the quota PDFs needs `pdfplumber`. Without it, everything else still works.
-
-First run the built-in tests. They don't use the internet:
+You need Python 3.8 or newer. Install `pdfplumber` if you want the quota PDFs and syllabus offices. Everything else runs without it.
 
 ```bash
 python3 boun_refresh.py --test
 ```
 
-Then update the site's data in place:
-
 ```bash
 python3 boun_refresh.py index.html
 ```
 
-The script leaves a backup of the old file as `index.html.bak`. A few useful options:
+The second command updates `index.html` and `veri/` in place and keeps the previous page as `index.html.bak`. To preview the result, serve the folder with any static server, for example `python3 -m http.server`. Opening the file directly won't work, because the `veri/` files are loaded with `fetch`.
 
-- `--only-news` updates only the announcements and the ÇAP, minor and transfer data.
-- `--syllabus` also collects syllabus links, descriptions and curricula. This takes a few minutes.
-- `--term 2027/2028-1` collects a specific semester. The ending is 1 for fall, 2 for spring and 3 for summer.
-- `--exchange <file>` replaces the Erasmus/Exchange guide with a new version.
+| Option | Effect |
+| --- | --- |
+| `--only-news` | Only announcements and the ÇAP/minor/transfer data. Course data is left alone. |
+| `--watch` | Together with `--only-news`, also refreshes watched semesters. |
+| `--syllabus` | Also syllabus links, syllabus offices, descriptions and curricula. Takes several minutes. |
+| `--offices` | Rescans every staff profile for offices. Takes about 20 minutes. |
+| `--notes-all` | Re-reads every Bounot note instead of only new ones. |
+| `--no-notes` | Skips Bounot and keeps the current note list. |
+| `--term 2027/2028-1` | Scrapes a specific semester. Can be repeated. Add `--keep` to keep the other semesters in the file. |
+| `--profiles <json>`, `--burehber <json>` | Load office tables from a file. `--burehber` is the hand-checked list and has the highest precedence. |
+| `--exchange <file>` | Embeds a new version of the Erasmus/Exchange guide without scraping anything. |
 
-If a semester has not been published yet and has no class hours, the script does not overwrite the existing data.
+## When something breaks
 
-## If something breaks
+Almost every breakage is a school page changing its markup. The scraper keeps the old data when a source fails, so the log is the first place to look. Each source prints either a count or a "kept the old data" line.
 
-Most problems come from a school page changing its layout.
-
-- If the empty classroom page shows zero rooms, the semester is probably wrong or not published yet.
-- If hours or rooms look shifted, a column was probably added to the registration schedule.
-- If a room shows up under "Other", it is in a new building that the site doesn't know yet.
-- If the calendar or the announcements are empty, the calendar or announcement page probably changed its layout.
+- **Zero free rooms or no hours.** The semester is wrong or not published yet. Check `buis_terms()` and whether `m` is empty for that semester.
+- **Hours or rooms shifted by a column.** Registration added a column. The fixed positions in `parse_page()` need updating. `parse_hist()` finds its columns from the header and isn't affected.
+- **A room under "Other".** It is in a building that is missing from `BUILDINGS`, `ALIASES` or `OTHER_CAMPUS` in `app.js`.
+- **An empty calendar or announcement list.** The HTML that `parse_event()` or `parse_announcements()` looks for has changed.
+- **Missing quota tables.** A new PDF layout. `parse_quota_pdf()` has to be adjusted to the new table, and the old table stays until then.
 
 If you spot something like this, please open an issue on GitHub. That is the fastest way for me to find out.
 
 ## Thanks
 
-- The course planner started from Ömer Faruk Fidan's "Ders Planlayıcı" draft. I added the daily data, the draft generator, the final and campus warnings, syllabi, past exams and everything else on top of it.
+- The course planner started from Ömer Faruk Fidan's "Ders Planlayıcı" draft, and the site still uses its look. On top of it I added the daily data, the draft generator, the final and campus warnings, syllabi, past exams and everything else.
 - The way the schedule is read, the room abbreviations and the office matching build on [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik).
 - The Erasmus/Exchange stories come from [BOUN Passport](https://www.bounpassport.com) and are summarized in my own words.

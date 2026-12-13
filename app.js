@@ -254,7 +254,7 @@ const state = { term: null };
   const saved = store.get('bi-term');
   state.term = TERMS.includes(saved) ? saved : TERMS.find(t => DATA.terms[t].m.length) ?? TERMS[0] ?? null;
 }
-const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['gno', 'GNO hesaplayıcı', 'GNO'], ['ring', 'Ring saatleri', 'Ring'], ['takvim', 'Takvim ve duyurular', 'Takvim'], ['basvuru', 'ÇAP / Yan Dal / Yatay', 'ÇAP'], ['exchange', 'Erasmus/Exchange', 'Erasmus']];
+const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['gno', 'GPA hesaplayıcı', 'GPA'], ['ring', 'Ring saatleri', 'Ring'], ['takvim', 'Takvim ve duyurular', 'Takvim'], ['basvuru', 'ÇAP / Yan Dal / Yatay', 'ÇAP'], ['exchange', 'Erasmus/Exchange', 'Erasmus']];
 function parseHash() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
   const [view, ...rest] = path.split('/');
@@ -1781,7 +1781,7 @@ function newsList(items, showSrc = true) {
 // =====================================================================
 // Ön koşullar (registration "Online Prerequisite Check" tablosu, her gün)
 // =====================================================================
-// DATA.req = { 'CMPE 250': { p: ['CMPE 160;CMPE 210;IE 201'], g: [GNO, son sınıf, 3. sınıf, onay VE, onay VEYA], c: ['BIO 252'] } }
+// DATA.req = { 'CMPE 250': { p: ['CMPE 160;CMPE 210;IE 201'], g: [GPA, son sınıf, 3. sınıf, onay VE, onay VEYA], c: ['BIO 252'] } }
 // Birden çok ders (ayrı satırlar ya da ';') hepsi gerekli demek (VE); "OR" yazanlarda biri yeter (VEYA).
 const reqFor = code => DATA.req?.[baseCode(code)] ?? null;
 const REQ_CODE = /\b([A-Z]{2,5}) (\d{3}|\d{2}[A-Z])\b/g;
@@ -1798,7 +1798,7 @@ function reqParts(rows) {
   });
   return out;
 }
-const reqCond = g => !g ? [] : [g[0] > 0 ? `GNO en az ${g[0]}` : '', g[1] ? 'son sınıf olmak' : '', g[2] ? '3. sınıf olmak' : '', g[3] ? 'hoca onayı da gerekli' : '', g[4] ? 'ya da hoca onayıyla' : ''].filter(Boolean);
+const reqCond = g => !g ? [] : [g[0] > 0 ? `GPA en az ${g[0]}` : '', g[1] ? 'son sınıf olmak' : '', g[2] ? '3. sınıf olmak' : '', g[3] ? 'hoca onayı da gerekli' : '', g[4] ? 'ya da hoca onayıyla' : ''].filter(Boolean);
 const reqPlain = code => { const r = reqFor(code); if (!r) return ''; return [r.p?.length ? reqParts(r.p).map(x => x.sep ?? x.t).join('') : '', ...reqCond(r.g)].filter(Boolean).join(' · '); };
 let REQ_REV = null;
 const reqUnlocks = code => {
@@ -1820,7 +1820,7 @@ function reqBlock(code, m) {
 }
 
 // =====================================================================
-// Görünüm: GNO hesaplayıcı (çok dönemlik)
+// Görünüm: GPA hesaplayıcı (çok dönemlik)
 // =====================================================================
 // Öğrenci OBİKAS'taki Academic Records sayfasını kopyalayıp yapıştırır; dönemler, dersler, krediler ve notlar burada ayıklanır.
 // Her şey tarayıcıda kalır (yalnızca bu cihazda, 'bi-gno' anahtarında). Tekrar edilen derslerde en son not sayılır.
@@ -1852,7 +1852,7 @@ function parseTranscript(txt) {
   // OBİKAS en yeni dönemi en üstte gösteriyor; başlığı kopyalanmamış grup en yeni dönem sayılır. Hesap için eskiden yeniye sırala.
   return sems.filter(x => x.rows.length).sort((a, b) => (a.term || '9999') .localeCompare(b.term || '9999'));
 }
-// Dönem dönem GNO: tekrar edilen dersin son notu sayılır, harf notu olmayanlar (P, W, I, T...) hesaba girmez.
+// Dönem dönem GPA: tekrar edilen dersin son notu sayılır, harf notu olmayanlar (P, W, I, T...) hesaba girmez.
 function gpaRun(sems, edits) {
   const best = new Map(); const out = [];
   sems.forEach((sm, i) => {
@@ -1898,7 +1898,7 @@ const GPA_SAMPLE = [
   'AE 101 .07 \tCRITICAL SKILLS IN ENGLISH I \tBB   \t3 \t4 \t\t',
 ].join('\n');
 function renderGpa(view) {
-  document.title = 'GNO hesaplayıcı · BOUN Intelligence';
+  document.title = 'GPA hesaplayıcı · BOUN Intelligence';
   // taken: transkriptte notu henüz girilmemiş olup "Bu dönem"e aktarılmış ders kodları (aynı transkriptte bir kez aktarılır;
   // kullanıcı sonra silerse geri gelmez). Yeni transkript okununca sıfırlanır.
   let st = { txt: '', edits: {}, future: [], target: '', taken: [] };
@@ -1909,7 +1909,7 @@ function renderGpa(view) {
   const save = () => store.set('bi-gno-v2', JSON.stringify(st));
   const credOf = code => { for (const t of [...TERMS].reverse()) { const k = Object.keys(DATA.terms[t].courses).find(c => baseCode(c) === code); if (k) return +DATA.terms[t].courses[k][1] || 0; } return 0; };
   const allCodes = [...new Set(TERMS.flatMap(t => Object.keys(DATA.terms[t].courses).map(baseCode)))].sort((a, b) => a.localeCompare(b, 'en'));
-  const ta = h('textarea', { class: 'input gnota', rows: 8, placeholder: 'Örnek (uydurma notlar):\n\n' + GPA_SAMPLE.replace(/ \t/g, '   ') });
+  const ta = h('textarea', { class: 'input gnota', rows: 8, placeholder: 'Yapıştıracağın örnek format:\n\n' + GPA_SAMPLE.replace(/ \t/g, '   ') });
   ta.value = st.txt;
   // Kutu elle boşaltılırsa kayıt da silinir; sayfa yeniden açılınca örnek görünür.
   ta.addEventListener('input', () => { if (!ta.value.trim() && st.txt) { st.txt = ''; st.edits = {}; st.taken = []; save(); draw(); } });
@@ -1998,13 +1998,13 @@ function renderGpa(view) {
       save(); draw();
     };
     const prevHas = (fi, code) => !!code && (run.best.has(code) || st.future.slice(0, fi).some(f => f.rows.some(x => x.code === code)));
-    // Onur / yüksek onur mezuniyette GNO'ya göre verilir (md. 34): 3.00–3.49 onur, 3.50+ yüksek onur; normal sürede ve disiplin cezası almadan.
-    const honor = x => x == null ? null : x >= 3.5 ? h('span', { class: 'pill acc', title: 'Mezuniyette GNO 3.50 ve üstü yüksek onur (normal sürede, disiplin cezası almadan)' }, 'Yüksek onur düzeyi')
-      : x >= 3 ? h('span', { class: 'pill', title: 'Mezuniyette GNO 3.00–3.49 onur (normal sürede, disiplin cezası almadan)' }, 'Onur düzeyi') : null;
+    // Onur / yüksek onur mezuniyette GPA'ya göre verilir (md. 34): 3.00–3.49 onur, 3.50+ yüksek onur; normal sürede ve disiplin cezası almadan.
+    const honor = x => x == null ? null : x >= 3.5 ? h('span', { class: 'pill acc', title: 'Mezuniyette GPA 3.50 ve üstü yüksek onur (normal sürede, disiplin cezası almadan)' }, 'Yüksek onur düzeyi')
+      : x >= 3 ? h('span', { class: 'pill', title: 'Mezuniyette GPA 3.00–3.49 onur (normal sürede, disiplin cezası almadan)' }, 'Onur düzeyi') : null;
     add(out,
       sems.length ? h('div', { class: 'stats' },
-        h('div', null, h('b', null, f2(last?.gpa)), h('span', null, 'genel GNO')),
-        h('div', null, h('b', null, last?.totalC ?? 0), h('span', null, 'GNO kredisi')),
+        h('div', null, h('b', null, f2(last?.gpa)), h('span', null, 'genel GPA')),
+        h('div', null, h('b', null, last?.totalC ?? 0), h('span', null, 'GPA kredisi')),
         h('div', null, h('b', null, sems.length), h('span', null, 'dönem')),
         endGpa != null ? h('div', null, h('b', null, f2(endGpa)), h('span', null, st.future.length > 1 ? 'planın sonunda' : 'bu dönemle')) : null) : null,
       // ---- Bu dönem ve sonraki dönemler
@@ -2030,38 +2030,38 @@ function renderGpa(view) {
             fs.rows.length ? h('button', { class: 'btn small', type: 'button', onclick: () => { fs.rows = []; save(); draw(); } }, 'Temizle') : null),
           r.credits ? h('div', { class: 'gres' },
             h('div', null, h('span', { class: 'muted' }, 'Dönem ortalaması'), h('b', null, f2(r.spa))),
-            h('div', null, h('span', { class: 'muted' }, 'Dönem sonunda GNO'), h('b', null, f2(r.gpa)), honor(r.gpa),
+            h('div', null, h('span', { class: 'muted' }, 'Dönem sonunda GPA'), h('b', null, f2(r.gpa)), honor(r.gpa),
               (fi ? plan[fi - 1]?.gpa : last?.gpa) != null && r.gpa != null ? (d => h('span', { class: d >= 0 ? 'gup' : 'gdown' }, `${d >= 0 ? '+' : ''}${f2(d)}`))(r.gpa - (fi ? plan[fi - 1].gpa : last.gpa)) : null)) : null);
       }),
       h('button', { class: 'gaddsem', type: 'button', onclick: () => { st.future.push({ rows: [] }); save(); draw(); } }, '+ Sonraki dönemi ekle'),
       Cs ? (() => {
         const tin = h('input', { class: 'input gcr', type: 'number', min: 0, max: 4, step: 0.01, value: st.target, placeholder: '3.00', onchange: e => { st.target = e.target.value; save(); draw(); } });
         const T = +st.target; const span = st.future.filter(f => f.rows.length).length > 1 ? 'planladığın dönemlerde' : 'bu dönem';
-        let msg = 'Bir hedef GNO yaz.';
-        if (T > 0) { const need = (T * (Cb + Cs) - Pb) / Cs; msg = need > 4 ? `Bu derslerle ${f2(T)} olmuyor (gereken ${f2(need)} > 4.00).` : need <= 0 ? `${span[0].toUpperCase() + span.slice(1)} ne alırsan al ${f2(T)} üstünde kalıyorsun.` : `GNO ${f2(T)} için ${span} en az ${f2(need)} ortalama gerekiyor.`; }
-        return h('article', { class: 'card gtarget' }, h('span', { class: 'muted' }, 'Hedef GNO'), tin, h('span', null, msg));
+        let msg = 'Bir hedef GPA yaz.';
+        if (T > 0) { const need = (T * (Cb + Cs) - Pb) / Cs; msg = need > 4 ? `Bu derslerle ${f2(T)} olmuyor (gereken ${f2(need)} > 4.00).` : need <= 0 ? `${span[0].toUpperCase() + span.slice(1)} ne alırsan al ${f2(T)} üstünde kalıyorsun.` : `GPA ${f2(T)} için ${span} en az ${f2(need)} ortalama gerekiyor.`; }
+        return h('article', { class: 'card gtarget' }, h('span', { class: 'muted' }, 'Hedef GPA'), tin, h('span', null, msg));
       })() : null,
       // ---- Dönemler
       sems.length ? [h('h2', { class: 'sec' }, 'Dönemler', h('small', null, 'notu değiştirip "ya şöyle olsaydı" diye bakabilirsin')),
         ...[...sems].map((sm, i) => [sm, run.per[i], i]).reverse().map(([sm, r, i]) => h('article', { class: 'card gsem' },
           h('div', { class: 'gsh' }, h('b', null, sm.term || 'Son dönem (başlığı kopyalanmamış)'),
-            h('span', null, `SPA ${f2(r.spa)} · GNO ${f2(r.gpa)}`), honor(r.gpa),
+            h('span', null, `SPA ${f2(r.spa)} · GPA ${f2(r.gpa)}`), honor(r.gpa),
             sm.gpa != null && r.gpa != null && !Object.keys(st.edits).some(k => k.startsWith(sm.term + '|')) ? h('span', { class: Math.abs(sm.gpa - r.gpa) < 0.006 ? 'gok' : 'gwarn', title: 'OBİKAS\'taki GPA ile karşılaştırma' }, Math.abs(sm.gpa - r.gpa) < 0.006 ? 'OBİKAS ile aynı' : `OBİKAS: ${f2(sm.gpa)}`) : null),
           h('div', { class: 'grows' }, sm.rows.map(row => {
             const key = `${sm.term}|${row.code}`, g = st.edits[key] ?? row.grade;
             const later = sems.slice(i + 1).some(s2 => s2.rows.some(x => x.code === row.code && (st.edits[`${s2.term}|${x.code}`] ?? x.grade) in GP));
-            return h('div', { class: `grow${later ? ' gold' : ''}`, title: later ? 'Sonra tekrar alındı; GNO\'ya son not giriyor' : '' },
+            return h('div', { class: `grow${later ? ' gold' : ''}`, title: later ? 'Sonra tekrar alındı; GPA\'ya son not giriyor' : '' },
               h('span', { class: 'gcode' }, row.code), h('span', { class: 'gname' }, titleCase(row.name)), h('span', { class: 'muted' }, `${row.credit} kr`),
               !demo && (row.grade in GP || st.edits[key]) ? gradeSel(g, v => { if (v === row.grade) delete st.edits[key]; else st.edits[key] = v; save(); draw(); }) : h('span', { class: 'muted' }, row.grade || 'not yok'),
               st.edits[key] ? h('span', { class: 'gedit' }, `asıl: ${row.grade || '—'}`) : null);
           })))),
         Object.keys(st.edits).length ? h('button', { class: 'btn small', type: 'button', style: 'margin-top:10px', onclick: () => { st.edits = {}; save(); draw(); } }, 'Değiştirdiğim notları geri al') : null] : null,
-      h('p', { class: 'muted', style: 'font-size:13px;margin-top:20px' }, 'Notlar: AA 4 · BA 3.5 · BB 3 · CB 2.5 · CC 2 · DC 1.5 · DD 1 · F 0. P (geçer) notu alınan dersin kredisi tamamlanır ama ortalamaya girmez; W ve NC de ortalamaya girmez. Tekrar edilen derste son not geçerlidir. Onur ve yüksek onur mezuniyetteki GNO\'ya göre verilir: 3.00–3.49 onur, 3.50 ve üstü yüksek onur (normal sürede bitirmek ve disiplin cezası almamak şartıyla). Kaynak: Boğaziçi Üniversitesi Lisans Eğitim-Öğretim Yönetmeliği, madde 23, 27, 28 ve 34. Yapıştırdığın transkript sadece bu tarayıcıda kalır, hiçbir yere gönderilmez.'),
+      h('p', { class: 'muted', style: 'font-size:13px;margin-top:20px' }, 'Notlar: AA 4 · BA 3.5 · BB 3 · CB 2.5 · CC 2 · DC 1.5 · DD 1 · F 0. P (geçer) notu alınan dersin kredisi tamamlanır ama ortalamaya girmez; W ve NC de ortalamaya girmez. Tekrar edilen derste son not geçerlidir. Onur ve yüksek onur mezuniyetteki GPA\'ya göre verilir: 3.00–3.49 onur, 3.50 ve üstü yüksek onur (normal sürede bitirmek ve disiplin cezası almamak şartıyla). Kaynak: Boğaziçi Üniversitesi Lisans Eğitim-Öğretim Yönetmeliği, madde 23, 27, 28 ve 34. Yapıştırdığın transkript sadece bu tarayıcıda kalır, hiçbir yere gönderilmez.'),
       h('datalist', { id: 'gnoCodes' }, allCodes.map(c => h('option', { value: c }))));
   };
   add(view,
     h('p', { class: 'eyebrow', style: 'margin-top:22px' }, 'Çok dönemlik'),
-    h('h1', { class: 'title' }, 'GNO hesaplayıcı'),
+    h('h1', { class: 'title' }, 'GPA hesaplayıcı'),
     h('article', { class: 'card gpaste' },
       h('p', { style: 'margin:0 0 8px' }, h('a', { href: 'https://registration.bogazici.edu.tr/', target: '_blank', rel: 'noopener' }, 'registration.bogazici.edu.tr'), "'de (OBİKAS) ", h('b', null, 'Academic Records'), ' sayfasını aç, ', h('b', null, 'Ctrl+A'), ' ile hepsini seç, ', h('b', null, 'Ctrl+C'), ' ile kopyala ve buraya yapıştır. Bütün dönemler, krediler ve notlar kendiliğinden okunur. Ekran görüntüsü de olur: dosyayı seç ya da görüntüyü kutuya yapıştır.'),
       ta,
@@ -2106,7 +2106,7 @@ function renderApply(view) {
   const ctl = h('div', { class: 'qctl' },
     h('input', { class: 'input', type: 'search', placeholder: 'Program ara', value: st.q, oninput: e => { st.q = e.target.value; drawRows(); } }),
     majors.length ? h('label', { class: 'qlbl' }, 'Ana dalım', majorSel) : null,
-    h('label', { class: 'qlbl' }, 'GNO\'m', h('input', { class: 'input', type: 'number', step: 0.01, min: 0, max: 4, value: st.g, style: 'width:90px', oninput: e => { st.g = e.target.value; store.set('bi-gnomine', st.g); drawRows(); } })),
+    h('label', { class: 'qlbl' }, 'GPA\'m', h('input', { class: 'input', type: 'number', step: 0.01, min: 0, max: 4, value: st.g, style: 'width:90px', oninput: e => { st.g = e.target.value; store.set('bi-gnomine', st.g); drawRows(); } })),
     h('label', { class: 'qlbl qchk' }, h('input', { type: 'checkbox', checked: st.z, onchange: e => { st.z = e.target.checked; store.set('bi-hidezero', st.z ? '1' : ''); drawRows(); } }), 'Kontenjanı 0 olanları gizle'));
   const draw = () => {
     chips.replaceChildren(...[['', 'Hepsi'], ...Object.entries(KIND)].map(([k, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(st.k === k), onclick: () => { st.k = k; draw(); } }, l)));
@@ -2135,7 +2135,7 @@ function renderApply(view) {
     qBox.replaceChildren();
     const my = gnum(st.g), mm = st.m ? fold(st.m) : '';
     const hit = (f, text) => (!st.f || f === st.f) && (!st.q || fold(text).includes(fold(st.q)));
-    const gtag = need => { const n = gnum(need); return my && n ? h('span', { class: my >= n ? 'gok' : 'gwarn' }, my >= n ? 'GNO yetiyor' : 'GNO yetmiyor') : null; };
+    const gtag = need => { const n = gnum(need); return my && n ? h('span', { class: my >= n ? 'gok' : 'gwarn' }, my >= n ? 'GPA yetiyor' : 'GPA yetmiyor') : null; };
     const kon = k => +k > 0 ? h('b', { class: 'qk' }, `${k} kişi`) : h('span', { class: 'qk0' }, 'kontenjan yok');
     const more = (label, text) => text && text.trim() !== '-' ? h('details', { class: 'qmore' }, h('summary', null, label), h('p', null, text)) : null;
     const contact = t => t ? h('p', { class: 'qile' }, t) : null;
@@ -2155,7 +2155,7 @@ function renderApply(view) {
         if (!rows.length || !hit(g.f, `${g.p} ${g.f} ${g.rows.flatMap(x => x.ana).join(' ')}`)) return [];
         return [h('article', { class: 'card trow qcard' },
           h('div', { class: 'trh' }, h('b', null, trT(g.p)), h('span', { class: 'muted' }, g.f)),
-          h('div', { class: 'qrows' }, h('span', { class: 'qhd' }, 'Ana dal'), h('span', { class: 'qhd' }, 'Kontenjan'), h('span', { class: 'qhd' }, 'GNO'),
+          h('div', { class: 'qrows' }, h('span', { class: 'qhd' }, 'Ana dal'), h('span', { class: 'qhd' }, 'Kontenjan'), h('span', { class: 'qhd' }, 'GPA'),
             rows.map(x => [h('span', null, x.ana.map(trT).join(', ')), kon(x.k), h('span', null, x.gno, ' ', gtag(x.gno))])),
           more('Açıklama ve ek koşullar', g.aci), contact(g.ile))];
       });
@@ -2165,7 +2165,7 @@ function renderApply(view) {
       const cards = ydRows.filter(r => (!mm || r[2].some(a => /^tüm/i.test(a) || fold(a) === mm)) && (!st.z || +r[3] > 0) && hit(r[0], `${r[1]} ${r[0]}`))
         .map(r => h('article', { class: `card trow qcard${my && gnum(r[4]) > my ? ' tno' : ''}` },
           h('div', { class: 'trh' }, h('b', null, trT(r[1])), h('span', { class: 'muted' }, r[0]), gtag(r[4])),
-          h('div', { class: 'trs' }, kon(r[3]), h('span', null, h('b', null, 'GNO '), r[4] || '—'), h('span', { class: 'muted' }, r[2].map(a => /^tüm/i.test(a) ? 'Bütün ana dallar' : trT(a)).join(', '))),
+          h('div', { class: 'trs' }, kon(r[3]), h('span', null, h('b', null, 'GPA '), r[4] || '—'), h('span', { class: 'muted' }, r[2].map(a => /^tüm/i.test(a) ? 'Bütün ana dallar' : trT(a)).join(', '))),
           more('Açıklama ve ek koşullar', r[5]), contact(r[6])));
       section('Yan dal', Q.yandal.src, cards);
     }
@@ -2177,7 +2177,7 @@ function renderApply(view) {
           h('div', { class: 'trs' },
             h('span', null, h('b', null, '2. sınıf '), +r.k2 > 0 ? `${r.k2} kişi` : (r.k2 ?? 'yok')),
             h('span', null, h('b', null, '3. sınıf '), +r.k3 > 0 ? `${r.k3} kişi` : (r.k3 ?? 'yok')),
-            h('span', null, h('b', null, 'GNO '), String(r.gno || '—').replace('/4.00', '')),
+            h('span', null, h('b', null, 'GPA '), String(r.gno || '—').replace('/4.00', '')),
             r.tno ? h('span', null, h('b', null, 'TNO '), String(r.tno).replace('/4.00', '')) : null,
             r.yks && r.yks !== '-' ? h('span', null, h('b', null, 'YKS sırası '), r.yks) : null),
           r.from ? h('p', { class: 'tdig' }, h('b', null, 'Kimler başvurabilir: '), r.from) : null,
