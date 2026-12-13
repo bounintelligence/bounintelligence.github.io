@@ -1064,6 +1064,61 @@ def syllabus_link(term, code):
     return ''
 
 
+SYL_MAGIC = (b'%PDF', b'PK\x03\x04', b'\xd0\xcf\x11\xe0', b'{\\rtf')   # PDF, DOCX/XLSX/PPTX (zip), DOC/XLS, RTF
+
+
+def syllabus_file_ok(url):
+    """Dosya gerçekten var mı: ilk 8 bayt bir belge imzası mı. Eski dönemlerde registration silinmiş dosyalar için
+    de link veriyor ve 200 ile kısa bir hata sayfası dönüyor."""
+    req = urllib.request.Request(url, headers={'Range': 'bytes=0-7', 'User-Agent': 'Mozilla/5.0 (compatible; BOUN Intelligence)'})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read(8).startswith(SYL_MAGIC)
+
+
+def scan_past_syllabi(term, workers=3, delay=0.15):
+    """Geçmiş bir dönemin bütün şubelerinin syllabusları: {ders: [[şube, uzantı, hoca], ...]}.
+    Link kalıbı sabit (coursedescriptions/2024-2025-1/EC__20301.PDF), bu yüzden sadece uzantı tutulur.
+    Bozuk (silinmiş) dosyalar alınmaz. Okunamayan şube sayısı da döner."""
+    sel = get(BASE + 'schdepsel.asp', {'semester': term})
+    deps = sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel)))
+    secs = {}
+    for q in deps:
+        for i in range(3):
+            try:
+                secs.update(parse_hist(get(BASE + H.unescape(q))))
+                break
+            except Exception:
+                time.sleep(3 * (i + 1))
+    def one(item):
+        code, (_, ins) = item
+        for i in range(4):
+            try:
+                url = syllabus_link(term, code)
+                if url and not syllabus_file_ok(url):
+                    url = ''
+                time.sleep(delay)
+                return code, ins, url
+            except Exception:
+                time.sleep(2 * (i + 1))
+        return code, ins, None
+    out, failed = defaultdict(list), 0
+    with ThreadPoolExecutor(workers) as ex:
+        for code, ins, url in ex.map(one, sorted(secs.items())):
+            if url is None:
+                failed += 1
+            elif url:
+                course, sec = code.split('.')
+                ext = url.rsplit('.', 1)[-1].upper()
+                out[course].append([sec, ext, re.sub(r'\s+', ' ', re.sub(r'\bDR\.\s*', '', ins)).strip()])
+    return dict(out), len(secs), failed
+
+
+def syllabus_archive_url(short, course, sec, ext):
+    """('24/25-1', 'EC 203', '01', 'PDF') -> registration dosya linki (bölüm kodu '_' ile 4 karaktere tamamlanır)."""
+    dept, num = course.split(' ', 1)
+    return f'{BASE}instructor/coursedescriptions/{long_term(short).replace("/", "-")}/{dept.ljust(4, "_")}{num}{sec}.{ext}'
+
+
 def fetch_syllabi(term, codes, workers=8):
     """Bütün şubelerin syllabus linkleri: {şube: url}. Her şube için bir istek (~3000 istek, birkaç dakika)."""
     def one(code):
@@ -1652,6 +1707,8 @@ def selftest():
     assert hss_code('FILM AND MEDIA FILM302 FILM HISTORY I 3 6 The history') == 'FILM 302'
     assert hss_code('MANAGEMENT AD 409 BUSINESS ETHICS 3 6 Senior standing') == 'AD 409'
     assert hss_code('WESTERN CL 48G 3 6') == 'CL 48G' and hss_code('ENVIRONMENTAL\nSCIENCES') is None
+    assert syllabus_archive_url('24/25-1', 'EC 203', '01', 'PDF') == BASE + 'instructor/coursedescriptions/2024-2025-1/EC__20301.PDF'
+    assert syllabus_archive_url('25/26-2', 'CMPE 150', '01', 'PDF').endswith('/2025-2026-2/CMPE15001.PDF')
     assert syllabus_url('2026/2027-1', 'EC 101.01').endswith('?course=EC%20%20101&section=01&term=2026/2027-1')
     assert 'course=ATA%20510&' in syllabus_url('2026/2027-1', 'ATA 510.01') and 'course=CMPE150&' in syllabus_url('2026/2027-1', 'CMPE 150.02')
     for raw, want in [('Washburn Hall, 501', 'İB 501'), ('ETAB-608', 'ET B608'), ('Room TB #140 B', 'TB 140B'), ('North Campus BM16C', 'BM 16C'),

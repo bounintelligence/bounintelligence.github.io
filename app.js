@@ -65,12 +65,22 @@ const cimUrl = n => !n || /STAFF/.test(n) ? ''
   : `https://bogazicicim.com/teachers?q=${encodeURIComponent(n)}`;
 // Hoca adı + küçük "Çim" etiketi: ikisi de Çim sayfasını yeni sekmede açar.
 const cimHTML = (n, esc) => { const u = cimUrl(n); return u ? `<a class="cimname" href="${esc(u)}" target="_blank" rel="noopener" title="Boğaziçi Çim'de ${esc(n)}">${esc(n)}<span class="cimtag">Çim</span></a>` : esc(n); };
-const cimLink = n => { const u = cimUrl(n); return u ? h('a', { class: 'cimname', href: u, target: '_blank', rel: 'noopener', title: `Boğaziçi Çim'de ${n}` }, n, h('span', { class: 'cimtag' }, 'Çim')) : h('span', { class: 'muted' }, n); };
+// Hoca adı bizim hoca sayfasına, yanındaki yeşil "Çim" etiketi Boğaziçi Çim'e
+const cimLink = n => { const u = cimUrl(n); return u ? h('span', { class: 'pwho' }, h('a', { class: 'cimname', href: `#/hoca/${enc(n)}`, title: `${n} hoca sayfası` }, n), h('a', { class: 'cimtag', href: u, target: '_blank', rel: 'noopener', title: `Boğaziçi Çim'de ${n}` }, 'Çim')) : h('span', { class: 'muted' }, n); };
 // Boğaziçi Çim ders sayfası: /courses/<KOD> (şube ve boşluk atılır: "CHEM 101.01" -> /courses/CHEM101).
 // Kod mavi olmaz; hoca adlarındaki gibi noktalı alt çizgili link olur.
 const cimCourseUrl = code => `https://bogazicicim.com/courses/${encodeURIComponent(code.replace(/\.\d+$/, '').replace(/\s+/g, ''))}`;
 const codeHTML = (code, esc) => `<a class="cimcode" href="${esc(cimCourseUrl(code))}" target="_blank" rel="noopener" title="Boğaziçi Çim'de ${esc(code.replace(/\.\d+$/, ''))}">${esc(code)}</a>`;
 const codeLink = (text, code = text) => h('a', { class: 'cimcode', href: cimCourseUrl(code), target: '_blank', rel: 'noopener', title: `Boğaziçi Çim'de ${code.replace(/\.\d+$/, '')}` }, text);
+// Planlayıcı: ders kodu bizim ders sayfasına, hoca adı bizim hoca sayfasına (yeni sekmede, planlayıcı yerinde kalır);
+// hocanın yanındaki yeşil "Çim" etiketi doğrudan Boğaziçi Çim'e.
+const plCodeHTML = (code, esc) => { const b = code.replace(/\.\d+$/, ''); return `<a class="cimcode" href="#/ders/${esc(enc(b))}" target="_blank" title="${esc(b)} ders sayfası (yeni sekmede)">${esc(code)}</a>`; };
+const plPersonHTML = (n, esc) => {
+  if (!n || /STAFF/.test(n)) return esc(n || 'STAFF');
+  const u = cimUrl(n);
+  return `<a class="cimname" href="#/hoca/${esc(enc(n))}" target="_blank" title="${esc(n)} hoca sayfası (yeni sekmede)">${esc(n)}</a>` +
+    (u ? `<a class="cimtag" href="${esc(u)}" target="_blank" rel="noopener" title="Boğaziçi Çim'de ${esc(n)}">Çim</a>` : '');
+};
 const SYL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>';
 // Şubenin kontenjan sayfası (registration): bölüm kotaları, sınıf kotaları, soyadı kısıtı ve o anki kayıt sayısı.
 // Sık değiştiği için veri kopyalanmaz, canlı sayfaya link verilir. Sadece içinde bulunulan dönemlerin kotaları açıktır.
@@ -887,7 +897,7 @@ function renderCourseArchive(view, b, m) {
       h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
       h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
       h('h1', { class: 'title fade' }, c.d?.[0] || titleCase(c.n || b)),
-      h('div', { class: 'meta' }, h('span', { class: 'pill' }, 'Bu yıl açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null, ext.often),
+      h('div', { class: 'meta' }, h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"), h('span', { class: 'pill' }, 'Bu yıl açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null, ext.often),
       ext.desc, reqBlock(b, m), ext.hist);
   });
 }
@@ -945,6 +955,7 @@ function renderCourse(view, arg, _q, m) {
     h('div', { class: 'meta' }, TERMS.length > 1 ? h('div', { class: 'seg termseg', role: 'group', 'aria-label': 'Dönem' }, TERMS.map(t => h('button', {
         type: 'button', 'aria-pressed': String(t === state.term), disabled: !ac.terms.includes(t), title: ac.terms.includes(t) ? t : `${t} döneminde açılmıyor`,
         onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); } }, TERM_NAME(t) + (ac.terms.includes(t) ? '' : ' · yok')))) : null,
+      h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"),
       cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} şube`), ext.often,
       exams.map(e => { const x = examInfo(e); return h('span', { class: `pill ${x && x.days >= 0 && x.days <= 14 ? 'acc' : ''}` }, `Final: ${x ? `${x.text} · ${x.rel}` : e}`); })),
     ext.desc,
@@ -1422,13 +1433,13 @@ function renderPlanner(view, _arg, _q, m) {
       const g = extraGroups(s);
       const ex = [...g].map(([t, a]) => `${a.length} ${esc(t)}`).join(", ");
       return `<div class="card${has ? " inplan" : ""}" data-id="${esc(s.id)}">
-        <div class="top"><span class="code">${codeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${quotaHTML(s.id, esc)}${noteBtnHTML(s.code)}</div>
+        <div class="top"><span class="code">${plCodeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${quotaHTML(s.id, esc)}${noteBtnHTML(s.code)}</div>
         <div class="act">
           <button class="btn small star${cand ? " on" : ""}" data-act="cand" title="${cand ? "Adaylardan çıkar" : "Taslak program için adaylara ekle (tüm şubeleri)"}" aria-pressed="${cand}">${cand ? "★" : "☆"}</button>
           <button class="btn small ${has ? "danger" : "primary"}" data-act="${has ? "rm" : "add"}">${has ? "Çıkar" : "Ekle"}</button>
         </div>
         <div class="name">${esc(s.name)}</div>
-        <div class="ins">${cimHTML(s.instr, esc)}</div>
+        <div class="ins">${plPersonHTML(s.instr, esc)}</div>
         <div class="when">${s.meetings.length ? esc(fmtC(s.meetings)) : "Saat bilgisi yok"}</div>
         ${ex ? `<div class="ex">Ek oturum seçenekleri: ${ex}</div>` : ""}
         ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `Zorunlu: ${esc(s.req)}` : ""}</div>` : ""}
@@ -1604,9 +1615,9 @@ function renderPlanner(view, _arg, _q, m) {
         }).join("") + `</div></div>`;
       }
       h += `<div class="item${conf.size ? " conf" : ""}" style="--c:${fg}">
-        <div class="ih"><span class="code">${codeHTML(s.disp, esc)} ${sylHTML(s.syl, esc)}${noteBtnHTML(s.code)}</span><button class="btn small danger" data-rm="${esc(s.id)}">Çıkar</button></div>
+        <div class="ih"><span class="code">${plCodeHTML(s.disp, esc)} ${sylHTML(s.syl, esc)}${noteBtnHTML(s.code)}</span><button class="btn small danger" data-rm="${esc(s.id)}">Çıkar</button></div>
         <div class="nm">${esc(s.name)}</div>
-        <div class="meta">${cimHTML(s.instr, esc)}</div>
+        <div class="meta">${plPersonHTML(s.instr, esc)}</div>
         <div class="meta">${esc(fmtC(s.meetings) || "Saat bilgisi yok")}  (${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS)${s.exam ? ` · Final ${esc(s.exam)}` : ""}</div>
         ${conf.size ? `<div class="cw">Çakışıyor: ${esc(confText(conf))}</div>` : ""}
         ${hops.filter(x => x.a.id === it.id || x.b.id === it.id).map(x => `<div class="cw hop">Kampüs geçişi: ${esc(hopText(x))}</div>`).join("")}
