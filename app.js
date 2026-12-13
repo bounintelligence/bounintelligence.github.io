@@ -72,6 +72,15 @@ const cimCourseUrl = code => `https://bogazicicim.com/courses/${encodeURICompone
 const codeHTML = (code, esc) => `<a class="cimcode" href="${esc(cimCourseUrl(code))}" target="_blank" rel="noopener" title="Boğaziçi Çim'de ${esc(code.replace(/\.\d+$/, ''))}">${esc(code)}</a>`;
 const codeLink = (text, code = text) => h('a', { class: 'cimcode', href: cimCourseUrl(code), target: '_blank', rel: 'noopener', title: `Boğaziçi Çim'de ${code.replace(/\.\d+$/, '')}` }, text);
 const SYL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>';
+// Şubenin kontenjan sayfası (registration): bölüm kotaları, sınıf kotaları, soyadı kısıtı ve o anki kayıt sayısı.
+// Sık değiştiği için veri kopyalanmaz, canlı sayfaya link verilir. Sadece içinde bulunulan dönemlerin kotaları açıktır.
+const quotaUrl = (id, term = state.term) => {
+  const m = /^([A-Z]+)\s*(\w+)\.(\d+)$/.exec(id);
+  return m ? `https://registration.bogazici.edu.tr/scripts/quotasearch.asp?abbr=${m[1]}&code=${m[2]}&section=${m[3]}&donem=${encodeURIComponent(term)}` : '';
+};
+const QUOTA_ICON = '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+const quotaHTML = (id, esc) => { const u = quotaUrl(id); return u ? `<a class="sylbtn" href="${esc(u)}" target="_blank" rel="noopener" title="Kontenjan, bölüm kısıtı ve o anki kayıt sayısı (registration). Dönem bitince registration bu sayfayı kaldırabiliyor.">${QUOTA_ICON}Kontenjan</a>` : ''; };
+const quotaLink = id => { const u = quotaUrl(id); return u ? h('a', { class: 'sylbtn', href: u, target: '_blank', rel: 'noopener', title: 'Kontenjan, bölüm kısıtı ve o anki kayıt sayısı (registration). Dönem bitince registration bu sayfayı kaldırabiliyor.', html: QUOTA_ICON + 'Kontenjan' }) : null; };
 const sylHTML = (u, esc) => u ? `<a class="sylbtn" href="${esc(u)}" target="_blank" rel="noopener" title="Hocanın yüklediği syllabus (yeni sekmede)">${SYL_ICON}Syllabus</a>` : '';
 const sylLink = u => u ? h('a', { class: 'sylbtn', href: u, target: '_blank', rel: 'noopener', title: 'Hocanın yüklediği syllabus (yeni sekmede)', html: SYL_ICON + 'Syllabus' }) : null;
 
@@ -933,8 +942,10 @@ function renderCourse(view, arg, _q, m) {
       return h('article', { class: 'card section fade' },
         h('div', { class: 'sh' }, h('b', null, codeLink(c)), p >= 0 ? cimLink(m.t.people[p]) : h('span', { class: 'muted' }, 'STAFF'),
           p >= 0 ? h('a', { class: 'tolink', href: `#/hoca/${enc(m.t.people[p])}`, title: 'Hocanın BOUN Intelligence sayfası (program, ofis)' }, 'program') : null,
-          sylLink(m.t.syl?.[c])),
+          sylLink(m.t.syl?.[c]), quotaLink(c)),
         rows.length ? h('dl', { class: 'meet' }, rows) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders saati yayımlanmamış / çevrim içi'),
+        m.t.dlv?.[c] ? h('div', { class: 'muted', style: 'font-size:13px' }, `İşleniş: ${m.t.dlv[c]}`) : null,
+        m.t.dep?.[c] ? h('div', { class: 'muted', style: 'font-size:13px' }, `Alabilen bölümler: ${m.t.dep[c]}`) : null,
         exam ? h('div', { class: 'muted', style: 'font-size:13px' }, `Final: ${exam}`) : null);
     })),
     ext.hist,
@@ -1250,7 +1261,7 @@ function renderPlanner(view, _arg, _q, m) {
       const g = extraGroups(s);
       const ex = [...g].map(([t, a]) => `${a.length} ${esc(t)}`).join(", ");
       return `<div class="card${has ? " inplan" : ""}" data-id="${esc(s.id)}">
-        <div class="top"><span class="code">${codeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${noteBtnHTML(s.code)}</div>
+        <div class="top"><span class="code">${codeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${quotaHTML(s.id, esc)}${noteBtnHTML(s.code)}</div>
         <div class="act">
           <button class="btn small star${cand ? " on" : ""}" data-act="cand" title="${cand ? "Adaylardan çıkar" : "Taslak program için adaylara ekle (tüm şubeleri)"}" aria-pressed="${cand}">${cand ? "★" : "☆"}</button>
           <button class="btn small ${has ? "danger" : "primary"}" data-act="${has ? "rm" : "add"}">${has ? "Çıkar" : "Ekle"}</button>

@@ -890,6 +890,14 @@ def parse_page(page, sink):
             # kod -> [ad, kredi, sınav, hoca, AKTS, zorunlu olduğu bölümler]
             sink['courses'][course] = [td[2], td[3], td[12] if len(td) > 12 else '', teacher, td[4], td[14] if len(td) > 14 else '']
             own.add(course)
+            # İşleniş biçimi (yüz yüze / online / hibrit) ve dersi alabilen bölümler: çoğu dönem boş; sadece anlamlı
+            # değerler tutulur (Departments sütununda bazen "hdjhkhk" gibi rastgele yazılar oluyor).
+            delivery = td[9].strip() if len(td) > 9 else ''
+            if delivery:
+                sink.setdefault('dlv', {})[course] = delivery
+            allowed = td[15].strip() if len(td) > 15 else ''
+            if re.fullmatch(r'[A-Z]{2,5}(\s*[;,]\s*[A-Z]{2,5})*', allowed):
+                sink.setdefault('dep', {})[course] = ', '.join(re.split(r'\s*[;,]\s*', allowed))
         days, hours = td[7], td[8]
         rooms = [x.strip() for x in td[11].split('|')]
         for x in rooms:
@@ -976,6 +984,8 @@ def pack(sink, depts):
         'depts': {d: sorted(idx[p] for p in ps) for d, ps in sorted(depts.items()) if ps},
         # kod -> [[tür, hoca, [[gün, slot, oda], ...]], ...]: şubenin seçilebilir LAB / P.S. oturumları
         'ex': {c: [[k, pi(t), [list(x) for x in r]] for k, t, r in v] for c, v in sorted(sink.get('ex', {}).items()) if v},
+        'dlv': dict(sorted(sink.get('dlv', {}).items())),  # şube -> işleniş biçimi (yazılıysa)
+        'dep': dict(sorted(sink.get('dep', {}).items())),  # şube -> dersi alabilen bölümler (yazılıysa)
     }
 
 

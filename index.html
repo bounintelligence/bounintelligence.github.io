@@ -1006,6 +1006,9 @@
     --p-yellow: #f1ead3; --p-green: #e1ece5; --p-purple: #ebe4f1; --p-pink: #f6e1e6; --p-blue: #e2e9f0; --p-gray: #e6e5e0;
   }
   ::selection { background: #8bc4f8; color: #26251e; }
+  /* Arama sonuçları sayfadaki kartların (ör. Boş derslikler kartı) üstünde açılsın */
+  .omni { z-index: 60; }
+  .omni .pop { z-index: 60; }
   body { font-feature-settings: "tnum", "cv11"; }
   /* Başlıklar kalın değil; büyüdükçe harf aralığı daralır */
   h1.title { font-weight: 500; letter-spacing: -.028em; }
@@ -2533,6 +2536,6 @@ h3 { font-weight: 600 !important; }
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=ec931052a9"></script>
+<script src="app.js?v=32f2a093df"></script>
 </body>
 </html>
