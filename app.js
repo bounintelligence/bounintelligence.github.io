@@ -821,6 +821,14 @@ const termLabel = s => `${TERM_NAME(s)} 20${s.slice(0, 2)}–${s.slice(3, 5)}`; 
 // Ders sayfası ekleri: katalog açıklaması ve dönem dönem kim verdi. Yer tutucular hemen, içerik dosya gelince dolar.
 // "Genelde hangi dönem açılır": 2019–20'den bu yana arşivdeki güz ve bahar dönemlerinden.
 // Arşiv sadece güz ve bahar dönemlerini tarar; son dönem sitedeki en yeni dönemdir.
+// Arşivin kapsadığı bütün güz ve bahar dönemleri, en yeniden en eskiye ("26/27-2", "26/27-1", …, "19/20-1")
+// Sayıya bulunma eki: 8'inde, 6'sında, 10'unda
+const trIn = n => { const d = n % 10, t = n % 100; const k = t === 0 ? 'ında' : d === 0 ? ({ 10: 'unda', 20: 'sinde', 30: 'unda', 40: 'ında', 50: 'sinde', 60: 'ında', 70: 'inde', 80: 'inde', 90: 'ında' })[t] : ({ 1: 'inde', 2: 'sinde', 3: 'ünde', 4: 'ünde', 5: 'inde', 6: 'sında', 7: 'sinde', 8: 'inde', 9: 'unda' })[d]; return `'${k}`; };
+function histTerms() {
+  const last = TERMS.at(-1), ly = +last.slice(0, 4), ls = +last.at(-1), out = [];
+  for (let y = ly; y >= 2019; y--) for (const s of [2, 1]) if (y < ly || s <= ls) out.push(`${String(y).slice(2)}/${String(y + 1).slice(2)}-${s}`);
+  return out;
+}
 function offerSummary(rows) {
   const last = TERMS.at(-1), ly = +last.slice(0, 4), ls = +last.at(-1);
   const avail = { 1: 0, 2: 0 };
@@ -848,9 +856,19 @@ function courseExtra(b) {
     const rows = c.h ?? [];
     if (rows.length) { const o = offerSummary(rows); often.textContent = o.text; often.title = o.tip; often.hidden = false; }
     if (rows.length) hist.replaceChildren(
-      h('h2', { class: 'sec' }, 'Dönem dönem kim verdi', h('small', null, `2019–20'den bu yana ${rows.length} dönemde açıldı`)),
-      h('div', { class: 'histrows fade' }, rows.map(([t, ...ppl]) => [h('span', { class: 'ht' }, termLabel(t)),
-        h('span', { class: 'hp' }, ppl.length ? ppl.map((n, i) => [i ? ', ' : '', personLink(n)]) : h('span', { class: 'muted' }, 'hoca belirtilmemiş (STAFF)'))])),
+      h('h2', { class: 'sec' }, 'Dönem dönem kim verdi', h('small', null, `2019–20'den bu yana ${histTerms().length} dönemin ${rows.length}${trIn(rows.length)} açıldı`)),
+      // Bütün dönemler sırayla: açılmadığı dönem "—" (hangi dönem açık, hangi dönem kapalı bir bakışta görünsün)
+      h('div', { class: 'histrows fade' }, (() => {
+        const by = new Map(rows.map(([t, ...ppl]) => [t, ppl]));
+        const all = histTerms(); for (const t of by.keys()) if (!all.includes(t)) all.push(t);
+        all.sort((a, b) => b.slice(0, 2) - a.slice(0, 2) || b.at(-1) - a.at(-1));
+        return all.map(t => {
+          if (!by.has(t)) return [h('span', { class: 'ht off' }, termLabel(t)), h('span', { class: 'hp off' }, '—')];
+          const ppl = by.get(t);
+          return [h('span', { class: 'ht' }, termLabel(t)),
+            h('span', { class: 'hp' }, ppl.length ? ppl.map((n, i) => [i ? ', ' : '', personLink(n)]) : h('span', { class: 'muted' }, 'hoca belirtilmemiş (STAFF)'))];
+        });
+      })()),
       h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, 'Kaynak: registration ders programı arşivi, bütün şubeler.'));
   });
   return { desc, hist, often };
