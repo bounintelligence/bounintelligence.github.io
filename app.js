@@ -299,6 +299,7 @@ function route() {
   if (more && !['bos', 'ders', 'plan', 'takvim'].includes(r.view)) more.setAttribute('aria-current', 'page');
   // Üstteki genel arama sadece derslik / hoca / ders sayfalarında; planlayıcı, Exchange ve rehberde gizli.
   $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders', 'takvim'].includes(r.view);
+  document.documentElement.classList.toggle('planpage', r.view === 'plan');
   pageSearch = null;
   q.placeholder = r.view === 'takvim' ? 'Duyuru ya da takvimde ara…  (burs, kayıt, final, yurt)' : Q_PH;
   const view = $('#view');
@@ -1025,6 +1026,15 @@ function plannerData(t) {
 }
 
 let plWindowWired = false, plDragEnd = () => {};
+// Planlayıcı başlığındaki dönem seçicisi: her dönem, şube sayısı ve saatler yayımlandı mı
+function plannerTermOptions() {
+  return TERMS.map(t => {
+    const d = DATA.terms[t], n = Object.keys(d.courses).length;
+    const name = { 1: 'Güz', 2: 'Bahar', 3: 'Yaz' }[String(t).at(-1)] ?? '';
+    return `<option value="${escH(t)}"${t === state.term ? ' selected' : ''}>${escH(t)} · ${name} · ${n} section${d.m.length ? '' : ' · saatler henüz yok'}</option>`;
+  }).join('');
+}
+
 function renderPlanner(view, _arg, _q, m) {
   view.append(document.getElementById('planner-tpl').content.cloneNode(true));
   const root = view.querySelector('.planner');
@@ -1065,7 +1075,7 @@ function renderPlanner(view, _arg, _q, m) {
 
   // ---------- Storage (dönem başına) ----------
   const LS_KEY = "boun-planner-state-v1:" + state.term;
-  let st = { plans: [{ id: "p1", name: "Plan A", items: [] }], active: "p1", allowConflict: false, cands: [] };
+  let st = { plans: [{ id: "p1", name: "Plan A", items: [] }], active: "p1", cands: [] };
   try { const s = JSON.parse(store.get(LS_KEY)); if (s && Array.isArray(s.plans) && s.plans.length) st = Object.assign(st, s); } catch (e) {}
   st.cands ||= [];
   const save = () => store.set(LS_KEY, JSON.stringify(st));
@@ -1091,8 +1101,7 @@ function renderPlanner(view, _arg, _q, m) {
     const present = Object.keys(CAMP_SHORT).filter(c => LIST.some(s => campsOf(s.meetings.map(m => m.r)).includes(c)));
     for (const c of [...F.camps]) if (!present.includes(c)) F.camps.delete(c);
     $("camps").innerHTML = present.map(c => `<button type="button" data-c="${esc(c)}" aria-pressed="${F.camps.has(c)}">${esc(c)}</button>`).join("") || `<span class="hint">Bu dönemin ders saatleri ve derslikleri henüz yok.</span>`;
-    const timed = d.sections.filter(s => s.meetings.length).length;
-    $("semLabel").textContent = `${d.semester} · ${d.sections.length} section${timed ? "" : " · saatler henüz yok"}`;
+    $("term").innerHTML = plannerTermOptions();
     renderAll();
   }
 
@@ -1192,7 +1201,6 @@ function renderPlanner(view, _arg, _q, m) {
     const p = plan(); if (p.items.some(i => i.id === id)) return;
     const sec = SEC.get(id);
     const conf = conflictsWith(sec.meetings, id);
-    if (conf.size && !st.allowConflict) { toast(`${sec.disp} eklenmedi, çakışıyor: ${confText(conflictDetail(sec.meetings, id))}. İzin vermek için üstteki kutuyu işaretle.`, true); return; }
     p.items.push({ id, extras: {} });
     save(); renderAll();
     toast(conf.size ? `${sec.disp} eklendi (çakışmalı)` : `${sec.disp} eklendi`);
@@ -1204,8 +1212,8 @@ function renderPlanner(view, _arg, _q, m) {
     if (it.extras[type] === idx) { delete it.extras[type]; save(); renderAll(); return; }
     const e = SEC.get(id).extras[idx];
     const conf = conflictsWith(e.meetings, id);
-    if (conf.size && !st.allowConflict) { toast(`Bu ${type} saati ${[...conf].map(disp).join(", ")} ile çakışıyor.`, true); return; }
     it.extras[type] = idx; save(); renderAll();
+    if (conf.size) toast(`Bu ${type} saati ${[...conf].map(disp).join(", ")} ile çakışıyor; takvimde kırmızı görünür.`);
   }
   function toggleCells(keys, force){
     const addMode = force !== undefined ? force : !keys.every(k => F.cells.has(k));
@@ -1392,7 +1400,6 @@ function renderPlanner(view, _arg, _q, m) {
     const p = plan();
     const sel = $("planSel");
     sel.innerHTML = st.plans.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? " selected" : ""}>${esc(x.name)} (${x.items.length})</option>`).join("");
-    $("allowConf").checked = !!st.allowConflict;
     $("calTitle").textContent = p.name;
     if (!DATA) { $("plan").innerHTML = ""; return; }
 
@@ -1664,7 +1671,10 @@ function renderPlanner(view, _arg, _q, m) {
       if (e.target.id === "pl-dCells") DOPT.inCells = e.target.checked;
     });
 
-    $("allowConf").onchange = e => { st.allowConflict = e.target.checked; save(); };
+    // Dönem, tema ve menü (menü gizliyken) planlayıcının başlığından
+    $("term").onchange = e => { state.term = e.target.value; store.set('bi-term', state.term); shell(); route(); };
+    $("theme").onclick = () => document.getElementById('theme').click();
+    $("menu").onclick = () => document.getElementById('sideOpen').click();
     $("planSel").onchange = e => { st.active = e.target.value; draftPrev = null; save(); renderAll(); };
     $("planNew").onclick = () => {
       const name = prompt("Yeni planın adı:", `Plan ${String.fromCharCode(65 + st.plans.length)}`); if (!name) return;
