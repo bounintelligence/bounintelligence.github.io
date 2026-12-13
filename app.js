@@ -1531,8 +1531,19 @@ function renderPlanner(view, _arg, _q, m) {
     for (const it of items) { const s = SEC.get(it.id); if (s?.exam) { if (!by.has(s.exam)) by.set(s.exam, []); by.get(s.exam).push(s.disp); } }
     return [...by].filter(([, l]) => l.length > 1);
   }
+  // Telefon sekmeleri: Dersler · Takvim · Programım
+  function setMobileTab(p){
+    root.querySelector('.papp').dataset.m = p;
+    root.querySelectorAll('.mtabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.p === p)));
+    if (p === 'center') renderCal();
+    const top = root.querySelector('.mtabs').getBoundingClientRect().top;
+    if (top < 0) window.scrollBy(0, top);
+  }
+  root.querySelector('.mtabs').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (b) setMobileTab(b.dataset.p); });
+
   function renderPlan(){
     const p = plan();
+    const mc = root.querySelector('#pl-mcount'); if (mc) mc.textContent = p.items.length;
     const sel = $("planSel");
     sel.innerHTML = st.plans.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? " selected" : ""}>${esc(x.name)} (${x.items.length})</option>`).join("");
     $("calTitle").textContent = p.name;

@@ -1072,6 +1072,20 @@
   .planner .cm-row .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); align-self: center; }
   .planner .cm-row .dot.on { background: var(--free); }
   .planner .cm-row.mine { background: color-mix(in srgb, var(--free) 10%, transparent); }
+  /* Planlayıcı, telefon: üç bölüm (Dersler · Takvim · Programım) sekmelerle tek tek; iç içe kaydırma yok, sayfa kayar */
+  .planner .mtabs { display: none; }
+  @media (max-width: 900px) {
+    .planner .mtabs { display: grid; grid-template-columns: repeat(3, 1fr); position: sticky; top: 0; z-index: 26; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .planner .mtabs button { border: 0; background: none; padding: 12px 4px 10px; font: 700 14px var(--sans); color: var(--muted); border-bottom: 3px solid transparent; }
+    .planner .mtabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--primary); }
+    .planner .mtabs b { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 11.5px; line-height: 18px; }
+    html.planpage .planner .papp, .planner .papp { display: block; height: auto !important; min-height: 0; overflow: visible; border: 0; }
+    .planner .papp > .left, .planner .papp > .center, .planner .papp > .right { display: none; height: auto !important; overflow: visible; border: 0; }
+    .planner .papp[data-m="left"] > .left { display: flex; }
+    .planner .papp[data-m="center"] > .center { display: block; }
+    .planner .papp[data-m="right"] > .right { display: block; }
+    .planner .left .results { overflow: visible; flex: none; }
+  }
   /* Planlayıcı: "Tüm filtreler" menüsü */
   .planner .left { position: relative; }
   .planner .fmore { position: relative; }
@@ -1175,7 +1189,12 @@
     </button>
   </div>
 
-  <div class="papp">
+  <div class="mtabs" role="tablist" aria-label="Planlayıcı bölümleri">
+    <button type="button" role="tab" data-p="left" aria-selected="true">Dersler</button>
+    <button type="button" role="tab" data-p="center" aria-selected="false">Takvim</button>
+    <button type="button" role="tab" data-p="right" aria-selected="false">Programım <b id="pl-mcount">0</b></button>
+  </div>
+  <div class="papp" data-m="left">
     <aside class="left">
       <div class="filters">
         <div class="field">
@@ -2579,6 +2598,6 @@ function rk(label, raw, c, full) {
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=9622ebf18d"></script>
+<script src="app.js?v=79657acd50"></script>
 </body>
 </html>
