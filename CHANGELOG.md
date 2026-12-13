@@ -5,6 +5,7 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 ## v1.9 (December 2026)
 
 - New Meals page: what is open right now on your campus and until when, the day's breakfast, lunch and dinner with normal, vegan and packed menus, calories, and the ingredients of a dish when you tap it. Pick any day of the published month, and see every campus's weekday and weekend hours in one table. After dinner it opens tomorrow's menu.
+- On phones, Meals takes the course planner's place in the bottom bar, since people check it every day. The planner moves under All (Tümü). The desktop menu order is unchanged.
 - Back to the original Course Planner look across the whole site: the Figtree font, the navy and amber palette and the grey-blue background, in light and dark mode. The course planner looks like it first did.
 - Fixed missing syllabi: departments with two- or three-letter codes (EC, AD, PSY and many more) never got their syllabus links, because registration expects the code padded with spaces. Every section was rescanned, and only real uploaded files count as syllabi now.
 - how-it-works.md was rewritten as a technical walkthrough: architecture, data model, refresh pipeline and every parser.

@@ -264,6 +264,8 @@ const state = { term: null };
   const saved = store.get('bi-term');
   state.term = TERMS.includes(saved) ? saved : TERMS.find(t => DATA.terms[t].m.length) ?? TERMS[0] ?? null;
 }
+// Telefonun alt çubuğundaki sayfalar (ROUTES sırasıyla gösterilir).
+const TAB_MAIN = ['bos', 'ders', 'yemek', 'takvim'];
 const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['gno', 'GPA hesaplayıcı', 'GPA'], ['ring', 'Ring saatleri', 'Ring'], ['yemek', 'Yemek', 'Yemek'], ['takvim', 'Takvim ve duyurular', 'Takvim'], ['basvuru', 'ÇAP / Yan Dal / Yatay', 'ÇAP'], ['exchange', 'Erasmus/Exchange', 'Erasmus']];
 function parseHash() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
@@ -277,7 +279,7 @@ function shell() {
   $('#nav').replaceChildren(...mk('nav'));
   $('#navBottom').replaceChildren();
   // Telefon: altta en çok kullanılan dört sayfa ve "Tümü"; Tümü bütün sayfaları kareler halinde açar.
-  const TAB_MAIN = ['bos', 'ders', 'plan', 'takvim'];
+  // Yemeğe her gün bakılıyor, planlayıcıya dönemde birkaç kez: planlayıcı Tümü'nde.
   $('#tabbar').replaceChildren(...mk('tab').filter(a => TAB_MAIN.includes(a.dataset.k)),
     h('a', { href: '#', 'data-k': '__all', class: 'tabmore', onclick: e => { e.preventDefault(); openAllSheet(); } }, icon('i-grid'), h('span', { class: 'lbl' }, 'Tümü')));
   const terms = $('#terms');
@@ -306,7 +308,7 @@ function route() {
     if (a.dataset.k === r.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   // Alt çubukta olmayan bir sayfadaysak "Tümü" seçili görünür.
   const more = document.querySelector('#tabbar .tabmore');
-  if (more && !['bos', 'ders', 'plan', 'takvim'].includes(r.view)) more.setAttribute('aria-current', 'page');
+  if (more && !TAB_MAIN.includes(r.view)) more.setAttribute('aria-current', 'page');
   // Üstteki genel arama sadece derslik / hoca / ders sayfalarında; planlayıcı, Exchange ve rehberde gizli.
   $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders', 'takvim'].includes(r.view);
   document.documentElement.classList.toggle('planpage', r.view === 'plan');
