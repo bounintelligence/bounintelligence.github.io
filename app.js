@@ -1013,7 +1013,7 @@ function renderCourseIndex(view, m, missing) {
     if (!progs.length) { currBox.replaceChildren(); currOpen = false; return; }
     const label = progs.length === 1 ? `${progs[0]} programını gör` : 'Bölümün programını gör';
     currBox.replaceChildren(h('button', { class: `btn currbtn${currOpen ? ' on' : ''}`, type: 'button', 'aria-expanded': String(currOpen),
-      onclick: () => { currOpen = !currOpen; drawCurr(); } }, currOpen ? 'Programı kapat' : label), currOpen ? currPanel(dept) : null);
+      onclick: () => { currOpen = !currOpen; drawCurr(); } }, currOpen ? 'Programı kapat' : label), ...(currOpen ? [currPanel(dept)] : []));
   };
   add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${TERMS.map(t => `${TERM_NAME(t)} ${t.slice(0, 9)}`).join(' + ')} · ${AC.size} ders`),
     h('h1', { class: 'title' }, 'Dersler'), h('div', { class: 'meta' }, input), chips, currBox, out, exams);
@@ -2521,8 +2521,8 @@ function renderCalendar(view) {
   const drawNews = () => {
     // Kaynak seçiliyse o kaynağın bütün duyuruları; değilse takvimde seçili ayın bütün duyuruları
     const items = allNews().filter(x => st.s || (x[0] || '').startsWith(st.mo)).sort((x, y) => (y[0] || '').localeCompare(x[0] || ''));
-    nOut.replaceChildren(items.length ? newsList(items, !st.s) : h('p', { class: 'muted' }, `${moName(st.mo)} için kayıtlı duyuru yok.`),
-      st.s ? h('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' }, h('a', { href: DATA.news.src[st.s][1], target: '_blank', rel: 'noopener' }, `${DATA.news.src[st.s][0]} duyurularının tamamı ↗`)) : null);
+    nOut.replaceChildren(...[items.length ? newsList(items, !st.s) : h('p', { class: 'muted' }, `${moName(st.mo)} için kayıtlı duyuru yok.`),
+      st.s ? h('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' }, h('a', { href: DATA.news.src[st.s][1], target: '_blank', rel: 'noopener' }, `${DATA.news.src[st.s][0]} duyurularının tamamı ↗`)) : null].filter(Boolean));
   };
 
   // ---- Yaklaşanlar
