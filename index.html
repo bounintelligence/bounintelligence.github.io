@@ -532,7 +532,7 @@
     --blue: var(--primary); --blue-d: var(--primary-d); --blue-t: var(--primary-soft);
     --amber-t: var(--amber-soft);
     --red: var(--hot); --red-t: var(--hot-soft); --green: var(--free);
-    --row: 46px;
+    --row: 58px;
     margin: 6px 0 0; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums;
   }
   .planner button { cursor: pointer; }
@@ -544,7 +544,7 @@
   .planner .spacer { flex: 1; }
   .planner .ptool select { background-color: #fff; color: #17202b; border: 0; border-radius: 7px; padding: 6px 28px 6px 8px; font-weight: 600; max-width: 190px; height: auto; }
   .planner .papp {
-    display: grid; grid-template-columns: var(--lw, 340px) 7px minmax(380px, 1fr) 7px var(--rw, 310px); height: var(--ph, max(920px, calc(100dvh - 70px))); min-height: 600px;
+    display: grid; grid-template-columns: var(--lw, 310px) 7px minmax(420px, 1fr) 7px var(--rw, 280px); height: var(--ph, max(920px, calc(100dvh - 70px))); min-height: 600px;
     border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; overflow: hidden; background: var(--bg);
   }
   .planner .hidden { display: none !important; }
@@ -1020,6 +1020,12 @@
     appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%235e6a78' stroke-width='1.6' fill='none'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 11px center; }
   .cal-mosel:hover { border-color: var(--primary); }
+  /* Planlayıcı takvimi: derslik + kampüs ayrı satır; kampüs geçişinde turuncu */
+  .planner .blk { padding: 4px 6px 4px 8px; }
+  .planner .blk i.brm { opacity: 1; font-weight: 700; color: #33404f; }
+  .planner .blk i.camp { opacity: .85; color: #33404f; }
+  .planner .blk.hop i.camp { color: #9a5b00; font-weight: 700; opacity: 1; }
+  .planner .blk .x { top: 3px; right: 3px; }
   /* Planlayıcı: "Tüm filtreler" menüsü */
   .planner .left { position: relative; }
   .planner .fmore { position: relative; }
@@ -1202,7 +1208,6 @@
         <span style="--c:var(--red);">Çakışan ders</span>
         <span class="dash">Listede üzerine geldiğin dersin önizlemesi</span>
         <span style="--c:var(--amber);">Arka arkaya farklı kampüs</span>
-        <span class="cmpleg">Kampüs: <b>G</b> Güney · <b>K</b> Kuzey · <b>H</b> Hisar · <b>U</b> Uçaksavar · <b>Ka</b> Kandilli · <b>Ki</b> Kilyos</span>
       </div>
     </section>
 
@@ -2540,6 +2545,6 @@ function rk(label, raw, c, full) {
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=f008f0b731"></script>
+<script src="app.js?v=83b52eb17c"></script>
 </body>
 </html>

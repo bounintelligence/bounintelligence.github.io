@@ -1380,10 +1380,11 @@ function renderPlanner(view, _arg, _q, m) {
         const w = 100 / b.cols;
         el.title = `${b.sec.disp}${b.part ? " " + b.part : ""}  ${b.sec.name}\n${DAYNAME[b.d]} ${tStart(b.start)}–${tEnd(b.end)}${b.rooms.length ? "  " + b.rooms.join(", ") : ""}\n${b.sec.instr}${b.camps.length ? "\nKampüs: " + b.camps.join(", ") : ""}${b.conf ? "\nÇAKIŞIYOR" : ""}${b.hop.map(x => "\nKAMPÜS GEÇİŞİ: " + hopText(x) + " (" + hopNote(x) + ")").join("")}${b.prev ? "" : "\n(Takvimde saat seçmek için tıklayabilirsin)"}`;
         el.style.cssText = `top:${(b.start - 1) * row + 2}px;height:${(b.end - b.start + 1) * row - 4}px;left:calc(${b.col * w}% + 2px);width:calc(${w}% - 4px);background:${bg};border-left-color:${fg};color:#1b2430`;
-        el.innerHTML = (b.camps.length ? `<span class="cmp">${esc(b.camps.map(c => CAMP_SHORT[c]).join("/"))}</span>` : "") +
-          `<b style="color:${b.prev && !draftPrev ? "inherit" : fg}">${esc(b.sec.disp)}${b.part ? " " + esc(b.part) : ""}</b>` +
-          `<i>${tStart(b.start)}–${tEnd(b.end)}</i>` +
-          (b.end > b.start ? `<i>${esc(b.rooms.join(", "))}</i>` : "") +
+        // Her kutuda (tek saatlik derslerde de) derslik ve kampüsün tam adı: "NH 301 · Kuzey"
+        // Saat takvimin solunda yazdığı için kutuda tekrar edilmez; derslik ve kampüs ayrı satırlarda.
+        el.innerHTML = `<b style="color:${b.prev && !draftPrev ? "inherit" : fg}">${esc(b.sec.disp)}${b.part ? " " + esc(b.part) : ""}</b>` +
+          (b.rooms.length ? `<i class="brm">${esc(b.rooms.join(", "))}</i>` : "") +
+          (b.camps.length ? `<i class="camp">${esc(b.camps.join(" / "))}</i>` : "") +
           (b.prev ? "" : `<button class="x" data-rm="${esc(b.id)}" title="${esc(b.sec.disp)} programdan çıkar" aria-label="Çıkar">✕</button>`);
         col.appendChild(el);
       }
@@ -2309,7 +2310,6 @@ function renderCalendar(view) {
   const shown = () => evs.filter(e => !st.k || e.k === st.k);
   // Ay seçicisi: takvimde etkinliği ya da duyurusu olan bütün aylar; ay değişince o ayın duyuruları da gelir.
   const allNews = () => (st.s ? [st.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k]));
-  const moNews = mo => srcKeys.reduce((t, k) => t + DATA.news.items[k].filter(x => (x[0] || '').startsWith(mo)).length, 0);
   const moName = mo => fmtISO(mo + '-15', { month: 'long', year: 'numeric' });
   // Kesintisiz aylar: 12 ay öncesinden (duyuru arşivi) akademik takvimdeki son aya kadar
   const MONTHS = (() => {
@@ -2377,7 +2377,7 @@ function renderCalendar(view) {
     const shift = n => setMo(isoAdd(st.mo + '-15', n * 30).slice(0, 7));
     const mos = [...new Set([...MONTHS, st.mo])].sort();
     const moSel = h('select', { class: 'cal-mosel', 'aria-label': 'Ay seç', onchange: e => setMo(e.target.value) },
-      mos.map(mo => h('option', { value: mo, selected: mo === st.mo ? true : null }, moName(mo) + (moNews(mo) ? ` · ${moNews(mo)} duyuru` : ''))));
+      mos.map(mo => h('option', { value: mo, selected: mo === st.mo ? true : null }, moName(mo))));
     grid.replaceChildren(
       h('div', { class: 'cal-head' }, h('button', { class: 'btn small', type: 'button', 'aria-label': 'Önceki ay', onclick: () => shift(-1) }, '‹'),
         moSel, h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sonraki ay', onclick: () => shift(1) }, '›'),
@@ -2436,7 +2436,7 @@ function renderCalendar(view) {
     if (searching) { calPart.hidden = true; newsPart.hidden = true; return; }
     calPart.hidden = !!st.s; newsPart.hidden = !!st.k || !srcKeys.length;
     newsHead.replaceChildren(st.s ? `${DATA.news.src[st.s][0]} duyuruları` : `${moName(st.mo)} duyuruları`,
-      h('small', null, st.s ? `${DATA.news.items[st.s].length} duyuru · resmi siteden` : `${moNews(st.mo)} duyuru · bütün resmi sitelerden · iki saatte bir yenilenir`));
+      h('small', null, st.s ? 'resmi siteden' : 'bütün resmi sitelerden · iki saatte bir yenilenir'));
   };
 
   add(view,
