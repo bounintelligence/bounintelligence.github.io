@@ -153,7 +153,7 @@ The hard part is the hours. Registration concatenates the slot numbers without s
 
 **Academic calendar.** `fetch_calendar()` reads the sitemap of [akademiktakvim.bogazici.edu.tr](https://akademiktakvim.bogazici.edu.tr), which lists about 200 events. For each event it takes the title, start, end and type, and turns Turkish dates like `13 Aralık 2026` into ISO dates.
 
-**Announcements.** `fetch_news()` reads the first two list pages of ten offices (`NEWS_SOURCES`). New items are merged with the stored ones by URL, sorted by date and capped at the latest 60 per office, so the archive grows past what the offices themselves keep on their first pages. Only the date, title and link are stored.
+**Announcements.** `fetch_news()` reads the list pages of ten offices (`NEWS_SOURCES`). The first time it sees an office, it pages backwards until it passes twelve months ago (`NEWS_MONTHS`) or runs out of pages, and marks the office as `deep`. After that, each run only pages until it meets an announcement it already has. Items are merged by URL and sorted by date. The site keeps everything from the last twelve months, plus at least the newest 60 per office (`NEWS_MIN_KEEP`) for offices that rarely post. Only the date, title and link are stored. The calendar page lists a month's announcements when that month is picked.
 
 **ÇAP, minor and internal transfer.** `fetch_apply_news()` filters university announcements for double major, minor and transfer news and collects their PDF attachments and application dates. `fetch_quotas()` picks the newest "Kontenjan" PDF of each kind. `parse_quota_pdf()` then rebuilds its table from `pdfplumber`'s `extract_tables()`:
 

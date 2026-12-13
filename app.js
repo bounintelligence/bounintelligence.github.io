@@ -300,6 +300,8 @@ function route() {
   // Üstteki genel arama sadece derslik / hoca / ders sayfalarında; planlayıcı, Exchange ve rehberde gizli.
   $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders', 'takvim'].includes(r.view);
   document.documentElement.classList.toggle('planpage', r.view === 'plan');
+  // Güz/Bahar seçimi sadece dönem verisine bakan sayfalarda (boş derslik, derslik, hoca, ders); diğerlerinde anlamsız.
+  $('#terms').style.display = ['bos', 'derslik', 'hoca', 'ders'].includes(r.view) ? '' : 'none';
   pageSearch = null;
   q.placeholder = r.view === 'takvim' ? 'Duyuru ya da takvimde ara…  (burs, kayıt, final, yurt)' : Q_PH;
   const view = $('#view');
@@ -2305,6 +2307,18 @@ function renderCalendar(view) {
   const srcKeys = Object.keys(DATA.news?.items ?? {}).filter(k => DATA.news.items[k].length);
   const st = { k: '', s: '', sel: today, mo: today.slice(0, 7), q: '' };
   const shown = () => evs.filter(e => !st.k || e.k === st.k);
+  // Ay seçicisi: takvimde etkinliği ya da duyurusu olan bütün aylar; ay değişince o ayın duyuruları da gelir.
+  const allNews = () => (st.s ? [st.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k]));
+  const moNews = mo => srcKeys.reduce((t, k) => t + DATA.news.items[k].filter(x => (x[0] || '').startsWith(mo)).length, 0);
+  const moName = mo => fmtISO(mo + '-15', { month: 'long', year: 'numeric' });
+  // Kesintisiz aylar: 12 ay öncesinden (duyuru arşivi) akademik takvimdeki son aya kadar
+  const MONTHS = (() => {
+    const last = evs.reduce((m, e) => e.b.slice(0, 7) > m ? e.b.slice(0, 7) : m, today.slice(0, 7));
+    const out = []; let mo = isoAdd(today.slice(0, 7) + '-15', -365).slice(0, 7);
+    while (mo <= last && out.length < 40) { out.push(mo); mo = isoAdd(mo + '-15', 31).slice(0, 7); }
+    return out;
+  })();
+  const setMo = mo => { st.mo = mo; drawGrid(); if (srcKeys.length) drawNews(); applyView(); };
   const phase = (e, day) => {
     if (e.a === e.b) return e.tm || 'tüm gün';
     const n = isoDiff(e.b, e.a) + 1;
@@ -2351,7 +2365,7 @@ function renderCalendar(view) {
         const d = isoAdd(ws, i);
         wk.append(h('button', { type: 'button', class: `cal-day c${i + 1}${d.slice(0, 7) !== st.mo ? ' out' : ''}${d === today ? ' today' : ''}${d === st.sel ? ' sel' : ''}${list.some(e => e.hol && e.a <= d && d <= e.b) ? ' hol' : ''}`,
           style: `grid-column:${i + 1};grid-row:1 / -1`, 'aria-label': fmtISO(d, { day: 'numeric', month: 'long', weekday: 'long' }),
-          onclick: () => { st.sel = d; if (d.slice(0, 7) !== st.mo) st.mo = d.slice(0, 7); drawGrid(); drawDay(); } },
+          onclick: () => { st.sel = d; if (d.slice(0, 7) !== st.mo) setMo(d.slice(0, 7)); else drawGrid(); drawDay(); } },
           h('span', { class: 'n' }, +d.slice(8)), more[i] ? h('span', { class: 'more' }, `+${more[i]}`) : null));
       }
       for (const { e, c0, c1, L } of placed)
@@ -2360,12 +2374,14 @@ function renderCalendar(view) {
           e.a >= ws || c0 === 0 ? `${e.tm && e.a === e.b ? e.tm + ' ' : ''}${e.t}` : ''));
       rows.push(wk);
     }
-    const moTitle = fmtISO(st.mo + '-15', { month: 'long', year: 'numeric' });
-    const shift = n => { st.mo = isoAdd(st.mo + '-15', n * 30).slice(0, 7); drawGrid(); };
+    const shift = n => setMo(isoAdd(st.mo + '-15', n * 30).slice(0, 7));
+    const mos = [...new Set([...MONTHS, st.mo])].sort();
+    const moSel = h('select', { class: 'cal-mosel', 'aria-label': 'Ay seç', onchange: e => setMo(e.target.value) },
+      mos.map(mo => h('option', { value: mo, selected: mo === st.mo ? true : null }, moName(mo) + (moNews(mo) ? ` · ${moNews(mo)} duyuru` : ''))));
     grid.replaceChildren(
       h('div', { class: 'cal-head' }, h('button', { class: 'btn small', type: 'button', 'aria-label': 'Önceki ay', onclick: () => shift(-1) }, '‹'),
-        h('b', { class: 'cal-title' }, moTitle), h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sonraki ay', onclick: () => shift(1) }, '›'),
-        h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: () => { st.mo = today.slice(0, 7); st.sel = today; drawGrid(); drawDay(); } }, 'Bugün')),
+        moSel, h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sonraki ay', onclick: () => shift(1) }, '›'),
+        h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: () => { st.sel = today; setMo(today.slice(0, 7)); drawDay(); } }, 'Bugün')),
       h('div', { class: 'cal-dow' }, ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map(x => h('span', null, x))), ...rows);
   };
 
@@ -2381,8 +2397,9 @@ function renderCalendar(view) {
   // ---- Son duyurular
   const nOut = h('div');
   const drawNews = () => {
-    const items = (st.s ? [st.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k])).sort((x, y) => (y[0] || '').localeCompare(x[0] || '')).slice(0, st.s ? 30 : 40);
-    nOut.replaceChildren(newsList(items, !st.s),
+    // Kaynak seçiliyse o kaynağın bütün duyuruları; değilse takvimde seçili ayın bütün duyuruları
+    const items = allNews().filter(x => st.s || (x[0] || '').startsWith(st.mo)).sort((x, y) => (y[0] || '').localeCompare(x[0] || ''));
+    nOut.replaceChildren(items.length ? newsList(items, !st.s) : h('p', { class: 'muted' }, `${moName(st.mo)} için kayıtlı duyuru yok.`),
       st.s ? h('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' }, h('a', { href: DATA.news.src[st.s][1], target: '_blank', rel: 'noopener' }, `${DATA.news.src[st.s][0]} duyurularının tamamı ↗`)) : null);
   };
 
@@ -2418,8 +2435,8 @@ function renderCalendar(view) {
     drawSearch(); resBox.hidden = !searching;
     if (searching) { calPart.hidden = true; newsPart.hidden = true; return; }
     calPart.hidden = !!st.s; newsPart.hidden = !!st.k || !srcKeys.length;
-    newsHead.replaceChildren(st.s ? `${DATA.news.src[st.s][0]} duyuruları` : 'Son duyurular',
-      h('small', null, st.s ? `${DATA.news.items[st.s].length} duyuru · resmi siteden` : 'bütün resmi sitelerden · iki saatte bir yenilenir'));
+    newsHead.replaceChildren(st.s ? `${DATA.news.src[st.s][0]} duyuruları` : `${moName(st.mo)} duyuruları`,
+      h('small', null, st.s ? `${DATA.news.items[st.s].length} duyuru · resmi siteden` : `${moNews(st.mo)} duyuru · bütün resmi sitelerden · iki saatte bir yenilenir`));
   };
 
   add(view,

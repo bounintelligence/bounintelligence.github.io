@@ -884,27 +884,48 @@ def parse_announcements(page):
     return out
 
 
-def fetch_news(old, delay=0.7):
-    """{'src': {anahtar: [ad, liste]}, 'items': {anahtar: son 60 duyuru}}; yeni duyurular eskilerin üstüne eklenir,
-    okunamayan birimin eski listesi korunur. Liste sitedeki duyuru aramasında kullanılır."""
-    items = {}
+NEWS_MONTHS = 12      # sitede tutulan duyuru geçmişi (takvimde ay ay gezilebilir)
+NEWS_MIN_KEEP = 60    # az duyuru yayımlayan birimlerde bu kadar duyuru tarihten bağımsız tutulur
+NEWS_MAX_PAGES = 40
+
+
+def fetch_news(old, delay=0.7, today=None):
+    """{'src': {anahtar: [ad, liste]}, 'items': {anahtar: son 12 ayın duyuruları}, 'deep': {anahtar: True}}.
+    Bir birimin geçmişi bir kez sayfa sayfa geriye doğru 12 ay öncesine kadar okunur ('deep'); sonraki çalışmalar
+    sadece bilinen bir duyuruya ulaşana kadar okur. Okunamayan birimin eski listesi korunur."""
+    today = today or dt.date.today()
+    cutoff = (today - dt.timedelta(days=round(NEWS_MONTHS * 30.5))).isoformat()
+    items, deep = {}, dict(old.get('deep', {}))
     for key, name, url in NEWS_SOURCES:
-        got = []
-        try:
-            for page in (url, url + '?page=2'):
-                got += [x for x in parse_announcements(get_utf8(page)) if x[2] not in {g[2] for g in got}]
-                time.sleep(delay)
-        except Exception:
-            got = []
         prev = old.get('items', {}).get(key, [])
-        if got:  # yeni gelenler + eskiden kalanlar (sitedeki arama için birimin son 60 duyurusu tutulur)
-            seen = {g[2] for g in got}
-            merged = got + [x for x in prev if x[2] not in seen]
-            merged.sort(key=lambda x: x[0] or '', reverse=True)
-            items[key] = merged[:60]
-        else:
-            items[key] = prev
-    return {'src': {k: [n, u] for k, n, u in NEWS_SOURCES}, 'items': items}
+        known = {x[2] for x in prev}
+        got, seen, reached = [], set(), False
+        try:
+            for n in range(1, NEWS_MAX_PAGES + 1):
+                page = parse_announcements(get_utf8(url if n == 1 else f'{url}?page={n}'))
+                time.sleep(delay)
+                new = [x for x in page if x[2] not in seen]
+                if not new:            # son sayfa (boş ya da aynı sayfa tekrar geliyor)
+                    reached = True
+                    break
+                seen.update(x[2] for x in new)
+                got += new
+                dates = [x[0] for x in new if x[0]]
+                if dates and min(dates) < cutoff:
+                    reached = True
+                    break
+                if deep.get(key) and n >= 2 and any(x[2] in known for x in new):
+                    break              # geçmişi zaten var; yeni duyurulara ulaşıldı
+        except Exception:
+            if not got:
+                items[key] = prev
+                continue
+        if reached:
+            deep[key] = True
+        merged = got + [x for x in prev if x[2] not in seen]
+        merged.sort(key=lambda x: x[0] or '', reverse=True)
+        items[key] = [x for i, x in enumerate(merged) if i < NEWS_MIN_KEEP or (x[0] and x[0] >= cutoff)]
+    return {'src': {k: [n, u] for k, n, u in NEWS_SOURCES}, 'items': items, 'deep': deep}
 
 
 # ---------------------------------------------------------------- ayrıştırma
