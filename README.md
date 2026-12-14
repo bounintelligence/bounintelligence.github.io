@@ -26,7 +26,7 @@ I was using many different tools at school, and I wanted to bring them together 
 
 **Shuttle Times.** Pick the campus you are at and where you are going, and you quickly see the times of that shuttle.
 
-**Meals.** BuCampus app already shows the meals, but I wanted them on the site too for quick access. You can see the meals served on different days.
+**Meals.** BUCampus app already shows the meals, but I wanted them on the site too for quick access. You can see the meals served on different days.
 
 **Calendar and Announcements.** An interface that regularly pulls the school's different announcement pages and lets you filter and search them.
 
