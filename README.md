@@ -22,7 +22,7 @@ I was using many different tools at school, and I wanted to bring them together 
 
 **Course Planner.** I kept going back and forth between Course List Planner, the Search Course page and BOUN Course Planner (https://kilicbaran.github.io/boun-course-planner/). I wanted to add filters to the course list, so that I could filter it easily and find suitable courses quickly. I also wanted to bring scattered information together in one place: the syllabus, the course quota, the prerequisites, the required courses and where the class is held. I think it really speeds up finding courses and putting together different plan drafts, and I think it is the heart of this site.
 
-**GPA Calculator.** The GPA calculator on registration works very badly while final grades come in. Grades are uploaded late, and a course can still count as an F for a day even after its grade is entered. This is a simple GPA calculator. You paste the Academic Records page from registration, and you can see your GPA for past semesters, this semester and next semester by changing different grades. Ready-made department and semester curricula are included too.
+**GPA Calculator.** The GPA calculator on registration works very badly while final grades come in. A course can still count as an F for a day even after its grade is entered. This is a simple GPA calculator. You paste the Academic Records page from registration, and you can see your GPA for past semesters, this semester and next semester by changing different grades. Ready-made department and semester curricula are included too.
 
 **Shuttle Times.** Pick the campus you are at and where you are going, and you quickly see the times of that shuttle.
 
