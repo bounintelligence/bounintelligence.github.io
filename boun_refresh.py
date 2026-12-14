@@ -1654,13 +1654,21 @@ def main(argv=None):
     if watch:
         print('takipteki dönemler (syllabus ve hoca geçmişi her gün):', ', '.join(sorted(watch)), file=sys.stderr)
     fresh = {}
+    old = data.get('terms', {})
     for t in terms:
         print(f'{t} çekiliyor...', file=sys.stderr)
-        fresh[t] = term_data(t)
+        try:
+            fresh[t] = term_data(t)
+        except Exception as e:
+            # Registration o an cevap vermezse (zaman aşımı vb.) bütün çalışma durmasın:
+            # bu dönemin eski verisi kalır, duyurular, yemek, ring vb. yine yenilenir.
+            print(f'  {t} okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
+            if t in old:
+                fresh[t] = old[t]
+            continue
         v = fresh[t]
         print(f'  {len(v["rooms"])} derslik, {len(v["people"])} hoca, {len(v["courses"])} şube, {len(v["m"])} ders saati',
               file=sys.stderr)
-    old = data.get('terms', {})
     if args.keep:
         fresh = {**{k: v for k, v in old.items() if k not in fresh}, **fresh}
     # Boş dönemi (henüz yayımlanmamış) eski dolu veriyle ezme.
