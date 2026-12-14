@@ -82,7 +82,6 @@ Every version of BOUN Intelligence and what changed in it. The data itself (sche
 - New page: ÇAP, minor and internal transfer applications, with announcements, deadlines and official PDFs.
 - New page: shuttle times, with the next departure from each campus.
 - Mobile tab bar with the most used pages, plus a tile menu for all pages.
-- Anonymous visitor counts with Cloudflare Web Analytics.
 
 ## v1.2 (December 2026)
 

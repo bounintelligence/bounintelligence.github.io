@@ -2,89 +2,82 @@
 
 https://bounintelligence.github.io
 
-An open-source helper site for Boğaziçi University students, built by Ömer Cem Batırel.
+An open-source all-in-one toolkit for Boğaziçi University students, built by Ömer Cem Batırel.
+
+This site is not official and is not affiliated with Boğaziçi University. For important issues, please double-check https://registration.bogazici.edu.tr (OBİKAS) and the official Boğaziçi announcement pages.
 
 ## Why I built this
 
-A few things kept annoying me at school. Picking courses every semester meant jumping between the registration schedule, prerequisite pages and old exam folders. Finding an empty classroom to jump on a voice call between classes was mostly guesswork. Researching Erasmus and Exchange schools took days of reading PDFs. Keeping track of announcements for double majors (ÇAP), minors (yan dal) and internal transfers (yatay geçiş) meant checking several pages every week. And the school's own GPA calculator was broken.
-
-The data to answer all of these questions already exists. It is just spread across many different Boğaziçi pages, in many formats, and most of it is hard to search. I wanted one place that pulls it together, keeps itself up to date, and stays fast on a phone. I made it open source so that it could be useful to my friends and to anyone else at Boğaziçi, and so that anyone can check how it works.
-
-The site is not official. For anything that really matters, always double-check OBİKAS and the official page that the site links to.
+I was using many different tools at school, and I wanted to bring them together in one open-source site that everyone can use. Seeing every source for course selection in one place was hard, and so was finding an empty classroom. Researching Erasmus and Exchange schools took a long time. Following announcements was hard too, because every office has its own page. I wanted to gather all of this in one place.
 
 ## What's inside
 
-**Empty Classrooms.** You pick a day, a time range and a campus, and the site lists the rooms that are free, with the time each room fills up next. I set it up around the way I actually look for a room: first the day, then the hours I need, then the campus I am on. During finals, regular classes are over, so the site stops using the weekly schedule and uses the final exam schedule instead. It reads the academic calendar to know when the semester starts and ends, so nobody has to switch this by hand.
+**Empty Classrooms.** You pick a day, and the site lists the rooms that are free, with the time each room fills up next. You can filter by campus and hours.
 
-**Classrooms.** If you already have a room in mind, you can search by room and see its full weekly schedule. This is useful when you want the same room at the same hour every week.
+**Classrooms.** You can search by room and see the room's weekly class schedule.
 
-**Instructors.** Each instructor page shows their weekly schedule, the courses they teach this semester, their office and e-mail, and a link to their Boğaziçi Çim page. I also pulled every semester of the registration archive back to 2019–20, so each page lists every course the instructor has taught and when. Instructors who no longer teach still get a page with their past courses.
+**Instructors.** You can see instructors' weekly schedules, their e-mail and office. I also added relevant links, such as their Boğaziçi Çim page.
 
-**Courses.** One search box looks through both the fall and spring catalogs at the same time, and every result is tagged with the terms it is offered in. A course page has the catalog description, the final exam date, time and rooms, the syllabus, all sections, the prerequisites and the courses it unlocks. Each section links to its live quota page on registration. It says when the course is usually offered (fall, spring or both), and has a term-by-term list of who taught it since 2019–20, where every name links to the instructor's page. If someone shared past exams or notes for the course on Bounot or NoteKnock, they are linked at the bottom.
+**Courses.** You can see a short description of each course, its prerequisites and co-requisites, and its sections. You can also see who taught the course in each past semester. If past exams or notes for the course were shared on https://www.bounot.com or https://noteknock.com.tr, I tried to link them as well.
 
-**Course Planner.** This is the heart of the project. I added every filter I could think of and wanted to use myself:
+**Course Planner.** I kept going back and forth between Course List Planner, the Search Course page and BOUN Course Planner (https://kilicbaran.github.io/boun-course-planner/). I wanted to add filters to the course list, so that I could filter it easily and find suitable courses quickly. I also wanted to bring scattered information together in one place: the syllabus, the course quota, the prerequisites, the required courses and where the class is held. I think it really speeds up finding courses and putting together different plan drafts, and I think it is the heart of this site.
 
-- Search by course code, course name or instructor, and filter by department code or level.
-- Select hours right on the calendar (click a cell, drag, or click a day or hour header) and choose how they are used: courses that touch the selection, courses fully inside it, or courses that avoid it completely. The last one is for days like "I don't want anything at 9 a.m."
-- An "All filters" menu: only courses with a syllabus, only HSS courses (from the HSS lists registration publishes every semester), courses without prerequisites, and one or more campuses. LAB and P.S. sessions in the time filter, hiding courses that clash with your plan and hiding courses without a set time are there too.
-- Type a department code and open that department's semester-by-semester curriculum, with the courses offered this semester marked. The Courses page has the same button when you pick a department.
-- Star candidate courses, and the planner generates every clash-free combination of their sections, LABs and P.S.s. It ranks them by the fewest days on campus and the fewest gaps. You can keep your current plan fixed, stay inside the hours you selected, and choose days you want completely free.
-- Warnings for overlapping classes, two finals on the same day, and back-to-back classes on different campuses, because ten minutes is not enough to get from South Campus to Hisar.
-- Every class shows its campus on the calendar, and you can resize the panels and the calendar height.
-- Several plans side by side (Plan A, Plan B and so on), each course's syllabus, prerequisites and past exams opened right inside the planner, and a one-click copy of your course list.
+**GPA Calculator.** The GPA calculator on registration works very badly while final grades come in. Grades are uploaded late, and a course can still count as an F for a day even after its grade is entered. This is a simple GPA calculator. You paste the Academic Records page from registration, and you can see your GPA for past semesters, this semester and next semester by changing different grades. Ready-made department and semester curricula are included too.
 
-The planner started from a draft by Ömer Faruk Fidan, and I built the rest on top of it.
+**Shuttle Times.** Pick the campus you are at and where you are going, and you quickly see the times of that shuttle.
 
-**GPA Calculator.** Copy and paste the Academic Records page from registration.bogazici.edu.tr (OBİKAS), or upload a screenshot of it, and the calculator reads every semester, course, credit and grade by itself. It follows the university's regulation: for a repeated course only the last grade counts, and a P (pass) grade counts toward your completed credits but not toward your average. Courses that have no grade yet, from the semester in progress, are moved into this semester's plan so you can pick the grade you expect. You can also change past grades to try different scenarios. You can also add this semester and any number of future semesters, either course by course or by picking a semester from your department's curriculum, and see your GPA at the end of each one and the average you need to reach a target GPA. Your transcript never leaves your browser. The screenshot is read on your own device too.
+**Meals.** The campus app already shows the meals, but I wanted them on the site too for quick access. You can see the meals served on different days.
 
-**Meals.** Pick your campus and the site says what is being served right now and until when, or what comes next. Below that is the day's breakfast, lunch and dinner, with normal, vegan and packed menus, calories, and the ingredients when you tap a dish. You can look ahead to any day of the month, and a table shows every campus's weekday and weekend hours.
+**Calendar and Announcements.** An interface that regularly pulls the school's different announcement pages and lets you filter and search them.
 
-**Shuttle Times.** Pick the campus you are at, and the site shows every shuttle leaving from there and how many minutes until the next one.
+**ÇAP, Minor and Internal Transfer.** The announcements and requirements for double majors (ÇAP), minors (yan dal) and internal transfers (yatay geçiş). I also added the direct phone numbers and e-mail addresses of the people you can contact.
 
-**Calendar and Announcements.** The academic calendar as a monthly grid, plus announcements from many university offices in a single list, each linking to the original page. A search box at the top finds a specific announcement or calendar date.
+**Erasmus/Exchange.** International Office announcements and the school's Exchange and Erasmus partner schools, with filters. For each school I tried to add its QS and Times Higher Education world rankings, its quota, how many students went there in past years and with what scores, the cost of living, scholarship and housing information, and any extra language requirements. I also summarized the stories on https://www.bounpassport.com for the schools that have one and added them to the site.
 
-**ÇAP, Minor and Internal Transfer.** Current application announcements with their dates and official PDFs. The site also reads the official quota and requirements PDFs and turns them into program-by-program tables. If you select your major, it shows the double majors you can apply to. If you enter your GPA, it marks the programs where you meet the requirement.
+## Keeping it up to date and how it works
 
-**Erasmus/Exchange.** International Office announcements and every Exchange and Erasmus partner school, with filters for ranking, country, department and language. Specialised schools that are not in the overall QS or THE rankings show their subject ranking instead, such as Bocconi's place in QS Business & Management. Each school shows housing, cost of living, the scores of students placed there in past years, and short summaries of BOUN Passport stories with links.
-
-## Keeping it up to date
-
-All of this updates itself. A Python script, `boun_refresh.py`, runs on GitHub Actions every morning. It pulls the course schedule, finals, prerequisites, calendar, shuttle times and notes from the sources below. Announcements and the ÇAP, minor and transfer PDFs are checked every two hours. Course descriptions, curricula and syllabus links are refreshed every Monday. When a new semester opens, its instructors are added to the history automatically.
-
-I keep working on it, adding new filters and new data whenever I or my friends need something. Ideas and bug reports are welcome on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues). Every version and what changed in it is listed in [CHANGELOG.md](CHANGELOG.md).
-
-## How it works
-
-There is no server. `index.html` holds the page layout, the styles and most of the data as a JSON block. `app.js` holds all of the interface code. Course descriptions and past instructor data live in `veri/`, one small file per department, and a file is only downloaded when you open a course or instructor page that needs it. That keeps the first load light. The site is hosted on GitHub Pages. A plain-language walkthrough of how everything works, including where each piece of data comes from, is in [how-it-works.md](how-it-works.md).
+A Python script runs on GitHub Actions and pulls the relevant information. You can find how it works in [how-it-works.md](how-it-works.md).
 
 ## Data sources
 
-Everything comes from public pages. Only the information shown on the site is stored. Files such as notes and PDFs are linked, never downloaded or re-hosted.
+I've pulled the data from public pages. Files such as notes and PDFs are linked, so they take you to the other site.
 
-- Course schedule, rooms and sections: https://registration.boun.edu.tr/scripts/schdepsel.asp. The instructor history comes from the same page's archive, back to 2019–20.
+- Course schedule, rooms, sections and the instructor history: https://registration.boun.edu.tr/scripts/schdepsel.asp
 - List of semesters: https://registration.bogazici.edu.tr/buis/general/schedule.aspx
 - Final exam schedule: https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.aspx
 - Prerequisites: https://registration.bogazici.edu.tr/requisiteframe.htm
-- Syllabi: the course description ("Desc.") pages on registration. Only the link to the file is kept.
-- HSS course lists: the PDFs in the Announcements box of https://registration.bogazici.edu.tr/buis/Login.aspx
-- Course descriptions and department curricula: the program pages at https://bogazici.edu.tr/tr/pages/lisans-programlari/301 and https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302
+- Syllabi: the course description ("Desc.") pages on https://registration.boun.edu.tr
+- HSS course lists: https://registration.bogazici.edu.tr/buis/Login.aspx
+- Course descriptions and department curricula: https://bogazici.edu.tr/tr/pages/lisans-programlari/301 and https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302
 - Academic calendar: https://akademiktakvim.bogazici.edu.tr
-- Announcements: the announcement pages of bogazici.edu.tr and of the Registrar's Office, International Relations, SKS, Dormitories, YADYOK, Library, IT, Medical Center and Sports units. Only the title, date and link are kept.
+- Announcements:
+  - https://bogazici.edu.tr/tr/announcements
+  - https://oidb.bogazici.edu.tr/tr/announcements
+  - https://intl.bogazici.edu.tr/en/announcements
+  - https://sks.bogazici.edu.tr/tr/announcements
+  - https://yurtlar.bogazici.edu.tr/tr/announcements
+  - https://yadyok.bogazici.edu.tr/tr/announcements
+  - https://library.bogazici.edu.tr/tr/announcements
+  - https://bilgiislem.bogazici.edu.tr/tr/announcements
+  - https://mediko.bogazici.edu.tr/tr/announcements
+  - https://sporsube.bogazici.edu.tr/tr/announcements
 - ÇAP, minor and internal transfer: https://bogazici.edu.tr/tr/announcements and https://adaylar.bogazici.edu.tr
 - Shuttle times: https://mekik.bogazici.edu.tr
 - Meals and cafeteria hours: https://yemekhane.bogazici.edu.tr
-- Instructor e-mails and offices: department pages, https://avesis.bogazici.edu.tr and the bogazici.edu.tr staff pages.
-- Past exams and notes: https://www.bounot.com and https://noteknock.com.tr. Only the title, course code and link are kept.
-- Erasmus/Exchange stories: https://www.bounpassport.com, as short summaries with links.
-- Instructor and course reviews: https://bogazicicim.com is only linked. No data is taken from it.
-- Visitor counts: Cloudflare Web Analytics, which uses no cookies and collects no personal data.
+- Instructor e-mails and offices: department pages, https://avesis.bogazici.edu.tr, the bogazici.edu.tr staff pages and the syllabi on registration
+- Past exams and notes: https://www.bounot.com and https://noteknock.com.tr
+- Erasmus/Exchange partner lists: https://intl.bogazici.edu.tr
+- University rankings: https://www.topuniversities.com/world-university-rankings and https://www.timeshighereducation.com/world-university-rankings
+- Cost of living: https://livingcost.org and https://www.numbeo.com/cost-of-living/
+- Erasmus/Exchange stories: https://www.bounpassport.com
+- Instructor and course reviews: https://bogazicicim.com (only linked)
 
 ## Removal requests
 
-If something about you appears on the site and you would like it removed or corrected, please open an issue on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues). I will take it down as soon as I can.
+On the site, I especially tried to link to note sites and past exam sites instead of copying them. Some of these sites have memberships or paid notes, and I did not want to bring their PDFs and details onto this site, especially from sites with a membership system. I understand the owners of these sites. That is why I only link to them: when you click, the note opens on their own site, whether it is a paid note or something only the school's students can access. But if you would like something removed, let me know on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues), and I will try to remove it as soon as possible.
 
 ## Thanks
 
-- The course planner started from Ömer Faruk Fidan's "Ders Planlayıcı" draft.
-- The empty classroom search and the way the schedule is scraped build on [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik).
-- The Erasmus/Exchange stories come from [BOUN Passport](https://www.bounpassport.com).
+- I would like to thank Ömer Faruk Fidan for the "Ders Planlayıcı" draft that the course planner started from.
+- I built the empty classroom search on top of [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik).
+- I would like to thank Muhammed Polat for [BOUN Passport](https://www.bounpassport.com), where the Erasmus/Exchange stories come from.
