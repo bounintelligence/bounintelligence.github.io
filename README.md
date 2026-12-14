@@ -74,10 +74,10 @@ I've pulled the data from public pages. Files such as notes and PDFs are linked,
 
 ## Removal requests
 
-On the site, I especially tried to link to note sites and past exam sites instead of copying them. Some of these sites have memberships or paid notes, and I did not want to bring their PDFs and details onto this site, especially from sites with a membership system. I understand the owners of these sites. That is why I only link to them: when you click, the note opens on their own site, whether it is a paid note or something only the school's students can access. But if you would like something removed, let me know on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues), and I will try to remove it as soon as possible.
+On the site, I especially tried to link to note sites and past exam sites instead of copying them. Some of these sites have memberships or paid notes, and I did not want to bring their PDFs and details onto this site, especially from sites with a membership system. When you click, the note opens on their own site, whether it is a paid note or something only the school's students can access. But if you would like something removed, let me know on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues), and I will try to remove it as soon as possible.
 
 ## Thanks
 
 - I would like to thank Ömer Faruk Fidan for the "Ders Planlayıcı" draft that the course planner started from.
 - I built the empty classroom search on top of [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik).
-- I would like to thank Muhammed Polat for [BOUN Passport](https://www.bounpassport.com), where the Erasmus/Exchange stories come from.
+- I would like to thank Muhammet Polat for [BOUN Passport](https://www.bounpassport.com), where the Erasmus/Exchange stories come from.
