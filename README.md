@@ -76,7 +76,7 @@ I've pulled the data from public pages. Files such as notes and PDFs are linked,
 
 ## Removal requests
 
-For past exams and notes, I chose to send you to the original site instead of uploading the PDFs here, embedding them, or copying their details onto this site. Some of them need a school e-mail address, a membership or a purchase, so they always open on their own site.
+For past exams and notes, I chose to send you to the original site instead of uploading the PDFs here, embedding them, or copying their details onto this site, because some of them need a school e-mail address, a membership or a purchase.
 
 If you would like something removed, let me know on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) and I will remove it as soon as possible.
 
