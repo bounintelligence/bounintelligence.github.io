@@ -76,7 +76,9 @@ I've pulled the data from public pages. Files such as notes and PDFs are linked,
 
 ## Removal requests
 
-On the site, I especially tried to link to note sites and past exam sites instead of copying them. Some of these sites have memberships or paid notes, and I did not want to bring their PDFs and details onto this site, especially from sites with a membership system. When you click, the note opens on their own site, whether it is a paid note or something only the school's students can access. But if you would like something removed, let me know on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues), and I will try to remove it as soon as possible.
+For past exams and notes, I chose to send you to the original site instead of uploading the PDFs here, embedding them, or copying their details onto this site. Some of them need a school e-mail address, a membership or a purchase, so they always open on their own site.
+
+If you would like something removed, let me know on [GitHub Issues](https://github.com/bounintelligence/bounintelligence.github.io/issues) and I will remove it as soon as possible.
 
 ## Thanks
 
