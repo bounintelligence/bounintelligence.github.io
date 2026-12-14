@@ -15,8 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 80
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # ref: main → sıradaki çalışma, önceki çalışmanın az önce attığı commit'in üstünden başlar
+      # (zamanlanmış çalışma kuyruğa girdiği andaki commit'e sabitlenmesin).
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: PDF okuyucuyu kur
@@ -42,4 +46,5 @@ jobs:
           git config user.email "boun-intelligence-bot@users.noreply.github.com"
           git add index.html veri
           git diff --cached --quiet || git commit -m "BOUN Intelligence"
-          git push
+          # Bu arada başka biri push ettiyse onun üstüne al ve tekrar dene.
+          git push || { git pull --rebase --quiet origin main && git push; }
