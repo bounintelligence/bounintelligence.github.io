@@ -1947,7 +1947,7 @@ function renderPlanner(view, _arg, _q, m) {
         <div class="dconf"><label class="toggle"><input type="checkbox" id="pl-dConfOn"${DOPT.conf ? " checked" : ""}> Çakışmaya izin ver</label>
           <select id="pl-dConf" class="inp" aria-label="En fazla çakışma">${[1, 2, 3].map(v => opt(v, `en fazla ${v} saat`, DOPT.confMax)).join("")}</select></div>
       </div>
-      <button class="btn fmorebtn" id="pl-dMore" type="button" aria-expanded="${DOPT.open}">Tüm filtreler${n ? ` <b>${n}</b>` : ""} <span aria-hidden="true">▾</span></button>
+      <button class="btn fmorebtn" id="pl-dMore" type="button" aria-expanded="${DOPT.open}">Tüm filtreler${n ? ` <b>${n}</b>` : ""} <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div class="dfil"${DOPT.open ? "" : " hidden"}>
         <div><div class="gl">Dağılım</div><div class="seg"><button type="button" data-spread="0" aria-pressed="${!DOPT.spread}">Dersleri az güne topla</button><button type="button" data-spread="1" aria-pressed="${DOPT.spread}">Her güne yay</button></div></div>
         <div class="dfrow">
@@ -1956,7 +1956,7 @@ function renderPlanner(view, _arg, _q, m) {
         </div>
         <label class="toggle"><input type="checkbox" id="pl-dHop"${DOPT.noHop ? " checked" : ""}> Arka arkaya farklı kampüste ders olmasın</label>
         <div><div class="gl">Bölümümün alabildiği section'lar</div>
-          <div class="dfrow">
+          <div class="dstack">
             <select id="pl-dDept" class="inp" aria-label="Bölüm"${QD ? "" : " disabled"}><option value="">Bölüm fark etmez</option>${(QD?.d ?? []).map(n => opt(n, esc(deptTitle(n)), DOPT.dept)).join("")}</select>
             <select id="pl-dElig" class="inp" aria-label="Uygunluk"${QD && DOPT.dept ? "" : " disabled"}>${opt("ok", "Doğrudan alabildiklerim", DOPT.elig)}${opt("okc", "Hoca onayıyla alabildiklerim de", DOPT.elig)}</select>
           </div>
