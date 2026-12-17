@@ -618,7 +618,7 @@
   .planner .hint{font-size:12.5px;color:var(--muted)}
   .planner .termnote{margin:0 0 12px;line-height:1.45}
   .planner .reqd{font-weight:700;color:var(--text)}
-  .planner .cal{display:grid;grid-template-columns:62px repeat(6,1fr);background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;user-select:none}
+  .planner .cal{display:grid;grid-template-columns:62px repeat(6,1fr);min-width:var(--calmin,0);background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;user-select:none}
   .planner .dh{height:36px;display:flex;align-items:center;justify-content:center;font-weight:700;border-bottom:1px solid var(--line);border-left:1px solid var(--line2);cursor:pointer}
   .planner .dh:hover{background:var(--blue-t)}
   .planner .corner{border-bottom:1px solid var(--line)}
@@ -630,7 +630,10 @@
   .planner .day{position:relative;display:grid;grid-template-rows:repeat(14,var(--row));border-left:1px solid var(--line2)}
   .planner .cell{border-top:1px solid var(--line2);cursor:crosshair}
   .planner .cell:hover{background:var(--line2)}
-  .planner .cell.sel{background:var(--amber-t);box-shadow:inset 3px 0 0 var(--amber)}
+  /* Seçili saat: koyu taralı katman, derslerin de üstünde kalır; tıklamalar alttaki güne geçer (cellAt koordinata bakar). */
+  .planner{--hatch:color-mix(in srgb,var(--text) 48%,transparent)}
+  .planner .cell.sel{position:relative;z-index:3;pointer-events:none;background:repeating-linear-gradient(135deg,var(--hatch) 0 2.5px,transparent 2.5px 8px);box-shadow:inset 0 0 0 1.5px var(--hatch)}
+  .planner .legend .hatch::before{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 5px)!important;box-shadow:inset 0 0 0 1px var(--hatch)}
   .planner .cell.lunch{background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(0,0,0,.018) 6px 7px)}
   .planner .blk{position:absolute;border-radius:6px;padding:3px 5px 3px 7px;font-size:11.5px;line-height:1.2;overflow:hidden;cursor:crosshair;border-left:4px solid;box-shadow:0 1px 0 rgba(0,0,0,.06)}
   .planner .blk b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -723,7 +726,7 @@
     .planner .psplit, .planner .phsplit { display: none; }
     .planner .left { height: 70vh; }
     .planner .center { padding: 12px 8px 18px; overflow-x: auto; }
-    .planner .cal { min-width: 560px; }
+    .planner .cal { min-width: max(560px, var(--calmin, 0px)); }
     .planner .calhead { flex-direction: column; align-items: flex-start; }
     .planner .calhead .hint { text-align: left; }
   }
@@ -1144,7 +1147,7 @@
     html.planpage .planner .papp, .planner .papp { display: block; height: auto !important; min-height: 0; overflow: visible; border: 0; }
     .planner .papp > .left, .planner .papp > .center, .planner .papp > .right { display: none; height: auto !important; overflow: visible; border: 0; }
     .planner .papp[data-m="left"] > .left { display: flex; }
-    .planner .papp[data-m="center"] > .center { display: block; }
+    .planner .papp[data-m="center"] > .center { display: block; overflow-x: auto; }
     .planner .papp[data-m="right"] > .right { display: block; }
     .planner .left .results { overflow: visible; flex: none; }
   }
@@ -1290,8 +1293,8 @@
           <label>Seçili saatlere göre</label>
           <div class="seg" role="group" aria-label="Eşleşme türü">
             <button id="pl-mAny" type="button" aria-pressed="true">Seçime değen</button>
-            <button id="pl-mAll" type="button" aria-pressed="false">Tamamen içinde</button>
             <button id="pl-mNone" type="button" aria-pressed="false" title="Seçtiğin saatlere hiç dokunmayan dersler (ör. 09:00'u seç, sabah 9 dersi olmayanlar kalsın)">Seçime değmeyen</button>
+            <button id="pl-mAll" type="button" aria-pressed="false">Tamamen içinde</button>
           </div>
         </div>
 
@@ -1345,7 +1348,7 @@
       </div>
       <div class="cal" id="pl-cal"></div>
       <div class="legend">
-        <span style="--c:var(--amber-t);">Filtre için seçili saat</span>
+        <span class="hatch">Filtre için seçili saat</span>
         <span style="--c:var(--red);">Çakışan ders</span>
         <span class="dash">Listede üzerine geldiğin dersin önizlemesi</span>
         <span style="--c:var(--amber);">Arka arkaya farklı kampüs</span>
@@ -1368,6 +1371,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=4ce290f6cc"></script>
+<script src="app.js?v=97499a0a52"></script>
 </body>
 </html>

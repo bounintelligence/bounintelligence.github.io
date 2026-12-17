@@ -1667,6 +1667,8 @@ function renderPlanner(view, _arg, _q, m) {
     const width = {};
     for (const [d] of DAYS) { const bs = blocks.filter(b => b.d === d); if (bs.length) { layoutDay(bs); width[d] = Math.max(...bs.map(b => b.cols)); } }
     $("cal").style.gridTemplateColumns = "62px " + DAYS.map(([d]) => { const n = width[d] || 1; return n > 1 ? `minmax(${n * 74}px, ${1 + (n - 1) / 2}fr)` : "minmax(52px, 1fr)"; }).join(" ");
+    // Takvim en az sütunların toplamı kadar geniş olsun ki taşan günler kesilmesin, orta panel yatay kaysın.
+    $("cal").style.setProperty("--calmin", 64 + DAYS.reduce((s, [d]) => { const n = width[d] || 1; return s + (n > 1 ? n * 74 : 52); }, 0) + "px");
     for (const [d] of DAYS) {
       const bs = blocks.filter(b => b.d === d); if (!bs.length) continue;
       const col = root.querySelector(`#pl-cal .day[data-d="${d}"]`);
