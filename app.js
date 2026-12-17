@@ -1239,7 +1239,7 @@ function renderPlanner(view, _arg, _q, m) {
   const F_DEFAULT = { useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, elig: "" };
 
   // ---------- Bölümüm: şubeyi bölümüm alabilir mi (registration kontenjan sayfasından, sadece lisans satırları) ----------
-  // veri/kota/<dönem>.json = { d: [bölüm adları], s: { şube: [[bölüm sırası (-1 = ALL), statü U/G/O, durum u/c/0]] } }
+  // veri/kota/<dönem>.json = { d: [bölüm adları], s: { şube: [[bölüm sırası (-1 = ALL), statü U/A/G/O, durum u/c/0]] } }
   // Durum: 'ok' bölümüne ya da herkese kota var · 'c' hoca onayıyla · 'no' bölümüne kota yok · null bilinmiyor (veri yok)
   let QD = null, myDept = store.get('bi-mydept') || '';
   const deptTitle = n => n.toLocaleLowerCase('en').replace(/\b(\w)(\w*)/g, (w, a, b) => /^(and|of|in|for|the)$/.test(w) ? w : a.toUpperCase() + b);
@@ -1247,7 +1247,7 @@ function renderPlanner(view, _arg, _q, m) {
     const rows = QD?.s[s.id];
     if (!myDept || !rows) return null;
     if (!rows.length) return 'ok';   // bölüm kotası tablosu yok: kısıt yok
-    const me = QD.d.indexOf(myDept), U = rows.filter(r => r[1] === 'U');
+    const me = QD.d.indexOf(myDept), U = rows.filter(r => r[1] === 'U' || r[1] === 'A');   // lisans ya da bütün statüler
     const k = i => U.find(r => r[0] === i)?.[2];
     const mine = k(me), all = k(-1);
     if (mine === 'u' || all === 'u') return 'ok';

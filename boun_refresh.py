@@ -1289,7 +1289,8 @@ class NoSuchSection(Exception):
 def parse_dept_quota(page):
     """Şubenin kontenjan sayfası -> [[bölüm, statü, durum]]. Sayılar alınmaz (canlı sayfaya link veriliyor):
     durum 'u' = kotası var (Unlimited ya da > 0), 'c' = hoca onayıyla (Consent Of Instructor), '0' = kota 0.
-    Statü 'U' lisans, 'G' lisansüstü (MASTER, PHD, ÖZEL MASTER...), 'O' özel lisans öğrencisi. Bölüm "ALL" = bütün bölümler.
+    Statü 'U' lisans, 'A' bütün statüler (sayfada "ALL"), 'G' lisansüstü (MASTER, PHD, ÖZEL MASTER...), 'O' özel lisans
+    öğrencisi (OZELLISANS). Bölüm "ALL" = bütün bölümler.
     Bölüm kotası tablosu yoksa [] (kısıt yok). Şube yoksa NoSuchSection; beklenmeyen sayfa (uyarı, hata) ValueError.
     (Lisansüstü şubelerin sayfasında "Max. Classroom Capacity" satırı yok; geçerli sayfa "..., if any, for <şube>" başlığından anlaşılır.)"""
     if 'No Such Course' in page:
@@ -1305,21 +1306,23 @@ def parse_dept_quota(page):
         if len(c) < 3 or not c[0]:
             continue
         st, q = c[1].upper(), c[2].lower()
-        rows.append([c[0].upper(), 'U' if st == 'UNDERGRADUATE' else 'O' if 'LISANS' in st else 'G',   # OZELLISANS: özel öğrenci; MASTER, PHD...: lisansüstü
+        rows.append([c[0].upper(), 'U' if st == 'UNDERGRADUATE' else 'A' if st == 'ALL' else 'O' if 'LISANS' in st else 'G',
                      'c' if 'consent' in q else 'u' if 'unlimited' in q or (q.isdigit() and int(q) > 0) else '0'])
     return rows
 
 
-def fetch_dept_quotas(term, codes, old=None, workers=8):
-    """Bütün şubelerin bölüm kontenjanları: {'d': [bölüm adları], 's': {şube: [[bölüm sırası (-1 = ALL), statü, durum]]}}.
-    Okunamayan şubede eski kayıt korunur. (sonuç, okunamayan, "No Such Course" sayısı) döner.
-    Registration üst üste 30 şubede cevap vermezse (engel, bakım) ya da ilk 60 şubenin hiçbiri yoksa (dönemin kontenjanları
-    henüz yayımlanmamış) tarama bırakılır: çalışma uzamaz, kalan şubeler eski kayıtlarıyla kalır."""
+def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6):
+    """Şubelerin bölüm kontenjanları: {'d': [bölüm adları], 's': {şube: [[bölüm sırası (-1 = ALL), statü, durum]]}}.
+    Sadece todo'daki şubeler istenir (verilmezse hepsi); diğerleri ve okunamayanlar eski kayıtlarıyla kalır.
+    (sonuç, okunamayan, registration'da olmayan, süre/engel yüzünden sonraya kalan) sayılarını döner.
+    Durur: registration üst üste 30 şubede cevap vermezse (engel, bakım), ilk 60 şubenin hiçbiri yoksa (dönemin
+    kontenjanları henüz yayımlanmamış) ya da süre (deadline) dolarsa. Kalanlar sonraki çalışmada tamamlanır."""
+    todo = list(codes if todo is None else todo)
     streak, ok, gone = [0], [0], [0]
 
     def one(code):
-        if streak[0] >= 30 or (gone[0] >= 60 and not ok[0]):
-            return code, None
+        if streak[0] >= 30 or (gone[0] >= 60 and not ok[0]) or (deadline and time.time() > deadline):
+            return code, 'later'
         for i in range(3):
             try:
                 rows = parse_dept_quota(get(quota_page_url(term, code)))
@@ -1335,14 +1338,56 @@ def fetch_dept_quotas(term, codes, old=None, workers=8):
         streak[0] += 1
         return code, None
     with ThreadPoolExecutor(workers) as ex:
-        res = list(ex.map(one, codes))
+        res = dict(ex.map(one, todo))
     oldn = (old or {}).get('d', [])
     olds = {c: [[oldn[i] if i >= 0 else 'ALL', st, k] for i, st, k in rows] for c, rows in (old or {}).get('s', {}).items()}
-    got = {c: rows if rows is not None else olds.get(c) for c, rows in res if rows != 'gone'}
-    names = sorted({r[0] for rows in got.values() if rows for r in rows if r[0] != 'ALL'})
+    got = {}
+    for c in codes:
+        r = res.get(c, 'later')
+        if r == 'gone':
+            continue                      # şube kapanmış ya da dönem yayımlanmamış: kayıt tutulmaz
+        rows = olds.get(c) if r in (None, 'later') else r
+        if rows is not None:
+            got[c] = rows
+    names = sorted({r[0] for rows in got.values() for r in rows if r[0] != 'ALL'})
     idx = {n: i for i, n in enumerate(names)}
-    out = {c: [[idx.get(n, -1), st, k] for n, st, k in rows] for c, rows in sorted(got.items()) if rows is not None}
-    return {'d': names, 's': out}, sum(1 for _, r in res if r is None), sum(1 for _, r in res if r == 'gone')
+    out = {c: [[idx.get(n, -1), st, k] for n, st, k in rows] for c, rows in sorted(got.items())}
+    vals = list(res.values())
+    return {'d': names, 's': out}, vals.count(None), vals.count('gone'), vals.count('later')
+
+
+def update_dept_quotas(vdir, fresh, full=False, budget=20 * 60):
+    """veri/kota/<dönem>.json: full (pazartesi) ise bütün şubeler yeniden okunur, diğer günler sadece kaydı olmayanlar
+    (önceki çalışmada okunamayan ya da sonraya kalan şubeler, yeni açılan dönem). Bütün dönemler için toplam süre
+    budget saniyeyle sınırlı: çalışma hiçbir zaman workflow'un zaman aşımına düşmez. Biten dönemin dosyası silinir."""
+    deadline = time.time() + budget
+    for k, v in fresh.items():
+        codes = list(v.get('courses', {}))
+        if not codes:
+            continue
+        f = quota_file(vdir, k)
+        try:
+            old = json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
+        except Exception:
+            old = None
+        todo = codes if full or not old else [c for c in codes if c not in old.get('s', {})]
+        if not todo:
+            print(f'  {k}: bölüm kontenjanları tamam ({len(old["s"])} şube)', file=sys.stderr)
+            continue
+        try:
+            q, failed, gone, later = fetch_dept_quotas(k, codes, todo, old, deadline)
+        except Exception as e:
+            print(f'  {k}: bölüm kontenjanları okunamadı ({e}); eski dosya korunuyor', file=sys.stderr)
+            continue
+        if q['s']:   # hiç veri yoksa (henüz yayımlanmamış) dosya yazılmaz: sonraki çalışmada yeniden denenir
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        print(f'  {k}: bölüm kontenjanları {len(q["s"])}/{len(codes)} şube ({len(todo)} istendi'
+              + (f', {failed} okunamadı' if failed else '') + (f', {gone} registration\'da yok' if gone else '')
+              + (f', {later} sonraki çalışmaya' if later else '') + ')', file=sys.stderr)
+    for f in (vdir / 'kota').glob('*.json') if (vdir / 'kota').exists() else []:
+        if f.stem.replace('-', '/', 1) not in fresh:
+            f.unlink()   # biten dönem: registration kontenjan sayfalarını siliyor
 
 
 def quota_file(vdir, term):
@@ -1814,24 +1859,8 @@ def main(argv=None):
         else:
             v['syl'] = {c: u for c, u in old.get(k, {}).get('syl', {}).items() if c in v['courses']}
 
-    # Bölüm kontenjanları (planlayıcının "bölümüm alabilir" filtresi): syllabus linkleriyle aynı sıklıkta, dosya veri/kota/.
-    vdir_ = path.parent / 'veri'
-    for k, v in fresh.items():
-        f = quota_file(vdir_, k)
-        if v['courses'] and (args.syllabus or not f.exists()):   # pazartesi, ya da dönem yeni açıldıysa
-            old_q = json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
-            try:
-                q, failed, gone = fetch_dept_quotas(k, list(v['courses']), old_q)
-                if q['s']:   # hiç veri yoksa (henüz yayımlanmamış) dosya yazılmaz: ertesi gün yeniden denenir
-                    f.parent.mkdir(parents=True, exist_ok=True)
-                    f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-                print(f'  {k}: bölüm kontenjanları {len(q["s"])} şube' + (f', {failed} okunamadı' if failed else '')
-                      + (f', {gone} şube registration\'da yok (kontenjanlar yayımlanmamış olabilir)' if gone else ''), file=sys.stderr)
-            except Exception as e:
-                print(f'  {k}: bölüm kontenjanları okunamadı ({e}); eski dosya korunuyor', file=sys.stderr)
-    for f in (vdir_ / 'kota').glob('*.json') if (vdir_ / 'kota').exists() else []:
-        if f.stem.replace('-', '/', 1) not in fresh:
-            f.unlink()   # biten dönem: registration kontenjan sayfalarını siliyor
+    # Bölüm kontenjanları (planlayıcının "bölümüm alabilir" filtresi): pazartesi hepsi, diğer günler eksikler; en çok 20 dk.
+    update_dept_quotas(path.parent / 'veri', fresh, full=args.syllabus)
 
     # Hangi dönemin verisi bugün değişti: takip modu bu tarihe bakar.
     tchg = dict(data.get('tchg', {}))
@@ -2020,6 +2049,60 @@ def selftest():
         except exc:
             pass
     assert quota_page_url('2026/2027-2', 'MIS 233.01').endswith('abbr=MIS&code=233&section=01&donem=2026%2F2027-2')
+    # Kontenjan taraması uçtan uca (ağsız, gerçek sayfa biçimleriyle): lisans, lisansüstü, yayımlanmamış şube, uyarı sayfası.
+    def qpage(code, rows):
+        return (f"Quota Information ... Restriction(s), if any, for <strong>{code}</strong> Departmental Quotas:"
+                + ''.join(f"<tr class='schtd'><td><p>{a}&nbsp;</td><td><p>{b}&nbsp;</td><td><p>{c}&nbsp;</td><td><p>0&nbsp;</td></tr>" for a, b, c in rows)
+                + '</tbody></table>')
+    T = '2026/2027-1'
+    pages = {'CMPE 300.01': qpage('CMPE 300.01', [('COMPUTER ENGINEERING', 'UNDERGRADUATE', 'Unlimited')]),
+             'AD 501.01': qpage('AD 501.01', [('MANAGEMENT', 'MASTER', 'Consent Of Instructor'), ('MANAGEMENT', 'OZELLISANS', 'Consent Of Instructor')]),
+             'TRM 223.01': qpage('TRM 223.01', [('ALL', 'UNDERGRADUATE', 'Consent Of Instructor'), ('TOURISM MANAGEMENT', 'UNDERGRADUATE', 'Unlimited')]),
+             'EE 271.02': qpage('EE 271.02', [('ALL', 'ALL', 'Unlimited')]),
+             'HIST 105.01': 'Quota Information No Such Course In This Semester...',
+             'MIS 233.01': '<html>Alert ! Close</html>'}
+    asked = []
+    def fake_get(url, *a, **k):
+        code = next(c for c in pages if quota_page_url(T, c) == url or quota_page_url('2026/2027-2', c) == url)
+        asked.append(code)
+        return pages[code]
+    real_get, real_sleep = globals()['get'], time.sleep
+    globals()['get'], time.sleep = fake_get, (lambda s: None)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            vd = Path(tmp)
+            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}})
+            q = json.loads(quota_file(vd, T).read_text(encoding='utf-8'))
+            named = {c: [[q['d'][i] if i >= 0 else 'ALL', st, k] for i, st, k in rows] for c, rows in q['s'].items()}
+            assert named == {'AD 501.01': [['MANAGEMENT', 'G', 'c'], ['MANAGEMENT', 'O', 'c']],
+                             'CMPE 300.01': [['COMPUTER ENGINEERING', 'U', 'u']], 'EE 271.02': [['ALL', 'A', 'u']],
+                             'TRM 223.01': [['ALL', 'U', 'c'], ['TOURISM MANAGEMENT', 'U', 'u']]}, named
+            # Ertesi gün: sadece kaydı olmayanlar (okunamayan MIS, olmayan HIST) istenir; MIS artık açılıyor.
+            asked.clear()
+            pages['MIS 233.01'] = qpage('MIS 233.01', [('MANAGEMENT INFORMATION SYSTEMS', 'UNDERGRADUATE', 'Unlimited')])
+            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}})
+            q = json.loads(quota_file(vd, T).read_text(encoding='utf-8'))
+            assert sorted(asked) == ['HIST 105.01', 'MIS 233.01'] and 'MIS 233.01' in q['s'] and len(q['s']) == 5, (asked, q)
+            # Pazartesi (full): hepsi yeniden istenir. Süre dolmuşsa hiç istek atılmaz, dosya bozulmaz.
+            asked.clear()
+            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full=True)
+            assert len(asked) == 6, asked
+            asked.clear()
+            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full=True, budget=0)
+            assert not asked and len(json.loads(quota_file(vd, T).read_text(encoding='utf-8'))['s']) == 5
+            # Kontenjanları yayımlanmamış dönem: ~60 istekte bırakılır, dosya yazılmaz.
+            asked.clear()
+            fall = dict.fromkeys(pages)
+            many = {f'HIST {100 + i}.01': None for i in range(200)}
+            for c in many:
+                pages[c] = 'Quota Information No Such Course In This Semester...'
+            update_dept_quotas(vd, {T: {'courses': fall}, '2026/2027-2': {'courses': many}})
+            assert 60 <= len(asked) - 1 <= 80 and not quota_file(vd, '2026/2027-2').exists(), len(asked)   # güzde sadece HIST 105
+            # Biten dönem: dosyası silinir.
+            update_dept_quotas(vd, {'2026/2027-2': {'courses': {}}})
+            assert not quota_file(vd, T).exists()
+    finally:
+        globals()['get'], time.sleep = real_get, real_sleep
     # Eski dönem sayfası: "Quota" sütunu yok, sütunlar başlıktan bulunur.
     old = ('<tr><td>Code.Sec</td><td>Desc.</td><td>Name</td><td>Cr.</td><td>Ects</td><td>Instr.</td><td>Days</td><td>Hours</td>'
            '<td>Course Delivery Method</td><td>Final Exam Location</td><td>Rooms</td><td>Exam</td><td>Sl.</td><td>Required for Dept.(*)</td><td>Departments</td></tr>'

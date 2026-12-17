@@ -13,7 +13,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 120
     steps:
       # ref: main → sıradaki çalışma, önceki çalışmanın az önce attığı commit'in üstünden başlar
       # (zamanlanmış çalışma kuyruğa girdiği andaki commit'e sabitlenmesin).
