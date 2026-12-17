@@ -1215,7 +1215,7 @@ function renderCourseIndex(view, m, missing) {
     const rk = b => !sq ? 0 : squash(b).startsWith(sq) ? 0 : squash(b).includes(sq) ? 1 : 2;
     list.sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en'));
     out.replaceChildren(); add(out,
-      (f || pre) && !list.length ? emptyState('Bu isimde bir ders bulunamadı', 'Dersin kodunu doğru yazdığına emin misin? Ders bu dönemlerde açılmamış da olabilir.') : null,
+      (f || pre) && !list.length ? emptyState('Bu isimde bir ders bulunamadı', 'Dersin kodunu doğru yazdığına emin misin?') : null,
       (f || pre) && !list.length ? null : f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
       (f || pre) && list.length ? h('div', { class: 'list' }, list.slice(0, 200).map(b => {
         const terms = AC.get(b).terms, mm = model(terms.includes(state.term) ? state.term : terms[0]);
@@ -1366,11 +1366,11 @@ function renderPlanner(view, _arg, _q, m) {
   // (bölüm kontenjanları henüz girilmemiş; yeni dönemde şubelerin yarısına yakını böyle) · null bilinmiyor (veri yok)
   let QD = null, myDept = store.get('bi-mydept') || '';
   const deptTitle = n => n.toLocaleLowerCase('en').replace(/\b(\w)(\w*)/g, (w, a, b) => /^(and|of|in|for|the)$/.test(w) ? w : a.toUpperCase() + b);
-  function eligOf(s){
+  function eligOf(s, dept = myDept){
     const rows = QD?.s[s.id];
-    if (!myDept || !rows) return null;
+    if (!dept || !rows) return null;
     if (!rows.length) return 'none';   // tablo boş: "kısıt yok" mu "henüz girilmedi" mi bilinmez, gizlenmez
-    const me = QD.d.indexOf(myDept), U = rows.filter(r => r[1] === 'U' || r[1] === 'A');   // lisans ya da bütün statüler
+    const me = QD.d.indexOf(dept), U = rows.filter(r => r[1] === 'U' || r[1] === 'A');   // lisans ya da bütün statüler
     const k = i => U.find(r => r[0] === i)?.[2];
     const mine = k(me), all = k(-1);
     if (mine === 'u' || all === 'u') return 'ok';
@@ -1821,11 +1821,13 @@ function renderPlanner(view, _arg, _q, m) {
   // Aday derslerin her section'ını ve LAB/P.S. seçeneklerini dener, bütün kombinasyonları tarar (yapay zekâ yok, düz arama).
   // Aynı saat ve kampüs düzenindeki section'lar tek seçenek sayılır, arama küçülür. Çakışma bütçesi (0–3 saat) aşılırsa dal kesilir.
   // Filtreler: en erken başlangıç, en geç bitiş, boş günler, sadece seçili saatler, kampüs geçişi, bölüm uygunluğu.
-  let drafts = [], draftPrev = null, draftMsg = "", draftsShown = 6;
-  const DOPT = { inCells: false, keep: true, freeDays: new Set(), conf: 0, spread: false, minS: 1, maxS: 14, noHop: false, elig: "", open: false };
+  // draftPrev: takvimde kesik çizgiyle gösterilen program (kartın üzerine gelince), draftPin: düğmeyle sabitlenen (dokunmatik ekran).
+  let drafts = [], draftPrev = null, draftPin = null, draftMsg = "", draftsShown = 6;
+  // Botun bölüm seçimi ders listesindeki "Bölümüm"den bağımsız; ilk açılışta oradan başlar, sonra ayrı saklanır.
+  const DOPT = { inCells: false, keep: true, freeDays: new Set(), conf: 0, confMax: 1, spread: false, minS: 1, maxS: 14, noHop: false, elig: "ok", dept: store.get('bi-botdept') ?? myDept, open: false };
   const NODE_LIMIT = 1500000;
   function draftOptions(s){
-    const e = DOPT.elig && myDept ? eligOf(s) : null;
+    const e = DOPT.dept ? eligOf(s, DOPT.dept) : null;
     if (e === "no" || (e === "c" && DOPT.elig === "ok")) return [];
     const ok = ms => ms.every(m => !DOPT.freeDays.has(m.d) && m.s >= DOPT.minS && m.s <= DOPT.maxS && (!DOPT.inCells || !F.cells.size || F.cells.has(key(m.d, m.s))));
     if (!ok(s.meetings)) return [];
@@ -1858,13 +1860,13 @@ function renderPlanner(view, _arg, _q, m) {
     return { days: byDay.size, gaps, maxLoad, hops };
   }
   function generate(){
-    drafts = []; draftPrev = null; draftMsg = ""; draftsShown = 6;
+    drafts = []; draftPrev = draftPin = null; draftMsg = ""; draftsShown = 6;
     const cands = st.cands.filter(c => LIST.some(s => s.code === c));
     if (!cands.length) { draftMsg = "Önce sonuç listesindeki ☆ ile aday ders ekle."; return renderDrafts(); }
     const keepItems = DOPT.keep ? plan().items.filter(i => SEC.has(i.id) && !cands.includes(SEC.get(i.id).code)) : [];
     const fixedMs = keepItems.flatMap(it => itemMeetings(it));
     const fixedCells = fixedMs.map(m => ({ d: m.d, s: m.s, camps: campsOf([m.r]) }));
-    const elR = s => ({ ok: 0, c: 1 }[DOPT.elig && myDept ? eligOf(s) : "ok"] ?? 0);
+    const elR = s => ({ ok: 0, c: 1 }[DOPT.dept ? eligOf(s, DOPT.dept) : "ok"] ?? 0);
     const opts = cands.map(c => {
       const seen = new Map();
       for (const s of LIST.filter(s => s.code === c).sort((a, b) => elR(a) - elR(b)))
@@ -1928,7 +1930,7 @@ function renderPlanner(view, _arg, _q, m) {
     return [...at.values()].filter(x => x.l.length > 1 && x.bot).sort((a, b) => DAYORDER[a.d] - DAYORDER[b.d] || a.s - b.s)
       .map(x => `${DAYNAME[x.d]} ${tStart(x.s)} ${x.l.join(" ↔ ")}`);
   }
-  const draftFilterCount = () => (DOPT.spread ? 1 : 0) + (DOPT.minS > 1 ? 1 : 0) + (DOPT.maxS < 14 ? 1 : 0) + (DOPT.noHop ? 1 : 0) + (DOPT.elig ? 1 : 0) + (DOPT.freeDays.size ? 1 : 0);
+  const draftFilterCount = () => (DOPT.spread ? 1 : 0) + (DOPT.minS > 1 ? 1 : 0) + (DOPT.maxS < 14 ? 1 : 0) + (DOPT.noHop ? 1 : 0) + (DOPT.dept && QD ? 1 : 0) + (DOPT.freeDays.size ? 1 : 0);
   function renderDrafts(){
     const box = $("drafts"); if (!box || !DATA) return;
     const dayBtns = DAYS.map(d => `<button class="chip" data-fd="${d[0]}" aria-pressed="${DOPT.freeDays.has(d[0])}">${d[1]}</button>`).join("");
@@ -1943,7 +1945,7 @@ function renderPlanner(view, _arg, _q, m) {
         <label class="toggle"><input type="checkbox" id="pl-dKeep"${DOPT.keep ? " checked" : ""}> Mevcut programımdaki dersleri koru</label>
         <label class="toggle"><input type="checkbox" id="pl-dCells"${DOPT.inCells ? " checked" : ""}${F.cells.size ? "" : " disabled"}> Sadece takvimde seçili saatleri kullan${F.cells.size ? "" : " (önce saat seç)"}</label>
         <div class="dconf"><label class="toggle"><input type="checkbox" id="pl-dConfOn"${DOPT.conf ? " checked" : ""}> Çakışmaya izin ver</label>
-          <select id="pl-dConf" class="inp"${DOPT.conf ? "" : " disabled"}>${[1, 2, 3].map(v => opt(v, `en fazla ${v} saat`, DOPT.conf || 1)).join("")}</select></div>
+          <select id="pl-dConf" class="inp" aria-label="En fazla çakışma">${[1, 2, 3].map(v => opt(v, `en fazla ${v} saat`, DOPT.confMax)).join("")}</select></div>
       </div>
       <button class="btn fmorebtn" id="pl-dMore" type="button" aria-expanded="${DOPT.open}">Tüm filtreler${n ? ` <b>${n}</b>` : ""} <span aria-hidden="true">▾</span></button>
       <div class="dfil"${DOPT.open ? "" : " hidden"}>
@@ -1953,9 +1955,12 @@ function renderPlanner(view, _arg, _q, m) {
           <label><span class="gl">En geç bitiş</span><select id="pl-dMax" class="inp">${opt(14, "Fark etmez", DOPT.maxS)}${[6, 7, 8, 9].map(s => opt(s, tStart(s + 1), DOPT.maxS)).join("")}</select></label>
         </div>
         <label class="toggle"><input type="checkbox" id="pl-dHop"${DOPT.noHop ? " checked" : ""}> Arka arkaya farklı kampüste ders olmasın</label>
-        <label><span class="gl">Bölümümün alabildiği section'lar${myDept ? ` <small>${esc(myDept)}</small>` : ""}</span>
-          <select id="pl-dElig" class="inp"${myDept ? "" : " disabled"}>${opt("", "Hepsi", DOPT.elig)}${opt("ok", "Sadece doğrudan alabildiklerim", DOPT.elig)}${opt("okc", "Hoca onayıyla alabildiklerim de", DOPT.elig)}</select>
-          ${myDept ? "" : `<span class="empty" style="padding:2px 0 0">Önce soldaki "Tüm filtreler"den bölümünü seç.</span>`}</label>
+        <div><div class="gl">Bölümümün alabildiği section'lar</div>
+          <div class="dfrow">
+            <select id="pl-dDept" class="inp" aria-label="Bölüm"${QD ? "" : " disabled"}><option value="">Bölüm fark etmez</option>${(QD?.d ?? []).map(n => opt(n, esc(deptTitle(n)), DOPT.dept)).join("")}</select>
+            <select id="pl-dElig" class="inp" aria-label="Uygunluk"${QD && DOPT.dept ? "" : " disabled"}>${opt("ok", "Doğrudan alabildiklerim", DOPT.elig)}${opt("okc", "Hoca onayıyla alabildiklerim de", DOPT.elig)}</select>
+          </div>
+          ${QD ? "" : `<div class="empty" style="padding:4px 0 0">${isPast ? "Geçmiş dönemde kontenjan bilgisi yok." : "Bu dönemin bölüm kontenjanları henüz yok."}</div>`}</div>
         <div><div class="gl">Boş kalsın</div><div class="chips">${dayBtns}</div></div>
       </div>
       <button class="btn primary" id="pl-gen" style="margin-top:10px"${st.cands.length ? "" : " disabled"}>Program oluştur</button>
@@ -1966,7 +1971,7 @@ function renderPlanner(view, _arg, _q, m) {
           <div class="ih"><b>${esc(d.name)}</b><span class="meta">${d.days} gün · ${d.gaps} boş saat · ${cr} kr${d.hops ? ` · ${d.hops} kampüs geçişi` : ""}</span></div>
           <div class="meta">${d.sol.map(o => esc(SEC.get(o.id).disp) + Object.keys(o.extras).map(t => ` +${esc(t)}`).join("")).join(" · ")}</div>
           ${d.conf ? `<div class="dclash"><b>${d.conf} saat çakışma</b>${d.clash.slice(0, 3).map(t => `<div>${esc(t)}</div>`).join("")}</div>` : ""}
-          <div class="pbar" style="margin:6px 0 0"><button class="btn small" data-dprev="${i}">${draftPrev === d ? "Önizlemeyi kapat" : "Takvimde gör"}</button><button class="btn small primary" data-dapply="${i}">Yeni plan olarak kaydet</button></div>
+          <div class="pbar" style="margin:6px 0 0"><button class="btn small" data-dprev="${i}">${draftPin === d ? "Önizlemeyi kapat" : "Takvimde gör"}</button><button class="btn small primary" data-dapply="${i}">Yeni plan olarak kaydet</button></div>
         </div>`;
       }).join("")}</div>
       ${drafts.length > draftsShown ? `<button class="btn small" id="pl-dMoreRes" style="margin-top:8px">Daha fazla göster (${drafts.length - draftsShown} program daha)</button>` : ""}`;
@@ -2080,20 +2085,33 @@ function renderPlanner(view, _arg, _q, m) {
       if (e.target.closest("#pl-dMore")) { DOPT.open = !DOPT.open; return renderDrafts(); }
       const sp = e.target.closest("[data-spread]"); if (sp) { DOPT.spread = sp.dataset.spread === "1"; return renderDrafts(); }
       const pv = e.target.closest("[data-dprev]");
-      if (pv) { const d = drafts[+pv.dataset.dprev]; draftPrev = draftPrev === d ? null : d; renderCal(); renderDrafts(); return; }
+      if (pv) { const d = drafts[+pv.dataset.dprev]; draftPrev = draftPin = draftPin === d ? null : d; renderCal(); renderDrafts(); return; }
       const ap = e.target.closest("[data-dapply]");
       if (ap) {
         const d = drafts[+ap.dataset.dapply];
         const id = "p" + Date.now();
         st.plans.push({ id, name: d.name, items: JSON.parse(JSON.stringify(d.items)) }); st.active = id;
-        draftPrev = null; save(); renderAll(); toast(`${d.name} yeni plan olarak kaydedildi`);
+        draftPrev = draftPin = null; save(); renderAll(); toast(`${d.name} yeni plan olarak kaydedildi`);
       }
+    });
+    // Program kartının üzerine gelince o program takvimde kesik çizgiyle görünür; çıkınca sabitlenmiş olana (yoksa plana) döner.
+    const markDraft = () => $("drafts").querySelectorAll(".draft[data-di]").forEach(c => c.classList.toggle("on", drafts[+c.dataset.di] === draftPrev));
+    $("drafts").addEventListener("mouseover", e => {
+      const card = e.target.closest(".draft[data-di]"); if (!card) return;
+      const d = drafts[+card.dataset.di]; if (!d || draftPrev === d) return;
+      draftPrev = d; renderCal(); markDraft();
+    });
+    $("drafts").addEventListener("mouseout", e => {
+      const card = e.target.closest(".draft[data-di]"); if (!card) return;
+      if (card.contains(e.relatedTarget) || e.relatedTarget?.closest?.(".draft[data-di]")) return;
+      if (draftPrev !== draftPin) { draftPrev = draftPin; renderCal(); markDraft(); }
     });
     $("drafts").addEventListener("change", e => {
       if (e.target.id === "pl-dKeep") DOPT.keep = e.target.checked;
       if (e.target.id === "pl-dCells") DOPT.inCells = e.target.checked;
-      if (e.target.id === "pl-dConfOn") { DOPT.conf = e.target.checked ? 1 : 0; renderDrafts(); }
-      if (e.target.id === "pl-dConf") DOPT.conf = +e.target.value;
+      if (e.target.id === "pl-dConfOn") DOPT.conf = e.target.checked ? DOPT.confMax : 0;
+      if (e.target.id === "pl-dConf") { DOPT.confMax = DOPT.conf = +e.target.value; $("dConfOn").checked = true; }   // değer seçmek izni de açar
+      if (e.target.id === "pl-dDept") { DOPT.dept = e.target.value; store.set('bi-botdept', DOPT.dept); renderDrafts(); }
       if (e.target.id === "pl-dMin") { DOPT.minS = +e.target.value; renderDrafts(); }
       if (e.target.id === "pl-dMax") { DOPT.maxS = +e.target.value; renderDrafts(); }
       if (e.target.id === "pl-dHop") { DOPT.noHop = e.target.checked; renderDrafts(); }
@@ -2109,7 +2127,7 @@ function renderPlanner(view, _arg, _q, m) {
     };
     $("theme").onclick = () => document.getElementById('theme').click();
     $("menu").onclick = () => document.getElementById('sideOpen').click();
-    $("planSel").onchange = e => { st.active = e.target.value; draftPrev = null; save(); renderAll(); };
+    $("planSel").onchange = e => { st.active = e.target.value; draftPrev = draftPin = null; save(); renderAll(); };
     $("planNew").onclick = () => {
       const name = prompt("Yeni planın adı:", `Plan ${String.fromCharCode(65 + st.plans.length)}`); if (!name) return;
       const id = "p" + Date.now(); st.plans.push({ id, name, items: [] }); st.active = id; save(); renderAll();
@@ -2143,7 +2161,7 @@ function renderPlanner(view, _arg, _q, m) {
 
   // ---------- Init ----------
   buildCal(); bindCal(); bind(); renderPlan(); syncElig();
-  if (!isPast) veri(`kota/${term.replace('/', '-')}.json`).then(q => { if (!q || !root.isConnected) return; QD = q; syncElig(); renderResults(); });
+  if (!isPast) veri(`kota/${term.replace('/', '-')}.json`).then(q => { if (!q || !root.isConnected) return; QD = q; syncElig(); renderResults(); renderDrafts(); });
   loadData(plannerData(m.t, term));
   // Geçmiş dönem / yaz okulu notu. Yaz okulunun süresi bu yılın akademik takviminden ("Yaz Öğretimi ... derslerinin
   // başlaması" ve "... son günü"); yaz okulunda şubeler haftada normal dönemin yaklaşık iki katı saat yapar (arşivde medyan 2×).

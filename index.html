@@ -723,6 +723,9 @@
   .planner .draft.conf { border-color: color-mix(in srgb, var(--red) 45%, transparent); }
   .planner .dclash { margin-top: 5px; font-size: 12px; color: var(--red); }
   .planner .dclash b { display: block; }
+  .planner .draft { cursor: default; transition: border-color .12s; }
+  /* Fareyle: kartın üzerine gelmek yeterli, "Takvimde gör" düğmesi sadece dokunmatik ekranda */
+  @media (hover: hover) and (pointer: fine) { .planner .draft [data-dprev] { display: none; } }
   .planner .cands { margin-top: 4px; }
   .planner .blk.draft { outline: 1.5px dashed var(--primary); outline-offset: -1px; }
   .planner .toast.err { color: #fff; }
@@ -1386,6 +1389,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=84275cc4e5"></script>
+<script src="app.js?v=8f2469ffe4"></script>
 </body>
 </html>
