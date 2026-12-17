@@ -641,7 +641,8 @@ def canon_names(names, current):
                 canon[n] = sup[0]
     for n, c in list(canon.items()):   # zincir: bu dönem kullanılan yazım öne
         group = [x for x, y in canon.items() if y == c]
-        cur = [x for x in group if x in current]
+        # İki yazım da bu dönem kullanılıyorsa seçim sabit olsun (küme sırası çalışmadan çalışmaya değişir): uzun olan, sonra alfabetik.
+        cur = sorted((x for x in group if x in current), key=lambda x: (-len(x), x))
         if cur:
             for x in group:
                 canon[x] = cur[0]
@@ -701,6 +702,24 @@ def write_history(vdir, terms, titles, desc, current, syl=None):
     for f in sorted(vdir.rglob('*.json')):
         h.update(f.read_bytes())
     return h.hexdigest()[:10], len(depts), len(rev)
+
+
+def past_file(vdir, term):
+    return vdir / 'donemler' / (term.replace('/', '-') + '.json')   # 2025/2026-1 -> veri/donemler/2025-2026-1.json
+
+
+def archive_terms(vdir, old, fresh):
+    """Güncel listeden çıkan dönemin son verisi veri/donemler'e yazılır (planlayıcıda geçmiş dönem olarak seçilir,
+    bir daha taranmaz). Geçmiş dönemlerin listesini (yeniden eskiye) döner."""
+    for t, v in old.items():
+        if t not in fresh and v.get('m'):
+            f = past_file(vdir, t)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(v, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+            print(f'  {t} geçmiş dönemlere eklendi', file=sys.stderr)
+    d = vdir / 'donemler'
+    have = [re.sub(r'^(\d{4})-(\d{4})-(\d)$', r'\1/\2-\3', f.stem) for f in d.glob('*.json')] if d.exists() else []
+    return sorted((t for t in have if t not in fresh), reverse=True)
 
 
 def update_history(vdir, data, rescan=(), descs=False):
@@ -1067,15 +1086,34 @@ def cells(tr):
             for t in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
 
 
+# Bugünkü sütun düzeni. Eski dönemlerde (ör. 2019/2020) "Quota" sütunu yok; sütunlar başlık satırındaki adlarından
+# bulunup bu düzene çevrilir, böylece sütun eklenip çıksa da kaymaz.
+SCH_COLS = ['Code.Sec', 'Desc.', 'Name', 'Cr.', 'Ects', 'Quota', 'Instr.', 'Days', 'Hours', 'Course Delivery Method',
+            'Final Exam Location', 'Rooms', 'Exam', 'Sl.', 'Required for Dept.(*)', 'Departments']
+
+
+def sch_columns(page):
+    """Başlık satırındaki sütun adları -> SCH_COLS sırasındaki her sütunun sayfadaki yeri (yoksa None)."""
+    i = page.find('Code.Sec')
+    if i < 0:
+        return list(range(len(SCH_COLS)))
+    head = cells(page[page.rfind('<tr', 0, i):page.find('</tr>', i)])
+    norm_ = lambda x: re.sub(r'[^a-z]', '', x.lower())
+    pos = {norm_(x): k for k, x in enumerate(head)}
+    return [pos.get(norm_(c)) for c in SCH_COLS]
+
+
 def parse_page(page, sink):
-    """Bir bölüm sayfasındaki satırları sink'e ekler. Sütunlar:
+    """Bir bölüm sayfasındaki satırları sink'e ekler. Satırlar SCH_COLS düzenine çevrilir:
     0 Code.Sec | 1 Desc | 2 Name | 3 Cr | 4 Ects | 5 Quota | 6 Instr | 7 Days | 8 Hours |
     9 Delivery | 10 Final Exam Location | 11 Rooms | 12 Exam | 13 Sl | 14 Required | 15 Departments"""
     course, teachers, own = '', set(), set()  # own: bu sayfada ilk kez görülen şubeler (LAB/P.S. grupları bir kez alınır)
+    cols = sch_columns(page)
     for tr in re.findall(r'<tr class="schtd[^"]*">(.*?)</tr>', page, re.S):
-        td = cells(tr)
-        if len(td) < 12:
+        raw = cells(tr)
+        if len(raw) < 11:
             continue
+        td = [raw[k] if k is not None and k < len(raw) else '' for k in cols]
         # LAB / P.S. satırlarının kodu yoktur; üstlerindeki dersin parçasıdır.
         if td[0]:
             course = re.sub(r'^([A-Z]+)\s*', r'\1 ', td[0])
@@ -1783,6 +1821,12 @@ def main(argv=None):
     except Exception as e:
         print(f'  yemekhane okunamadı ({e}); eski menü korunuyor', file=sys.stderr)
 
+    past = data.get('past', [])
+    try:
+        past = archive_terms(path.parent / 'veri', old, fresh)
+    except Exception as e:
+        print(f'  geçmiş dönemler yazılamadı ({e})', file=sys.stderr)
+
     # Ders geçmişi ve açıklamaları veri/ klasöründe (index.html'e gömülmez). Pazartesi: güncel dönemler yeniden
     # taranır, açıklamalar tazelenir; diğer günler sadece eksik dönem varsa (ör. yeni dönem açıldıysa) taranır.
     hv = data.get('hv', '')
@@ -1805,6 +1849,7 @@ def main(argv=None):
         'v': 2,
         'built': dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).isoformat(timespec='minutes'),
         'terms': dict(sorted(fresh.items(), key=lambda kv: kv[0])),
+        'past': past,  # veri/donemler'deki geçmiş dönemler (planlayıcı), yeniden eskiye
         'offices': {n: office_label(merged[n]) for n in sorted(everyone) if n in merged},
         'offices_src': src,
         'notes': notes,
@@ -1857,6 +1902,20 @@ def selftest():
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><strong>AD 101 Introduction to Management (3+0+0) 3 ECTS 5</strong><br />'
                    '<strong>(Yönetime Giriş)</strong><br />An introductory survey.<br /><strong>Prerequisite: AD 100.</strong></p></dd>')
     assert d == {'AD 101': ['Introduction to Management', 'Yönetime Giriş', '3+0+0', '3', '5', 'An introductory survey.', 'AD 100']}, d
+    # Biten dönem arşive yazılır; güncel dönemler listede çıkmaz.
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        vd = Path(tmp)
+        got = archive_terms(vd, {'2025/2026-2': {'m': [1]}, '2026/2027-1': {'m': [1]}}, {'2026/2027-1': {}, '2026/2027-2': {}})
+        assert got == ['2025/2026-2'] and past_file(vd, '2025/2026-2').name == '2025-2026-2.json', got
+    # Eski dönem sayfası: "Quota" sütunu yok, sütunlar başlıktan bulunur.
+    old = ('<tr><td>Code.Sec</td><td>Desc.</td><td>Name</td><td>Cr.</td><td>Ects</td><td>Instr.</td><td>Days</td><td>Hours</td>'
+           '<td>Course Delivery Method</td><td>Final Exam Location</td><td>Rooms</td><td>Exam</td><td>Sl.</td><td>Required for Dept.(*)</td><td>Departments</td></tr>'
+           '<tr class="schtd"><td>CMPE140.01</td><td>Desc.</td><td>INTRO</td><td>3</td><td>5</td><td>KAAN ÖZTÜRK</td><td>WW</td><td>56</td>'
+           '<td></td><td></td><td>NH 401 | NH 401</td><td></td><td></td><td>AD</td><td></td></tr>')
+    sk = {'rooms': set(), 'courses': {}, 'meets': set(), 'ex': defaultdict(list)}
+    parse_page(old, sk)
+    assert sk['courses']['CMPE 140.01'][3] == 'KAAN ÖZTÜRK' and ('CMPE 140.01', '', 'KAAN ÖZTÜRK', 'W', 6, 'NH 401') in sk['meets'], sk
     # Yorum içindeki kaldırılmış ders atlanır, arkasındaki dersin açıklaması ona yapışmaz.
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><!--<strong>CMPE 200 Old Course (3+0+0) 3 ECTS 5</strong><br />'
                    'Old text.<br />--><strong>CMPE 210 New Course (3+0+2) 4 ECTS 5</strong><br />New text.</p></dd>')

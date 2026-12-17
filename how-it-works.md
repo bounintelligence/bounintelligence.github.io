@@ -11,6 +11,7 @@ BOUN Intelligence is a static site on GitHub Pages. There is no backend, no data
 | `index.html` | Layout, CSS, SVG icons and the main dataset as an inline JSON block (about 2.5 MB). |
 | `app.js` | The whole interface in vanilla JavaScript, around 2,400 lines. |
 | `veri/dersler/<DEPT>.json`, `veri/hocalar.json` | Course descriptions and instructor history since 2019–20, split per department and loaded on demand. |
+| `veri/donemler/<YYYY-YYYY-S>.json` | Past semesters' full schedules (hours, rooms, instructors, syllabus links) since 2019–20, one file per semester. Only the course planner uses them, and a file downloads when that semester is picked. |
 | `veri/yemek.json` | Cafeteria hours, the daily menus and every dish's calories and ingredients, loaded when the Meals page opens. Versioned by its own hash, `yv`. |
 | `boun_refresh.py` | The scraper, around 1,600 lines. It uses only the standard library, plus `pdfplumber` for PDFs. |
 | `.github/workflows/refresh.yml` | The schedule that runs the scraper and commits its output. |
@@ -29,6 +30,7 @@ The scraper writes one JSON object. Its top-level keys are:
 | --- | --- |
 | `v`, `built` | Schema version and build time (Istanbul time). |
 | `terms` | One entry per semester, e.g. `"2026/2027-1"`. The ending is 1 for fall, 2 for spring and 3 for summer. |
+| `past` | The past semesters in `veri/donemler/`, newest first. When a semester drops out of `terms`, the scraper writes its last data there once, so it is never scraped again. |
 | `offices`, `offices_src`, `emails` | Instructor offices, the raw per-source office tables behind them, and e-mails. |
 | `cal`, `news` | Academic calendar events and the announcements of ten university offices. |
 | `finals` | The final and make-up exam schedule, with rooms resolved to the site's room codes. |
@@ -186,6 +188,7 @@ Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.
 **Course planner.**
 
 - **Saving.** Plans are stored in `localStorage` under `boun-planner-state-v1:<term>`, one key per semester, so fall and spring plans never collide.
+- **Past semesters.** The semester menu also lists every semester in `past`. Picking one loads its file from `veri/donemler/` into the same planner, without quota links, and the rest of the site stays on the current semester.
 - **Time filter.** It works on a set of (day, slot) cells picked on the calendar by clicking or dragging, or a whole day or hour from the headers. It has three modes: sections that touch the selection, sections that fit inside it, and sections that avoid it.
 - **All filters.** The menu holds the rarer filters: sections with a syllabus link, HSS courses, courses without prerequisites (`reqPlain()` is empty), campuses (a section matches when any of its meetings is on a selected campus), plus the LAB/P.S., conflict and no-hours toggles. The button counts the filters that differ from the defaults.
 - **Draft generator.** It runs a depth-first search over every starred course's sections:
@@ -234,21 +237,3 @@ The second command updates `index.html` and `veri/` in place and keeps the previ
 | `--term 2027/2028-1` | Scrapes a specific semester. Can be repeated. Add `--keep` to keep the other semesters in the file. |
 | `--profiles <json>`, `--burehber <json>` | Load office tables from a file. `--burehber` is the hand-checked list and has the highest precedence. |
 | `--exchange <file>` | Writes a new version of the Erasmus/Exchange guide to `veri/exchange.html` and updates its version in `index.html`, without scraping anything. |
-
-## When something breaks
-
-Almost every breakage is a school page changing its markup. The scraper keeps the old data when a source fails, so the log is the first place to look. Each source prints either a count or a "kept the old data" line.
-
-- **Zero free rooms or no hours.** The semester is wrong or not published yet. Check `buis_terms()` and whether `m` is empty for that semester.
-- **Hours or rooms shifted by a column.** Registration added a column. The fixed positions in `parse_page()` need updating. `parse_hist()` finds its columns from the header and isn't affected.
-- **A room under "Other".** It is in a building that is missing from `BUILDINGS`, `ALIASES` or `OTHER_CAMPUS` in `app.js`.
-- **An empty calendar or announcement list.** The HTML that `parse_event()` or `parse_announcements()` looks for has changed.
-- **Missing quota tables.** A new PDF layout. `parse_quota_pdf()` has to be adjusted to the new table, and the old table stays until then.
-
-If you spot something like this, please open an issue on GitHub. That is the fastest way for me to find out.
-
-## Thanks
-
-- The course planner started from Ömer Faruk Fidan's "Ders Planlayıcı" draft, and the site still uses its look. On top of it I added the daily data, the draft generator, the final and campus warnings, syllabi, past exams and everything else.
-- The way the schedule is read, the room abbreviations and the office matching build on [verusferro/bos-derslik](https://github.com/verusferro/bos-derslik).
-- The Erasmus/Exchange stories come from [BOUN Passport](https://www.bounpassport.com) and are summarized in my own words.

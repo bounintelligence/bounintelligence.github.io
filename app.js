@@ -8,6 +8,8 @@ const DATA = JSON.parse(document.getElementById('bi-data').textContent || '{}');
 DATA.terms ??= {};
 DATA.offices ??= {};
 const TERMS = Object.keys(DATA.terms);
+// Geçmiş dönemler (sadece planlayıcıda): veri/donemler/<2019-2020-1>.json, seçilince iner. Yeniden eskiye.
+const PAST = DATA.past ?? [];
 const DAYS = [['M', 'Pazartesi', 'Pzt'], ['T', 'Salı', 'Sal'], ['W', 'Çarşamba', 'Çar'], ['Th', 'Perşembe', 'Per'], ['F', 'Cuma', 'Cum'], ['St', 'Cumartesi', 'Cmt']];
 const DAYNAME = Object.fromEntries(DAYS.map(([k, l]) => [k, l]));
 const DAYSHORT = Object.fromEntries(DAYS.map(([k, , s]) => [k, s]));
@@ -259,7 +261,9 @@ function search(q, m, limit = 6) {
 // =====================================================================
 // Durum, yönlendirme, kabuk
 // =====================================================================
-const state = { term: null };
+// plTerm: planlayıcıda seçili geçmiş dönem (yoksa planlayıcı da state.term'i gösterir; diğer sayfalar hep state.term).
+const state = { term: null, plTerm: null };
+let routeTok = 0;
 {
   const saved = store.get('bi-term');
   state.term = TERMS.includes(saved) ? saved : TERMS.find(t => DATA.terms[t].m.length) ?? TERMS[0] ?? null;
@@ -302,7 +306,7 @@ function openAllSheet() {
   document.body.append(sheet);
 }
 function route() {
-  const r = parseHash();
+  const r = parseHash(), tok = ++routeTok;
   document.querySelector('.allsheet')?.remove();
   for (const a of document.querySelectorAll('#nav a, #navBottom a, #tabbar a'))
     if (a.dataset.k === r.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -327,6 +331,18 @@ function route() {
   if (r.view === 'gno') return renderGpa(view);
   if (r.view === 'basvuru') return renderApply(view);
   if (!state.term) return view.append(emptyState('Veri yok', 'Bu dosyada henüz veri yok. Depodaki how-it-works.md dosyasındaki adımlarla doldurabilirsin.'));
+  if (r.view === 'plan' && state.plTerm) {
+    const t = state.plTerm;
+    view.append(emptyState(`${t} yükleniyor…`, 'Geçmiş dönemin ders saatleri ve derslikleri iniyor.'));
+    pastTerm(t).then(d => {
+      if (tok !== routeTok) return;
+      view.replaceChildren();
+      if (d) return renderPlanner(view, r.arg, r.q, { t: d });
+      state.plTerm = null;
+      view.append(emptyState(`${t} yüklenemedi`, 'Bağlantını kontrol edip tekrar dene.', h('button', { class: 'btn', type: 'button', onclick: route }, 'Güncel döneme dön')));
+    });
+    return;
+  }
   const m = model();
   if (r.view !== 'ders' && r.view !== 'plan' && !m.scheduled) {
     const other = TERMS.find(t => DATA.terms[t].m.length);
@@ -823,6 +839,7 @@ const VERI = {};
 const veri = f => VERI[f] ??= fetch(`veri/${f}?v=${DATA.hv || ''}`).then(r => r.ok ? r.json() : null).catch(() => null);
 const deptFile = b => veri(`dersler/${b.split(' ')[0]}.json`);
 const hocaFile = () => veri('hocalar.json');
+const pastTerm = t => veri(`donemler/${t.replace('/', '-')}.json`);
 // "FATİH F.YILMAZ" -> "Fatih Yılmaz": registration'daki tekrar eden baş harf atılır, ad soyad Türkçe harf kurallarıyla yazılır.
 const personName = n => {
   const t = String(n).replace(/\./g, '. ').split(/\s+/).filter(Boolean), first = t.find(x => !x.endsWith('.')) ?? '';
@@ -1095,7 +1112,7 @@ function renderCourseIndex(view, m, missing) {
 // gömülü dönem verisinden gelir (JSON yükleme adımı yok). Ekler: taslak program üreticisi,
 // final sınavı aynı gün uyarısı, aday dersler.
 // =====================================================================
-function plannerData(t) {
+function plannerData(t, term = state.term) {
   // Gömülü dönem verisinden planlayıcının bölüm (section) biçimi:
   // { id, disp, code, prefix, sec, name, cr, ects, instr, exam, req, meetings:[{d,s,r}], extras:[{type,instr,rooms,meetings}] }
   const main = new Map();
@@ -1105,7 +1122,7 @@ function plannerData(t) {
   }
   const who = p => p >= 0 ? t.people[p] : 'STAFF';
   return {
-    semester: state.term,
+    semester: term,
     sections: Object.entries(t.courses).map(([id, [name, cr, exam, p, ects, req]]) => {
       const [code, sec = ''] = id.split('.');
       return {
@@ -1145,13 +1162,15 @@ function currPrograms(code) {
 }
 const currSems = name => DATA.curr?.[name] ?? [];
 
-// Planlayıcı başlığındaki dönem seçicisi: her dönem, şube sayısı ve saatler yayımlandı mı
-function plannerTermOptions() {
-  return TERMS.map(t => {
-    const d = DATA.terms[t], n = Object.keys(d.courses).length;
+// Planlayıcı başlığındaki dönem seçicisi: güncel dönemler (şube sayısı, saatler yayımlandı mı) ve geçmiş dönemler
+function plannerTermOptions(cur = state.term) {
+  const opt = (t, d) => {
     const name = { 1: 'Güz', 2: 'Bahar', 3: 'Yaz' }[String(t).at(-1)] ?? '';
-    return `<option value="${escH(t)}"${t === state.term ? ' selected' : ''}>${escH(t)} · ${name} · ${n} section${d.m.length ? '' : ' · saatler henüz yok'}</option>`;
-  }).join('');
+    const more = d ? ` · ${Object.keys(d.courses).length} section${d.m.length ? '' : ' · saatler henüz yok'}` : '';
+    return `<option value="${escH(t)}"${t === cur ? ' selected' : ''}>${escH(t)} · ${name}${more}</option>`;
+  };
+  return TERMS.map(t => opt(t, DATA.terms[t])).join('')
+    + (PAST.length ? `<optgroup label="Geçmiş dönemler (saatler ve derslikler)">${PAST.map(t => opt(t)).join('')}</optgroup>` : '');
 }
 
 function renderPlanner(view, _arg, _q, m) {
@@ -1193,7 +1212,9 @@ function renderPlanner(view, _arg, _q, m) {
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
   // ---------- Storage (dönem başına) ----------
-  const LS_KEY = "boun-planner-state-v1:" + state.term;
+  // Geçmiş dönemde kontenjan linki yok (registration o sayfaları siliyor); planlar her dönem için ayrı saklanır.
+  const term = state.plTerm || state.term, isPast = !!state.plTerm;
+  const LS_KEY = "boun-planner-state-v1:" + term;
   let st = { plans: [{ id: "p1", name: "Plan A", items: [] }], active: "p1", cands: [] };
   try { const s = JSON.parse(store.get(LS_KEY)); if (s && Array.isArray(s.plans) && s.plans.length) st = Object.assign(st, s); } catch (e) {}
   st.cands ||= [];
@@ -1220,7 +1241,7 @@ function renderPlanner(view, _arg, _q, m) {
     const present = Object.keys(CAMP_SHORT).filter(c => LIST.some(s => campsOf(s.meetings.map(m => m.r)).includes(c)));
     for (const c of [...F.camps]) if (!present.includes(c)) F.camps.delete(c);
     $("camps").innerHTML = present.map(c => `<button type="button" data-c="${esc(c)}" aria-pressed="${F.camps.has(c)}">${esc(c)}</button>`).join("") || `<span class="hint">Bu dönemin ders saatleri ve derslikleri henüz yok.</span>`;
-    $("term").innerHTML = plannerTermOptions();
+    $("term").innerHTML = plannerTermOptions(term);
     renderAll();
   }
 
@@ -1448,7 +1469,7 @@ function renderPlanner(view, _arg, _q, m) {
       const g = extraGroups(s);
       const ex = [...g].map(([t, a]) => `${a.length} ${esc(t)}`).join(", ");
       return `<div class="card${has ? " inplan" : ""}" data-id="${esc(s.id)}">
-        <div class="top"><span class="code">${plCodeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${quotaHTML(s.id, esc)}${noteBtnHTML(s.code)}</div>
+        <div class="top"><span class="code">${plCodeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${isPast ? '' : quotaHTML(s.id, esc)}${noteBtnHTML(s.code)}</div>
         <div class="act">
           <button class="btn small star${cand ? " on" : ""}" data-act="cand" title="${cand ? "Adaylardan çıkar" : "Taslak program için adaylara ekle (tüm şubeleri)"}" aria-pressed="${cand}">${cand ? "★" : "☆"}</button>
           <button class="btn small ${has ? "danger" : "primary"}" data-act="${has ? "rm" : "add"}">${has ? "Çıkar" : "Ekle"}</button>
@@ -1852,7 +1873,12 @@ function renderPlanner(view, _arg, _q, m) {
     });
 
     // Dönem, tema ve menü (menü gizliyken) planlayıcının başlığından
-    $("term").onchange = e => { state.term = e.target.value; store.set('bi-term', state.term); shell(); route(); };
+    $("term").onchange = e => {
+      const v = e.target.value;
+      if (PAST.includes(v)) state.plTerm = v;
+      else { state.plTerm = null; state.term = v; store.set('bi-term', v); }
+      shell(); route();
+    };
     $("theme").onclick = () => document.getElementById('theme').click();
     $("menu").onclick = () => document.getElementById('sideOpen').click();
     $("planSel").onchange = e => { st.active = e.target.value; draftPrev = null; save(); renderAll(); };
@@ -1877,7 +1903,7 @@ function renderPlanner(view, _arg, _q, m) {
 
   // ---------- Init ----------
   buildCal(); bindCal(); bind(); renderPlan();
-  loadData(plannerData(m.t));
+  loadData(plannerData(m.t, term));
   document.title = 'Ders planlayıcı · BOUN Intelligence';
 }
 
@@ -2299,6 +2325,8 @@ function renderGpa(view) {
 // DATA.apply.quota = { cap|yandal|yatay: { src: [tarih, duyuru, duyuru linki, pdf, başvuru tarihi], rows } }:
 // okulun "Kontenjan ve Başvuru Koşulları" PDF'lerinden bot tarafından okunan tablolar (iki saatte bir kontrol edilir).
 const trT = s => String(s ?? '').toLocaleLowerCase('tr').replace(/(^|[\s(/&-])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase('tr')).replace(/ (Ve|İle) /g, (m, w) => ` ${w.toLocaleLowerCase('tr')} `);
+// ÇAP / yan dal / yatay: PDF'te kontenjan "0" = bu dönem o programa alım yok (veri eksik değil).
+const QK0 = "Resmi PDF'te bu dönem için kontenjan 0: bu programa bu dönem başvuru alınmıyor.";
 function renderApply(view) {
   document.title = 'ÇAP / Yan Dal / Yatay Geçiş · BOUN Intelligence';
   const A = DATA.apply ?? {}, news = A.news ?? [], tr = A.transfer ?? {}, Q = A.quota ?? {};
@@ -2349,7 +2377,10 @@ function renderApply(view) {
     const my = gnum(st.g), mm = st.m ? fold(st.m) : '';
     const hit = (f, text) => (!st.f || f === st.f) && (!st.q || fold(text).includes(fold(st.q)));
     const gtag = need => { const n = gnum(need); return my && n ? h('span', { class: my >= n ? 'gok' : 'gwarn' }, my >= n ? 'GPA yetiyor' : 'GPA yetmiyor') : null; };
-    const kon = k => +k > 0 ? h('b', { class: 'qk' }, `${k} kişi`) : h('span', { class: 'qk0' }, 'kontenjan yok');
+    // "0": resmi PDF'te bu dönem kontenjan 0 (alım yok). Sayı yoksa PDF'teki hücre okunamamıştır.
+    const kon = k => +k > 0 ? h('b', { class: 'qk' }, `${k} kişi`)
+      : String(k ?? '').trim() === '0' ? h('span', { class: 'qk0', title: QK0 }, '0 · bu dönem alım yok')
+      : h('span', { class: 'qk0', title: 'Bu hücre PDF\'ten okunamadı; resmi PDF\'e bak.' }, 'okunamadı, PDF\'e bak');
     const more = (label, text) => text && text.trim() !== '-' ? h('details', { class: 'qmore' }, h('summary', null, label), h('p', null, text)) : null;
     const contact = t => t ? h('p', { class: 'qile' }, t) : null;
     const src = s => s ? h('p', { class: 'muted qsrc' }, h('a', { href: s[3], target: '_blank', rel: 'noopener' }, 'Resmi PDF'), ` · ${fmtISO(s[0], { day: 'numeric', month: 'long', year: 'numeric' })} duyurusu`, s[4] ? [' · ', h('b', null, 'Başvuru: '), s[4]] : null) : null;
@@ -2388,8 +2419,8 @@ function renderApply(view) {
         return h('article', { class: `card trow${ok === false ? ' tno' : ''}` },
           h('div', { class: 'trh' }, r.u ? h('a', { href: r.u, target: '_blank', rel: 'noopener' }, h('b', null, r.p)) : h('b', null, r.p), h('span', { class: 'muted' }, r.f), gtag(r.gno)),
           h('div', { class: 'trs' },
-            h('span', null, h('b', null, '2. sınıf '), +r.k2 > 0 ? `${r.k2} kişi` : (r.k2 ?? 'yok')),
-            h('span', null, h('b', null, '3. sınıf '), +r.k3 > 0 ? `${r.k3} kişi` : (r.k3 ?? 'yok')),
+            h('span', null, h('b', null, '2. sınıf '), +r.k2 > 0 ? `${r.k2} kişi` : String(r.k2 ?? '').trim() === '0' ? h('span', { class: 'qk0', title: QK0 }, '0 · bu dönem alım yok') : (r.k2 ?? 'yok')),
+            h('span', null, h('b', null, '3. sınıf '), +r.k3 > 0 ? `${r.k3} kişi` : String(r.k3 ?? '').trim() === '0' ? h('span', { class: 'qk0', title: QK0 }, '0 · bu dönem alım yok') : (r.k3 ?? 'yok')),
             h('span', null, h('b', null, 'GPA '), String(r.gno || '—').replace('/4.00', '')),
             r.tno ? h('span', null, h('b', null, 'TNO '), String(r.tno).replace('/4.00', '')) : null,
             r.yks && r.yks !== '-' ? h('span', null, h('b', null, 'YKS sırası '), r.yks) : null),
