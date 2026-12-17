@@ -1000,7 +1000,7 @@ function courseExtra(b) {
     const d = c.d;
     // Registration'da ön koşul satırı yoksa ama katalog bir ön koşul yazıyorsa, ön koşul kartındaki "Yok" yerine o yazılır.
     const none = d?.[6] && document.querySelector('dd.reqnone');
-    if (none) { none.classList.remove('reqnone'); none.replaceChildren(d[6], h('span', { class: 'muted' }, ' · ders kataloğundan')); }
+    if (none) { none.classList.remove('reqnone'); none.replaceChildren(h('span', { class: 'muted' }, "Registration'da yok · katalogda: "), d[6]); }
     if (d) desc.replaceChildren(h('article', { class: 'card cdesc fade' },
       h('div', { class: 'cdh' }, h('b', null, d[0]), d[1] ? h('span', { class: 'muted' }, d[1]) : null,
         h('span', { class: 'muted cdm' }, [d[2] && `${d[2]} saat`, d[3] && `${d[3]} kredi`, d[4] && `${d[4]} AKTS`].filter(Boolean).join(' · '))),
