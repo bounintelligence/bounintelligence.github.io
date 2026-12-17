@@ -900,18 +900,26 @@ function renderTeacherIndex(view, m, missing) {
     const i = m.pidx.get(n), sub = DATA.offices[n] ? officeText(DATA.offices[n]) : (m.taught.get(i) ?? []).slice(0, 3).join(', ');
     return h('a', { href: `#/hoca/${enc(n)}` }, n, h('small', null, sub || '—'));
   };
+  // Aramada bu dönem ders vermeyen hocalar da çıkar (2019–20'den beri arşiv: veri/hocalar.json).
+  let hf = null;
+  hocaFile().then(x => { hf = x; if (out.isConnected && input.value.trim()) draw(); });
+  const pastCard = n => h('a', { href: `#/hoca/${enc(n)}`, class: 'past' }, n, h('small', null, `Bu dönem ders vermiyor · en son ${lastTaught(hf, n)}`));
   const draw = () => {
     const f = fold(input.value.trim());
+    const hit = n => fold(n).includes(f) || f.split(/\s+/).every(t => fold(n).includes(t));
     let names;
-    if (f) names = m.t.people.filter(n => fold(n).includes(f) || f.split(/\s+/).every(t => fold(n).includes(t)));
+    if (f) names = m.t.people.filter(hit);
     else if (dept.value) names = m.t.depts[dept.value].map(i => m.t.people[i]);
     else names = [...m.t.people];  // varsayılan: bütün hocalar alfabetik
     names.sort(collator.compare);
     const more = names.length > shown ? h('button', { class: 'btn', type: 'button', style: 'margin-top:14px', onclick: () => { shown += 300; draw(); } }, `Daha fazla göster (${names.length - shown} hoca daha)`) : null;
-    if (!names.length) return out.replaceChildren(emptyState('Bu adda bir hoca bulunamadı', 'Adını doğru yazdığına emin misin? Hoca bu dönem ders vermiyor da olabilir.'));
+    const past = f && hf ? Object.keys(hf.p).filter(n => !m.pidx.has(n) && hit(n)).sort(collator.compare).slice(0, 100) : [];
+    if (!names.length && !past.length) return out.replaceChildren(emptyState('Bu adda bir hoca bulunamadı', 'Adını doğru yazdığına emin misin?'));
     out.replaceChildren(...[
-      h('h2', { class: 'sec' }, f || dept.value ? `${names.length} hoca` : `Bütün hocalar · alfabetik`, f || dept.value ? null : h('small', null, names.length)),
-      h('div', { class: 'people' }, names.slice(0, shown).map(card)), more].filter(Boolean));
+      names.length ? h('h2', { class: 'sec' }, f || dept.value ? `${names.length} hoca` : `Bütün hocalar · alfabetik`, f || dept.value ? null : h('small', null, names.length)) : null,
+      names.length ? h('div', { class: 'people' }, names.slice(0, shown).map(card)) : null, more,
+      past.length ? h('h2', { class: 'sec' }, 'Bu dönem ders vermeyenler', h('small', null, past.length)) : null,
+      past.length ? h('div', { class: 'people' }, past.map(pastCard)) : null].filter(Boolean));
   };
   let shown = 300;
   input.addEventListener('input', () => { dept.value = ''; shown = 300; draw(); });
@@ -1059,7 +1067,12 @@ function teacherHistory(name, now = new Set()) {
   });
   return box;
 }
-// Bu yıl ders vermeyen ama geçmişte vermiş bir hoca: arşiv sayfası (yoksa hoca listesine düşer).
+// Hocanın arşivde ders verdiği en yeni dönem ("2024–25 Bahar" gibi). hf.terms en yeniden eskiye sıralı.
+function lastTaught(hf, name) {
+  const i = Math.min(...(hf?.p?.[name] ?? []).flatMap(([, ...ti]) => ti));
+  return Number.isFinite(i) ? termLabel(hf.terms[i]) : '';
+}
+// Bu dönem ders vermeyen ama geçmişte vermiş bir hoca: arşiv sayfası (yoksa hoca listesine düşer).
 function renderTeacherArchive(view, name, m) {
   const box = h('div', { class: 'muted', style: 'margin-top:22px' }, 'Yükleniyor…');
   view.append(box);
@@ -1070,7 +1083,7 @@ function renderTeacherArchive(view, name, m) {
     add(view,
       h('nav', { class: 'crumbs' }, h('a', { href: '#/hoca' }, 'Hocalar')),
       h('h1', { class: 'title fade' }, personName(name)),
-      h('div', { class: 'meta' }, h('span', { class: 'pill' }, 'Bu yıl ders vermiyor'),
+      h('div', { class: 'meta' }, h('span', { class: 'pill' }, `Bu dönem ders vermiyor · en son ${lastTaught(hf, name)}`),
         cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null,
         DATA.emails?.[name] ? h('a', { class: 'pill', href: `mailto:${DATA.emails[name]}` }, h('b', null, 'E-posta'), ' ', DATA.emails[name]) : null),
       teacherHistory(name));
@@ -2315,7 +2328,7 @@ function renderGpa(view) {
   const save = () => store.set('bi-gno-v2', JSON.stringify(st));
   const credOf = code => { for (const t of [...TERMS].reverse()) { const k = Object.keys(DATA.terms[t].courses).find(c => baseCode(c) === code); if (k) return +DATA.terms[t].courses[k][1] || 0; } return 0; };
   const allCodes = [...new Set(TERMS.flatMap(t => Object.keys(DATA.terms[t].courses).map(baseCode)))].sort((a, b) => a.localeCompare(b, 'en'));
-  const ta = h('textarea', { class: 'input gnota', rows: 8, placeholder: 'Yapıştıracağın örnek format:\n\n' + GPA_SAMPLE.replace(/ \t/g, '   ') });
+  const ta = h('textarea', { class: 'input gnota', rows: 19, placeholder: 'Yapıştıracağın örnek format:\n\n' + GPA_SAMPLE.replace(/ \t/g, '   ') });
   ta.value = st.txt;
   // Kutu elle boşaltılırsa kayıt da silinir; sayfa yeniden açılınca örnek görünür.
   ta.addEventListener('input', () => { if (!ta.value.trim() && st.txt) { st.txt = ''; st.edits = {}; st.taken = []; save(); draw(); } });
