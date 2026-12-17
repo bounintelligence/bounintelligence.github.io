@@ -742,7 +742,8 @@ def update_history(vdir, data, rescan=(), descs=False):
             elif st in syl.get(course, {}):
                 del syl[course][st]
     last = max([t for t in data.get('terms', {})] or [f'{dt.date.today().year}/{dt.date.today().year + 1}-1'])
-    want = [f'{y}/{y + 1}-{s}' for y in range(HIST_FROM, int(last[:4]) + 1) for s in (1, 2) if f'{y}/{y + 1}-{s}' <= last]
+    # Güz, bahar ve yaz okulu (-3): yaz okulları da ders sayfasında "kim verdi" listesinde ve syllabus arşivinde.
+    want = [f'{y}/{y + 1}-{s}' for y in range(HIST_FROM, int(last[:4]) + 1) for s in (1, 2, 3) if f'{y}/{y + 1}-{s}' <= last]
     todo = [t for t in want if t not in terms or t in rescan]
     for t in todo:
         got = scan_history_term(t)

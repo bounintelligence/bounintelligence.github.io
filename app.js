@@ -847,10 +847,11 @@ const personName = n => {
     .map(w => w.toLocaleLowerCase('tr').replace(/^\p{L}/u, c => c.toLocaleUpperCase('tr'))).join(' ');
 };
 const personLink = n => h('a', { class: 'plink', href: `#/hoca/${enc(n)}`, title: n }, personName(n));
-const termLabel = s => `${TERM_NAME(s)} 20${s.slice(0, 2)}–${s.slice(3, 5)}`; // "19/20-1" -> "Güz 2019–20"
+// "19/20-1" -> "Güz 2019–20"; yaz okulu takvim yılıyla: "19/20-3" -> "Yaz okulu 2020"
+const termLabel = s => String(s).endsWith('-3') ? `Yaz okulu 20${s.slice(3, 5)}` : `${TERM_NAME(s)} 20${s.slice(0, 2)}–${s.slice(3, 5)}`;
 // Ders sayfası ekleri: katalog açıklaması ve dönem dönem kim verdi. Yer tutucular hemen, içerik dosya gelince dolar.
 // "Genelde hangi dönem açılır": 2019–20'den bu yana arşivdeki güz ve bahar dönemlerinden.
-// Arşiv sadece güz ve bahar dönemlerini tarar; son dönem sitedeki en yeni dönemdir.
+// Arşiv güz, bahar ve yaz okullarını tarar; "açıldı" sayısı güz/bahardan, yaz okulları ayrıca sayılır.
 // Arşivin kapsadığı bütün güz ve bahar dönemleri, en yeniden en eskiye ("26/27-2", "26/27-1", …, "19/20-1")
 // Sayıya bulunma eki: 8'inde, 6'sında, 10'unda
 const trIn = n => { const d = n % 10, t = n % 100; const k = t === 0 ? 'ında' : d === 0 ? ({ 10: 'unda', 20: 'sinde', 30: 'unda', 40: 'ında', 50: 'sinde', 60: 'ında', 70: 'inde', 80: 'inde', 90: 'ında' })[t] : ({ 1: 'inde', 2: 'sinde', 3: 'ünde', 4: 'ünde', 5: 'inde', 6: 'sında', 7: 'sinde', 8: 'inde', 9: 'unda' })[d]; return `'${k}`; };
@@ -890,7 +891,11 @@ function courseExtra(b) {
     const rows = c.h ?? [];
     if (rows.length) { const o = offerSummary(rows); often.textContent = o.text; often.title = o.tip; often.hidden = false; }
     if (rows.length) hist.replaceChildren(
-      h('h2', { class: 'sec' }, 'Dönem dönem kim verdi', h('small', null, `2019–20'den bu yana ${histTerms().length} dönemin ${rows.length}${trIn(rows.length)} açıldı`)),
+      // Güz/bahar sayısı ayrı, yaz okulları ayrı: yaz okulları "—" satırı olmadan sadece açıldığı yıllarda listelenir.
+      h('h2', { class: 'sec' }, 'Dönem dönem kim verdi', h('small', null, (() => {
+        const ns = rows.filter(r => r[0].endsWith('-3')).length, n = rows.length - ns;
+        return `2019–20'den bu yana ${histTerms().length} dönemin ${n}${trIn(n)} açıldı` + (ns ? ` · ${ns} kez yaz okulunda` : '');
+      })())),
       // Bütün dönemler sırayla: açılmadığı dönem "—" (hangi dönem açık, hangi dönem kapalı bir bakışta görünsün)
       h('div', { class: 'histrows fade' }, (() => {
         const by = new Map(rows.map(([t, ...ppl]) => [t, ppl]));
@@ -1169,10 +1174,17 @@ function plannerTermOptions(cur = state.term) {
     const more = d ? ` · ${Object.keys(d.courses).length} section${d.m.length ? '' : ' · saatler henüz yok'}` : '';
     return `<option value="${escH(t)}"${t === cur ? ' selected' : ''}>${escH(t)} · ${name}${more}</option>`;
   };
-  return TERMS.map(t => opt(t, DATA.terms[t])).join('')
+  return [...TERMS].reverse().map(t => opt(t, DATA.terms[t])).join('')   // yeniden eskiye: önce bahar, sonra güz
     + (PAST.length ? `<optgroup label="Geçmiş dönemler (saatler ve derslikler)">${PAST.map(t => opt(t)).join('')}</optgroup>` : '');
 }
 
+// Bu yılın yaz okulu: akademik takvimdeki "Yaz Öğretimi ... derslerinin başlaması" ve "... son günü" ([başlangıç, bitiş] ya da null).
+// (renderPlanner içinde DATA planlayıcının kendi verisi olduğu için takvim buradan okunur.)
+function summerSpan() {
+  const ev = re => Object.values(DATA.cal ?? {}).find(e => re.test(e[0]));
+  const a = ev(/^Yaz Öğretimi.*derslerinin başlaması/i), b = ev(/^Yaz Öğretimi.*derslerinin son günü/i);
+  return a && b ? [a[1], b[1]] : null;
+}
 function renderPlanner(view, _arg, _q, m) {
   view.append(document.getElementById('planner-tpl').content.cloneNode(true));
   const root = view.querySelector('.planner');
@@ -1904,6 +1916,17 @@ function renderPlanner(view, _arg, _q, m) {
   // ---------- Init ----------
   buildCal(); bindCal(); bind(); renderPlan();
   loadData(plannerData(m.t, term));
+  // Geçmiş dönem / yaz okulu notu. Yaz okulunun süresi bu yılın akademik takviminden ("Yaz Öğretimi ... derslerinin
+  // başlaması" ve "... son günü"); yaz okulunda şubeler haftada normal dönemin yaklaşık iki katı saat yapar (arşivde medyan 2×).
+  {
+    const note = $("termnote"), parts = [];
+    if (isPast) parts.push(`Geçmiş dönem: o dönemin ders saatleri, derslikleri ve hocaları. Kontenjan linki yok.`);
+    if (term.endsWith('-3')) {
+      const sp = summerSpan(), len = sp ? ` Takvime göre ${sp[0].slice(0, 4)} yaz okulu ${fmtRange(sp[0], sp[1])} arası, yaklaşık ${Math.round((isoDiff(sp[1], sp[0]) + 1) / 7)} hafta.` : '';
+      parts.push(`Yaz okulu kısa sürdüğü için dersler haftada normal dönemin yaklaşık iki katı saat yapılır.${len} Haftalık plan ve sınavlar dersin syllabus'unda.`);
+    }
+    note.textContent = parts.join(' '); note.hidden = !parts.length;
+  }
   document.title = 'Ders planlayıcı · BOUN Intelligence';
 }
 
