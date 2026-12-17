@@ -253,11 +253,16 @@ function allCourses() {
   return ALLC;
 }
 const termTags = terms => TERMS.length > 1 ? terms.map(t => h('span', { class: `termtag tt${String(t).at(-1)}`, title: t }, TERM_NAME(t))) : null;
+// Üst aramada geçmiş dönemlerin hocaları da çıksın: arşiv (veri/hocalar.json) ilk aramada iner, gelince index yeniden kurulur.
+let HOCA_ARCH = null;
 function searchIndex(m) {
-  if (m.index) return m.index;
+  if (m.index && m.indexArch === !!HOCA_ARCH?.p) return m.index;
+  m.indexArch = !!HOCA_ARCH?.p;
   const e = [];
   for (const r of m.rooms) e.push({ type: 'Derslik', label: r, sub: ROOM_NAMES[r] ?? BUILDINGS[code(r)]?.[0] ?? campusOf(r), href: `#/derslik/${enc(r)}` });
   m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: DATA.offices[n] ? officeText(DATA.offices[n]) : (m.deptOf.get(i)?.[0] ?? ''), href: `#/hoca/${enc(n)}` }));
+  if (HOCA_ARCH?.p) for (const n of Object.keys(HOCA_ARCH.p)) if (!m.pidx.has(n))
+    e.push({ type: 'Hoca', label: n, sub: `Bu dönem ders vermiyor · en son ${lastTaught(HOCA_ARCH, n)}`, href: `#/hoca/${enc(n)}`, past: true });
   for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: titleCase(c.title) + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
   for (const x of e) { x.f = fold(`${x.label} ${x.sub}`); x.fl = fold(x.label); x.sq = squash(x.label); }
   return m.index = e;
@@ -272,7 +277,7 @@ function search(q, m, limit = 6) {
     const score = x.fl === f || x.sq === sq ? 0 : x.fl.startsWith(f) || x.sq.startsWith(sq) ? 1 : x.fl.split(' ').some(w => w.startsWith(toks[0])) ? 2 : 3;
     hits.push([score, x]);
   }
-  hits.sort((a, b) => a[0] - b[0] || collator.compare(a[1].label, b[1].label));
+  hits.sort((a, b) => a[0] - b[0] || !!a[1].past - !!b[1].past || collator.compare(a[1].label, b[1].label));
   const out = new Map();
   for (const [, x] of hits) { const l = out.get(x.type) ?? out.set(x.type, []).get(x.type); if (l.length < limit) l.push(x); }
   return ['Derslik', 'Hoca', 'Ders'].filter(t => out.has(t)).map(t => [t, out.get(t)]);
@@ -316,7 +321,7 @@ function shell() {
   // Sol alt: verinin tarihi ve yapanın adı.
   const built = DATA.built ? new Date(DATA.built).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
   $('#sideFoot').replaceChildren(h('div', null, `Veri: ${built}`), h('div', { class: 'madeby' }, 'Ömer Cem Batırel'),
-    h('a', { class: 'howlink', href: 'https://github.com/bounintelligence/bounintelligence.github.io/blob/main/how-it-works.md', target: '_blank', rel: 'noopener' }, 'Nasıl yapıldı ↗'));
+    h('a', { class: 'howlink', href: 'https://github.com/bounintelligence/bounintelligence.github.io', target: '_blank', rel: 'noopener' }, 'GitHub reposu ↗'));
 }
 function openAllSheet() {
   document.querySelector('.allsheet')?.remove();
@@ -394,6 +399,7 @@ const Q_PH = q.placeholder;
 function closePop() { pop.hidden = true; }
 function renderPop() {
   if (pageSearch) { closePop(); return pageSearch(q.value); }
+  if (!HOCA_ARCH && q.value.trim()) { HOCA_ARCH = {}; hocaFile().then(hf => { if (hf?.p) { HOCA_ARCH = hf; if (q.value.trim() && !pageSearch) renderPop(); } }); }
   const groups = state.term ? search(q.value, model()) : [];
   pop.replaceChildren();
   if (!q.value.trim()) return closePop();
