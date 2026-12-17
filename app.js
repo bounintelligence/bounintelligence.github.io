@@ -1510,7 +1510,7 @@ function renderPlanner(view, _arg, _q, m) {
         <div class="when">${s.meetings.length ? esc(fmtC(s.meetings)) : "Saat bilgisi yok"}</div>
         ${(e => e === 'none' && F.elig ? `<div class="ex elig">Kontenjan henüz girilmemiş</div>` : e === 'c' ? `<div class="ex elig" title="Kontenjan sayfasında bölümüne kota yok; bölüm dışından öğrenciler hoca onayıyla (consent) alabiliyor.">Bölümün için hoca onayı gerekir</div>` : e === 'no' ? `<div class="warn" title="Kontenjan sayfasında bölümüne ya da bütün bölümlere lisans kotası yok.">Bölümüne kontenjan yok</div>` : "")(eligOf(s))}
         ${ex ? `<div class="ex">Ek oturum seçenekleri: ${ex}</div>` : ""}
-        ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `Zorunlu: ${esc(s.req)}` : ""}</div>` : ""}
+        ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `<b class="reqd" title="Bu şube registration'da bu bölümler için zorunlu ders olarak işaretli">Zorunlu: ${esc(s.req)}</b>` : ""}</div>` : ""}
         ${reqPlain(s.code) ? `<div class="ex">Ön koşul: ${esc(reqPlain(s.code))}</div>` : ""}
         ${conf.size ? `<div class="warn">Çakışıyor: ${esc(confText(conf))}</div>` : ""}
         ${!has && plan().items.length ? campusHops([...plan().items, { id: s.id }]).filter(x => x.a.id === s.id || x.b.id === s.id).map(x => `<div class="warn hop">Kampüs geçişi: ${esc(hopText(x))}</div>`).join("") : ""}
