@@ -573,7 +573,10 @@ DESC_HEAD = re.compile(r'^([A-Za-z]{2,5})\s?(\d{2,3}[A-Za-z0-9]?)\s+(.+?)\s*\((\
 def parse_desc(page):
     """Program sayfasındaki COURSE DESCRIPTIONS bölümü -> {kod: [İngilizce ad, Türkçe ad, saat, kredi, AKTS, açıklama, ön koşul]}."""
     out = {}
-    for m in re.finditer(r'accordion-title[^>]*>\s*(?:COURSE DESCRIPTIONS|DERS TANIMLARI|Course Descriptions)[^<]*</a>.*?<dd[^>]*>(.*?)</dd>', page, re.S | re.I):
+    # Kaldırılan dersler sayfada HTML yorumu içinde duruyor (<!--<strong>CMPE 200 ...--><strong>CMPE 210 ...);
+    # yorum atılmazsa arkasındaki dersin başlığı yorumun içinde kalır ve açıklaması bir öncekine yapışır.
+    page = re.sub(r'<!--.*?-->', '', page, flags=re.S)
+    for m in re.finditer(r'accordion-title[^>]*>\s*(?:COURSES? DESCRIPTIONS?|DERS TANIMLARI)[^<]*</a>.*?<dd[^>]*>(.*?)</dd>', page, re.S | re.I):
         x = re.sub(r'(?i)<br\s*/?>|</p>|</li>|</h\d>|</div>', '\n', m.group(1))
         lines = [re.sub(r'\s+', ' ', l).strip() for l in H.unescape(re.sub(r'<[^>]+>', '', x)).replace('\xa0', ' ').split('\n')]
         cur = None
@@ -1854,6 +1857,10 @@ def selftest():
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><strong>AD 101 Introduction to Management (3+0+0) 3 ECTS 5</strong><br />'
                    '<strong>(Yönetime Giriş)</strong><br />An introductory survey.<br /><strong>Prerequisite: AD 100.</strong></p></dd>')
     assert d == {'AD 101': ['Introduction to Management', 'Yönetime Giriş', '3+0+0', '3', '5', 'An introductory survey.', 'AD 100']}, d
+    # Yorum içindeki kaldırılmış ders atlanır, arkasındaki dersin açıklaması ona yapışmaz.
+    d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><!--<strong>CMPE 200 Old Course (3+0+0) 3 ECTS 5</strong><br />'
+                   'Old text.<br />--><strong>CMPE 210 New Course (3+0+2) 4 ECTS 5</strong><br />New text.</p></dd>')
+    assert list(d) == ['CMPE 210'] and d['CMPE 210'][5] == 'New text.', d
     assert split_majors('FELSEFE\nSİYASET BİLİMİ & ULUSLARARASI\nİLİŞKİLER\nREHBERLİK VE PSİKOLOJİK\nDANIŞMANLIK') == \
         ['FELSEFE', 'SİYASET BİLİMİ & ULUSLARARASI İLİŞKİLER', 'REHBERLİK VE PSİKOLOJİK DANIŞMANLIK']
     assert tr_title('İKTİSADİ VE İDARİ BİLİMLER FAKÜLTESİ') == 'İktisadi ve İdari Bilimler Fakültesi'
