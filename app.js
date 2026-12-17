@@ -605,10 +605,12 @@ function renderFree(view, _arg, qs, m) {
 // =====================================================================
 // cell(d, s) -> { key, cls, nodes, title?, href? }; aynı key'li art arda saatler tek hücrede birleşir.
 // İki tablo üretilir: masaüstünde satır=gün (colspan), telefonda satır=saat (rowspan). CSS biri gösterir.
-function weekTable(cell, live = true) {
-  const now = live ? nowIST() : { live: false };
+// opt.rows: satırlar [anahtar, ad, kısa ad] (varsayılan Pzt–Cmt); opt.now: { live, day, slot } (final tablosunda day = bugünün tarihi).
+function weekTable(cell, live = true, opt = {}) {
+  const ROWS = opt.rows ?? DAYS;
+  const now = opt.now ?? (live ? nowIST() : { live: false });
   const isCur = (d, s) => now.live && d === now.day && s === now.slot;
-  const runs = DAYS.map(([d]) => {
+  const runs = ROWS.map(([d]) => {
     const out = [];
     SLOTS.forEach((s, i) => {
       const c = cell(d, s), last = out.at(-1);
@@ -626,11 +628,11 @@ function weekTable(cell, live = true) {
   });
   const wh = h('table', { class: 'week wh' },
     h('thead', null, h('tr', null, h('td'), SLOTS.map(s => h('th', { class: now.live && s === now.slot ? 'now' : '' }, start(s))))),
-    h('tbody', null, DAYS.map(([d, name], di) => h('tr', null, h('th', { class: d === now.day ? 'now' : '', scope: 'row' }, name), runs[di].map(r => r.wh)))));
+    h('tbody', null, ROWS.map(([d, name], di) => h('tr', null, h('th', { class: d === now.day ? 'now' : '', scope: 'row' }, name), runs[di].map(r => r.wh)))));
   const wv = h('table', { class: 'week wv' },
-    h('thead', null, h('tr', null, h('td'), DAYS.map(([d, , short]) => h('th', { class: d === now.day ? 'now' : '' }, short)))),
+    h('thead', null, h('tr', null, h('td'), ROWS.map(([d, , short]) => h('th', { class: d === now.day ? 'now' : '' }, short)))),
     h('tbody', null, SLOTS.map((s, i) => h('tr', null, h('th', { class: now.live && s === now.slot ? 'now' : '', scope: 'row' }, pad(8 + s)),
-      DAYS.map((_, di) => runs[di].find(r => r.i === i)?.wv)))));
+      ROWS.map((_, di) => runs[di].find(r => r.i === i)?.wv)))));
   return h('div', { class: 'scroller' }, wh, wv);
 }
 
@@ -656,14 +658,34 @@ function renderRoom(view, room, _q, m) {
     const nx = nb && nf ? Math.min(nb, nf) : nb || nf;
     return h('span', { class: 'pill free' }, h('span', { class: 'dot' }), nx ? `Şu an boş · ${untilStart(nx)}${nx === nf ? ' (final)' : ''}` : 'Şu an boş · gün sonuna kadar');
   })();
-  // Bu derslikteki finaller (bugünden itibaren): final döneminde haftalık programın önünde gösterilir.
-  const fins = m.live ? finalsInRoom(room).filter(x => x[0] >= isoIST()) : [];
-  const finalBlock = fins.length ? [h('h2', { class: 'sec' }, 'Final programı', h('small', null, `bu derslikte ${fins.length} sınav · ${DATA.finals.term}`)),
-    h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, fins.map(([d, a, e, code, who, , , tag]) => [
-      h('dt', null, fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' }) + (d === isoIST() ? ' · bugün' : '')),
-      h('dd', null, `${a}–${e} · `, h('a', { href: `#/ders/${enc(code.replace(/^([A-Z]+)\s*/, '$1 '))}` }, code), who ? ` · ${who}` : '', tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)])),
-      h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
-  const finalPeriod = m.live && !rn.ses.on;
+  // Final programı sekmesi: registration final programının bütün haftaları (pazartesiden pazara), hücrelerde bu dersliğin sınavları.
+  const today = isoIST(), finalPeriod = m.live && !rn.ses.on;
+  const allFin = m.live ? [...(DATA.finals?.rows ?? []), ...(DATA.finals?.ex ?? [])] : [];
+  const roomFins = m.live ? finalsInRoom(room) : [];
+  const monday = iso => isoAdd(iso, -((new Date(iso + 'T12:00:00Z').getUTCDay() + 6) % 7));
+  const weeks = [...new Set(allFin.map(x => monday(x[0])))].sort();
+  let wk = weeks.includes(monday(today)) ? monday(today) : weeks.find(w => w > today) ?? weeks.at(-1);
+  let tab = weeks.length && finalPeriod ? 'fin' : 'ders';
+  const hm = x => `${pad(Math.floor(x))}:${pad(Math.round(x % 1 * 60))}`;
+  const finTable = w => {
+    const rows = Array.from({ length: 7 }, (_, i) => { const d = isoAdd(w, i);
+      return [d, fmtISO(d, { weekday: 'short', day: 'numeric', month: 'short' }), fmtISO(d, { weekday: 'short', day: 'numeric' })]; });
+    const nw = nowIST(), inWeek = today >= w && today <= isoAdd(w, 6);
+    return weekTable((d, s) => {
+      const ex = (finalsOn(d).get(room) ?? []).filter(x => 8 + s < x.b && 8 + s + 50 / 60 > x.a);
+      if (!ex.length) return { key: 'free', cls: 'free', nodes: [] };
+      const codes = [...new Set(ex.map(x => x.code))], t = `${hm(ex[0].a)}–${hm(ex[0].b)}`;
+      return { key: codes.join('|') + t, cls: 'busy', title: `${fmtISO(d, { weekday: 'long', day: 'numeric', month: 'long' })} ${t} · ${codes.join(', ')}`,
+        href: `#/ders/${enc(codes[0].replace(/^([A-Z]+)\s*/, '$1 '))}`, nodes: [h('div', { class: 'c' }, codes.join(', ')), h('div', { class: 'r' }, t)] };
+    }, true, { rows, now: { live: inWeek && nw.slot >= 1 && nw.slot <= 14, day: today, slot: nw.slot } });
+  };
+  const finList = w => {
+    const list = roomFins.filter(x => x[0] >= w && x[0] <= isoAdd(w, 6));
+    return list.length ? h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, list.map(([d, a, e, code, who, , , tag]) => [
+      h('dt', null, fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' }) + (d === today ? ' · bugün' : '')),
+      h('dd', null, `${a}–${e} · `, h('a', { href: `#/ders/${enc(code.replace(/^([A-Z]+)\s*/, '$1 '))}` }, code), who ? ` · ${who}` : '', tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)])))
+      : h('p', { class: 'muted' }, 'Bu hafta bu derslikte sınav yok.');
+  };
   const label = mts => [...new Set(mts.map(x => baseCode(x.code) + (x.kind ? ` ${x.kind}` : '')))];
   const table = weekTable((d, s) => {
     const mts = m.at.get(room).get(d + s) ?? [];
@@ -685,21 +707,40 @@ function renderRoom(view, room, _q, m) {
     catch { copyBtn.lastChild.textContent = 'Kopyalanamadı'; }
     setTimeout(() => copyBtn.lastChild.textContent = 'Kopyala', 1500);
   } }, icon('i-copy'), h('span', null, 'Kopyala'));
-  add(view,
-    h('nav', { class: 'crumbs' }, h('a', { href: '#/derslik' }, 'Derslikler'), '/', h('span', null, bld === OTHER ? OTHER : `${bld} · ${info[1]}`)),
-    h('h1', { class: 'title fade' }, roomLabel(room)),
-    h('div', { class: 'meta' }, status, info && h('span', { class: 'pill' }, info[0]),
-      h('span', { class: 'pill' }, `Haftada ${free} boş saat / ${DAYS.length * SLOTS.length}`)),
-    finalPeriod ? finalBlock : null,
+  // İki sekme: normal haftalık ders programı ve final programı (final haftalarında varsayılan final).
+  const dersPart = [
     h('h2', { class: 'sec' }, 'Haftalık program', h('small', null, finalPeriod ? `normal ders programı · ${rn.ses.why}, şu an geçerli değil` : 'yeşil = boş, hücreye tıkla → ders')),
     table,
     h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--free-soft);border:1px solid var(--free-line)' }), 'Boş'),
       h('span', null, h('i', { style: 'background:var(--busy)' }), 'Dolu'), h('span', null, h('i', { style: 'outline:2px solid var(--accent)' }), 'Şu an'),
       h('span', { class: 'grow' }), copyBtn, pngBtn),
-    finalPeriod ? null : finalBlock,
     courses.length ? h('h2', { class: 'sec' }, 'Bu derslikteki dersler', h('small', null, courses.length)) : null,
-    h('div', { class: 'chips' }, courses.map(c => h('a', { class: 'chip', href: `#/ders/${enc(c)}`, title: titleCase(m.t.courses[m.sections.get(c)?.[0]]?.[0] ?? '') }, c))),
+    h('div', { class: 'chips' }, courses.map(c => h('a', { class: 'chip', href: `#/ders/${enc(c)}`, title: titleCase(m.t.courses[m.sections.get(c)?.[0]]?.[0] ?? '') }, c)))];
+  const body = h('div');
+  const tabBtn = (k, label) => h('button', { type: 'button', role: 'tab', 'data-k': k, onclick: () => { tab = k; draw(); } }, label);
+  const tabs = h('div', { class: 'seg roomtabs', role: 'tablist', 'aria-label': 'Program' }, tabBtn('ders', 'Ders programı'), tabBtn('fin', `Final programı · ${roomFins.length} sınav`));
+  function draw() {
+    for (const b of tabs.children) { b.setAttribute('aria-pressed', String(b.dataset.k === tab)); b.setAttribute('aria-selected', String(b.dataset.k === tab)); }
+    if (tab === 'ders') return body.replaceChildren(...dersPart.filter(Boolean));
+    const i = weeks.indexOf(wk), nav = (dir, label) => h('button', { class: 'btn small', type: 'button', disabled: !weeks[i + dir], onclick: () => { wk = weeks[i + dir]; draw(); } }, label);
+    body.replaceChildren(
+      h('div', { class: 'wknav' }, nav(-1, '‹ Önceki hafta'), h('b', null, fmtRange(wk, isoAdd(wk, 6))), nav(1, 'Sonraki hafta ›')),
+      finTable(wk),
+      h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--free-soft);border:1px solid var(--free-line)' }), 'Sınav yok'),
+        h('span', null, h('i', { style: 'background:var(--busy)' }), 'Sınav'), h('span', null, h('i', { style: 'outline:2px solid var(--accent)' }), 'Şu an')),
+      h('h2', { class: 'sec' }, 'Bu haftanın sınavları', h('small', null, `${DATA.finals.term} final programı`)),
+      finList(wk),
+      h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'));
+  }
+  add(view,
+    h('nav', { class: 'crumbs' }, h('a', { href: '#/derslik' }, 'Derslikler'), '/', h('span', null, bld === OTHER ? OTHER : `${bld} · ${info[1]}`)),
+    h('h1', { class: 'title fade' }, roomLabel(room)),
+    h('div', { class: 'meta' }, status, info && h('span', { class: 'pill' }, info[0]),
+      h('span', { class: 'pill' }, `Haftada ${free} boş saat / ${DAYS.length * SLOTS.length}`)),
+    weeks.length ? tabs : null,
+    body,
   );
+  draw();
 }
 
 function renderRoomIndex(view, m, missing) {
