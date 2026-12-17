@@ -1942,7 +1942,7 @@ function renderPlanner(view, _arg, _q, m) {
     sel.value = QD?.d.includes(myDept) ? myDept : '';
     sel.disabled = $("elig").disabled = !QD;
     note.textContent = isPast ? 'Geçmiş dönemde kontenjan bilgisi yok (registration bu sayfaları siliyor).'
-      : !QD ? 'Bu dönemin bölüm kontenjanları henüz yok; bot haftada bir tarıyor.'
+      : !QD ? 'Bu dönemin bölüm kontenjanları henüz yok. Registration yayımlayınca bot ekliyor (sonra her pazartesi güncelliyor).'
       : F.elig && !myDept ? 'Önce bölümünü seç.'
       : myDept ? 'Kartlarda bölümüne kapalı ya da hoca onayı gereken şubeler işaretli. Güncel sayılar için Kontenjan linki.' : '';
   }

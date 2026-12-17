@@ -1282,12 +1282,19 @@ def quota_page_url(term, code):
     return f'{QUOTA_PAGE}?abbr={dept}&code={num}&section={sec}&donem={urllib.parse.quote(term, safe="")}'
 
 
+class NoSuchSection(Exception):
+    """Kontenjan sayfası "No Such Course In This Semester": dönemin kontenjanları henüz yayımlanmamış ya da şube kapanmış."""
+
+
 def parse_dept_quota(page):
     """Şubenin kontenjan sayfası -> [[bölüm, statü, durum]]. Sayılar alınmaz (canlı sayfaya link veriliyor):
     durum 'u' = kotası var (Unlimited ya da > 0), 'c' = hoca onayıyla (Consent Of Instructor), '0' = kota 0.
-    Statü 'U' lisans, 'G' lisansüstü, 'O' diğer (özel öğrenci vb.). Bölüm "ALL" = bütün bölümler.
-    Bölüm kotası tablosu yoksa [] (kısıt yok). Beklenmeyen sayfa ValueError (eski veri korunsun)."""
-    if 'Max. Classroom Capacity' not in page:
+    Statü 'U' lisans, 'G' lisansüstü (MASTER, PHD, ÖZEL MASTER...), 'O' özel lisans öğrencisi. Bölüm "ALL" = bütün bölümler.
+    Bölüm kotası tablosu yoksa [] (kısıt yok). Şube yoksa NoSuchSection; beklenmeyen sayfa (uyarı, hata) ValueError.
+    (Lisansüstü şubelerin sayfasında "Max. Classroom Capacity" satırı yok; geçerli sayfa "..., if any, for <şube>" başlığından anlaşılır.)"""
+    if 'No Such Course' in page:
+        raise NoSuchSection
+    if 'Quota Information' not in page or 'if any, for' not in page:
         raise ValueError('beklenmeyen kontenjan sayfası')
     a = page.find('Departmental Quotas')
     if a < 0:
@@ -1298,25 +1305,31 @@ def parse_dept_quota(page):
         if len(c) < 3 or not c[0]:
             continue
         st, q = c[1].upper(), c[2].lower()
-        rows.append([c[0].upper(), 'U' if st == 'UNDERGRADUATE' else 'G' if 'GRAD' in st else 'O',
+        rows.append([c[0].upper(), 'U' if st == 'UNDERGRADUATE' else 'O' if 'LISANS' in st else 'G',   # OZELLISANS: özel öğrenci; MASTER, PHD...: lisansüstü
                      'c' if 'consent' in q else 'u' if 'unlimited' in q or (q.isdigit() and int(q) > 0) else '0'])
     return rows
 
 
 def fetch_dept_quotas(term, codes, old=None, workers=8):
     """Bütün şubelerin bölüm kontenjanları: {'d': [bölüm adları], 's': {şube: [[bölüm sırası (-1 = ALL), statü, durum]]}}.
-    Okunamayan şubede eski kayıt korunur. Okunamayan sayısını da döner. Registration üst üste 30 şubede cevap vermezse
-    (engel, bakım) tarama bırakılır: kalan şubeler eski kayıtlarıyla kalır, çalışma uzamaz."""
-    streak = [0]
+    Okunamayan şubede eski kayıt korunur. (sonuç, okunamayan, "No Such Course" sayısı) döner.
+    Registration üst üste 30 şubede cevap vermezse (engel, bakım) ya da ilk 60 şubenin hiçbiri yoksa (dönemin kontenjanları
+    henüz yayımlanmamış) tarama bırakılır: çalışma uzamaz, kalan şubeler eski kayıtlarıyla kalır."""
+    streak, ok, gone = [0], [0], [0]
 
     def one(code):
-        if streak[0] >= 30:
+        if streak[0] >= 30 or (gone[0] >= 60 and not ok[0]):
             return code, None
         for i in range(3):
             try:
                 rows = parse_dept_quota(get(quota_page_url(term, code)))
                 streak[0] = 0
+                ok[0] += 1
                 return code, rows
+            except NoSuchSection:
+                streak[0] = 0
+                gone[0] += 1
+                return code, 'gone'
             except Exception:
                 time.sleep(2 * (i + 1))
         streak[0] += 1
@@ -1325,11 +1338,11 @@ def fetch_dept_quotas(term, codes, old=None, workers=8):
         res = list(ex.map(one, codes))
     oldn = (old or {}).get('d', [])
     olds = {c: [[oldn[i] if i >= 0 else 'ALL', st, k] for i, st, k in rows] for c, rows in (old or {}).get('s', {}).items()}
-    got = {c: rows if rows is not None else olds.get(c) for c, rows in res}
+    got = {c: rows if rows is not None else olds.get(c) for c, rows in res if rows != 'gone'}
     names = sorted({r[0] for rows in got.values() if rows for r in rows if r[0] != 'ALL'})
     idx = {n: i for i, n in enumerate(names)}
     out = {c: [[idx.get(n, -1), st, k] for n, st, k in rows] for c, rows in sorted(got.items()) if rows is not None}
-    return {'d': names, 's': out}, sum(1 for _, r in res if r is None)
+    return {'d': names, 's': out}, sum(1 for _, r in res if r is None), sum(1 for _, r in res if r == 'gone')
 
 
 def quota_file(vdir, term):
@@ -1808,10 +1821,12 @@ def main(argv=None):
         if v['courses'] and (args.syllabus or not f.exists()):   # pazartesi, ya da dönem yeni açıldıysa
             old_q = json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
             try:
-                q, failed = fetch_dept_quotas(k, list(v['courses']), old_q)
-                f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-                print(f'  {k}: bölüm kontenjanları {len(q["s"])} şube' + (f', {failed} okunamadı' if failed else ''), file=sys.stderr)
+                q, failed, gone = fetch_dept_quotas(k, list(v['courses']), old_q)
+                if q['s']:   # hiç veri yoksa (henüz yayımlanmamış) dosya yazılmaz: ertesi gün yeniden denenir
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+                print(f'  {k}: bölüm kontenjanları {len(q["s"])} şube' + (f', {failed} okunamadı' if failed else '')
+                      + (f', {gone} şube registration\'da yok (kontenjanlar yayımlanmamış olabilir)' if gone else ''), file=sys.stderr)
             except Exception as e:
                 print(f'  {k}: bölüm kontenjanları okunamadı ({e}); eski dosya korunuyor', file=sys.stderr)
     for f in (vdir_ / 'kota').glob('*.json') if (vdir_ / 'kota').exists() else []:
@@ -1992,12 +2007,18 @@ def selftest():
         got = archive_terms(vd, {'2025/2026-2': {'m': [1]}, '2026/2027-1': {'m': [1]}}, {'2026/2027-1': {}, '2026/2027-2': {}})
         assert got == ['2025/2026-2'] and past_file(vd, '2025/2026-2').name == '2025-2026-2.json', got
     # Kontenjan sayfası: bölüm, statü ve durum (sayılar alınmaz).
-    qp = ("<b>Max. Classroom Capacity:</b> 71<td>Departmental Quotas:</td><tr class='schtd'><td><p>ALL&nbsp;</td><td><p>UNDERGRADUATE&nbsp;</td>"
+    qp = ("Quota Information, if any, for TRM 223.01 <b>Max. Classroom Capacity:</b> 71<td>Departmental Quotas:</td><tr class='schtd'><td><p>ALL&nbsp;</td><td><p>UNDERGRADUATE&nbsp;</td>"
           "<td><p>Consent Of Instructor&nbsp;</td><td><p>1&nbsp;</td></tr><tr class='schtd'><td><p>TOURISM MANAGEMENT&nbsp;</td>"
           "<td><p>UNDERGRADUATE&nbsp;</td><td><p>Unlimited&nbsp;</td><td><p>60&nbsp;</td></tr><tr class='schtd'><td><p>TOURISM MANAGEMENT&nbsp;</td>"
           "<td><p>OZELLISANS&nbsp;</td><td><p>0&nbsp;</td><td><p>0&nbsp;</td></tr></table>")
     assert parse_dept_quota(qp) == [['ALL', 'U', 'c'], ['TOURISM MANAGEMENT', 'U', 'u'], ['TOURISM MANAGEMENT', 'O', '0']], parse_dept_quota(qp)
-    assert parse_dept_quota('<b>Max. Classroom Capacity:</b> 40') == []
+    assert parse_dept_quota('Quota Information ... Restriction(s), if any, for <b>CMPE 150.01</b> <b>Max. Classroom Capacity:</b> 40') == []
+    for bad, exc in (('Quota Information No Such Course In This Semester...', NoSuchSection), ('<b>Alert</b>', ValueError)):
+        try:
+            parse_dept_quota(bad)
+            raise AssertionError(bad)
+        except exc:
+            pass
     assert quota_page_url('2026/2027-2', 'MIS 233.01').endswith('abbr=MIS&code=233&section=01&donem=2026%2F2027-2')
     # Eski dönem sayfası: "Quota" sütunu yok, sütunlar başlıktan bulunur.
     old = ('<tr><td>Code.Sec</td><td>Desc.</td><td>Name</td><td>Cr.</td><td>Ects</td><td>Instr.</td><td>Days</td><td>Hours</td>'
