@@ -257,7 +257,7 @@ function searchIndex(m) {
   if (m.index) return m.index;
   const e = [];
   for (const r of m.rooms) e.push({ type: 'Derslik', label: r, sub: ROOM_NAMES[r] ?? BUILDINGS[code(r)]?.[0] ?? campusOf(r), href: `#/derslik/${enc(r)}` });
-  m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: DATA.offices[n] ? `Ofis ${DATA.offices[n]}` : (m.deptOf.get(i)?.[0] ?? ''), href: `#/hoca/${enc(n)}` }));
+  m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: DATA.offices[n] ? officeText(DATA.offices[n]) : (m.deptOf.get(i)?.[0] ?? ''), href: `#/hoca/${enc(n)}` }));
   for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: titleCase(c.title) + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
   for (const x of e) { x.f = fold(`${x.label} ${x.sub}`); x.fl = fold(x.label); x.sq = squash(x.label); }
   return m.index = e;
@@ -743,21 +743,33 @@ function renderRoom(view, room, _q, m) {
   draw();
 }
 
+let roomCamp = '';
+// Bazı ofisler zaten "Ofis 12" diye kayıtlı: başına ikinci kez "Ofis" yazılmasın.
+function officeText(o) { return /^ofis\b/i.test(o) ? o : `Ofis ${o}`; }
 function renderRoomIndex(view, m, missing) {
   // Noktalar şu anki duruma göre: final haftasında sadece o an sınav olan derslikler dolu (roomNow).
   const probe = m.live && m.rooms.length ? roomNow(m, m.rooms[0]) : null, showDots = probe && probe.st !== 'off';
   const now = { live: showDots };
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'Oda süz… (A2, 1171, KB)', style: 'width:min(100%,320px)' });
   const body = h('div');
+  // Kampüs seçimi: uzun listeyi kaydırmadan tek kampüse geçmek için (özellikle mobilde). Seçim oturum boyunca kalır.
+  const campCount = groupBy(m.rooms, campusOf);
+  const campList = CAMPUS_ORDER.filter(c => campCount.has(c));
+  if (!campList.includes(roomCamp)) roomCamp = '';
+  const camps = h('div', { class: 'chips roomcamps', role: 'group', 'aria-label': 'Kampüs' },
+    [['', 'Tümü'], ...campList.map(c => [c, c])].map(([v, label]) => h('button', { type: 'button', class: 'chip', 'data-v': v,
+      onclick: () => { roomCamp = v; draw(); } }, label, v ? h('small', null, ` ${campCount.get(v).length}`) : null)));
   add(view,
     h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${termLong(m.term)} · ${m.rooms.length} derslik`),
     h('h1', { class: 'title' }, 'Derslikler'),
     missing ? h('p', { class: 'muted' }, `"${missing}" bu dönemin programında yok.`) : null,
     h('div', { class: 'meta' }, filter, now.live ? h('span', { class: 'muted', style: 'font-size:13px' }, h('span', { class: 'dot', style: 'display:inline-block;color:var(--free);margin-right:6px' }), showDots && !probe.ses.on ? 'yeşil nokta = şu an boş (final haftası: sadece sınav olan derslikler dolu)' : 'yeşil nokta = şu an boş') : null),
+    camps,
     body);
   const draw = () => {
+    for (const b of camps.children) b.setAttribute('aria-pressed', String(b.dataset.v === roomCamp));
     const f = squash(filter.value);
-    const rooms = m.rooms.filter(r => !f || squash(roomLabel(r)).includes(f));
+    const rooms = m.rooms.filter(r => (!f || squash(roomLabel(r)).includes(f)) && (!roomCamp || campusOf(r) === roomCamp));
     const byCampus = groupBy(rooms, campusOf);
     body.replaceChildren(...CAMPUS_ORDER.filter(c => byCampus.has(c)).map(c => {
       const blds = [...groupBy(byCampus.get(c), building)].sort(([x], [y]) => (x === OTHER) - (y === OTHER) || collator.compare(x, y));
@@ -885,21 +897,24 @@ function renderTeacherIndex(view, m, missing) {
   add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${termLong(m.term)} · ${m.t.people.length} hoca`), h('h1', { class: 'title' }, 'Hocalar'),
     h('div', { class: 'meta' }, input, dept), out);
   const card = n => {
-    const i = m.pidx.get(n), sub = DATA.offices[n] ? `Ofis ${DATA.offices[n]}` : (m.taught.get(i) ?? []).slice(0, 3).join(', ');
+    const i = m.pidx.get(n), sub = DATA.offices[n] ? officeText(DATA.offices[n]) : (m.taught.get(i) ?? []).slice(0, 3).join(', ');
     return h('a', { href: `#/hoca/${enc(n)}` }, n, h('small', null, sub || '—'));
   };
   const draw = () => {
     const f = fold(input.value.trim());
-    let names = [];
+    let names;
     if (f) names = m.t.people.filter(n => fold(n).includes(f) || f.split(/\s+/).every(t => fold(n).includes(t)));
     else if (dept.value) names = m.t.depts[dept.value].map(i => m.t.people[i]);
+    else names = [...m.t.people];  // varsayılan: bütün hocalar alfabetik
     names.sort(collator.compare);
+    const more = names.length > shown ? h('button', { class: 'btn', type: 'button', style: 'margin-top:14px', onclick: () => { shown += 300; draw(); } }, `Daha fazla göster (${names.length - shown} hoca daha)`) : null;
     out.replaceChildren(
-      f || dept.value ? h('h2', { class: 'sec' }, `${names.length} hoca`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'İsim yaz ya da bölümden seç. Üstteki genel arama da hocaları bulur.'),
-      h('div', { class: 'people' }, names.slice(0, 300).map(card)));
+      h('h2', { class: 'sec' }, f || dept.value ? `${names.length} hoca` : `Bütün hocalar · alfabetik`, f || dept.value ? null : h('small', null, names.length)),
+      h('div', { class: 'people' }, names.slice(0, shown).map(card)), more);
   };
-  input.addEventListener('input', () => { dept.value = ''; draw(); });
-  dept.addEventListener('change', () => { input.value = ''; draw(); });
+  let shown = 300;
+  input.addEventListener('input', () => { dept.value = ''; shown = 300; draw(); });
+  dept.addEventListener('change', () => { input.value = ''; shown = 300; draw(); });
   draw();
   if (!missing) setTimeout(() => input.focus(), 0);
 }
