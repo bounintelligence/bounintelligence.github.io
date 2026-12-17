@@ -2329,13 +2329,14 @@ const reqUnlocks = code => {
 };
 function reqBlock(code, m) {
   const r = reqFor(code), next = reqUnlocks(code);
-  if (!r && !next.length) return null;
   const link = t => t.split(REQ_CODE).length > 1 ? t.replace(REQ_CODE, '\u0000$1 $2\u0000').split('\u0000').filter(Boolean).map(x => /^[A-Z]{2,5} \w{3}$/.test(x) && m.sections.has(x) ? h('a', { href: `#/ders/${enc(x)}` }, x) : x) : t;
   const dl = [];
-  if (r?.p?.length) dl.push(h('dt', null, 'Ön koşul'), h('dd', null, reqParts(r.p).map(x => x.sep ? h('span', { class: 'muted' }, x.sep) : link(x.t))));
+  // Ön koşul ve açtığı dersler her zaman görünür; yoksa "Yok" yazar (yalnızca "Açtığı dersler" görünce ön koşul var sanılmasın).
+  const none = () => h('span', { class: 'muted' }, 'Yok');
+  dl.push(h('dt', null, 'Ön koşul'), h('dd', null, r?.p?.length ? reqParts(r.p).map(x => x.sep ? h('span', { class: 'muted' }, x.sep) : link(x.t)) : none()));
   if (reqCond(r?.g).length) dl.push(h('dt', null, 'Şart'), h('dd', null, reqCond(r.g).join(' · ')));
   for (const c of r?.c ?? []) dl.push(h('dt', null, 'Eş koşul'), h('dd', null, link(c), h('span', { class: 'muted' }, ' · aynı dönemde ya da daha önce')));
-  if (next.length) dl.push(h('dt', null, 'Açtığı dersler'), h('dd', null, next.flatMap((c, i) => [i ? ', ' : '', m.sections.has(c) ? h('a', { href: `#/ders/${enc(c)}` }, c) : c])));
+  dl.push(h('dt', null, 'Açtığı dersler'), h('dd', null, next.length ? next.flatMap((c, i) => [i ? ', ' : '', m.sections.has(c) ? h('a', { href: `#/ders/${enc(c)}` }, c) : c]) : none()));
   return [h('h2', { class: 'sec' }, 'Ön koşullar', h('small', null, 'registration ön koşul kontrolü')),
     h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, dl),
       h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration ön koşul kontrolü. "ve" ile yazılanların hepsi, "veya" ile yazılanlardan biri gerekir.'))];
