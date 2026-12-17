@@ -1546,20 +1546,23 @@ EXCHANGE_BRIDGE = ('<scr' + 'ipt>\n(function () {\n'
     # bu yüzden # ile başlayan linkleri çerçevenin kendi adres işaretine çeviriyoruz (rehberin kendi tıklama işleyicileri önce çalışır).
     "  document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href^=\"#\"]'); if (!a || e.defaultPrevented) return; e.preventDefault(); var t = a.getAttribute('href'); if (t === '#') t = ''; if (location.hash !== t) location.hash = t; });\n"
     '})();\n</scr' + 'ipt>\n')
-X_OPEN = '<scr' + 'ipt id="exchange-src" type="text/plain">'
+X_META = re.compile(r'<meta name="bi-exchange" content="veri/exchange\.html\?v=[0-9a-f]*">')
 
 
-def embed_exchange(page, path):
-    """Hazır Exchange rehberi HTML'ini index.html'deki exchange-src bloğuna gömer (BOUN Intelligence görünüm katmanıyla)."""
+def embed_exchange(page, path, out):
+    """Hazır Exchange rehberi HTML'ini BOUN Intelligence görünüm katmanıyla out'a (veri/exchange.html) yazar;
+    index.html'deki bi-exchange etiketinin ?v= sürümünü günceller (site rehberi Erasmus/Exchange açılınca indirir)."""
     x = Path(path).read_text(encoding='utf-8')
     x = re.sub(r'<link rel="stylesheet" href="https://fonts.googleapis.com/css2\?family=Bricolage[^"]*">',
                '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">', x)
     x = x.replace('</style>', EXCHANGE_SKIN + '</style>', 1)
     x = x.replace('</body>', EXCHANGE_BRIDGE + '</body>', 1) if '</body>' in x else x.replace('</html>', EXCHANGE_BRIDGE + '</html>', 1)
-    packed = x.replace('</scr' + 'ipt', '<@/scr' + 'ipt').replace('<' + '!--', '<@!--')
-    a = page.index(X_OPEN) + len(X_OPEN)
-    b = page.index(CLOSE, a)
-    return page[:a] + packed + page[b:]
+    import hashlib
+    Path(out).write_text(x, encoding='utf-8')
+    v = hashlib.sha1(x.encode()).hexdigest()[:10]
+    if not X_META.search(page):
+        raise SystemExit('index.html içinde <meta name="bi-exchange"> etiketi yok')
+    return X_META.sub(f'<meta name="bi-exchange" content="veri/exchange.html?v={v}">', page, count=1)
 
 
 def watch_refresh(data, today=None):
@@ -1618,8 +1621,8 @@ def main(argv=None):
     page = path.read_text(encoding='utf-8')
     if args.exchange:
         shutil.copyfile(path, path.with_suffix(path.suffix + '.bak'))
-        path.write_text(embed_exchange(page, args.exchange), encoding='utf-8')
-        print(f'{args.exchange.name} gömüldü. Yedek: {path.name}.bak', file=sys.stderr)
+        path.write_text(embed_exchange(page, args.exchange, path.parent / 'veri' / 'exchange.html'), encoding='utf-8')
+        print(f'{args.exchange.name} veri/exchange.html olarak yazıldı. Yedek: {path.name}.bak', file=sys.stderr)
         return
     data, _, _ = read_data(page)
     if args.only_news:

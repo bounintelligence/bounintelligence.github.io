@@ -1,5 +1,5 @@
 // BOUN Intelligence: sitenin arayüz kodu. index.html bu dosyayı en sonda yükler; veri index.html'deki
-// <script id="bi-data"> bloğunda, Erasmus rehberi <script id="exchange-src"> bloğunda durur.
+// <script id="bi-data"> bloğunda, Erasmus rehberi veri/exchange.html'de durur (sayfası açılınca iner).
 'use strict';
 // =====================================================================
 // Sabitler
@@ -1898,11 +1898,17 @@ function applyState(prog, items) {
 }
 const APPLY_TXT = { open: 'başvuruları açık', closed: 'başvuruları kapandı', soon: 'başvuruları henüz açılmadı' };
 
+// Rehber ~1 MB: index.html'e gömülmez, Erasmus/Exchange ilk açıldığında iner (inemezse bir sonraki açılışta yeniden denenir).
+const exchangeSrc = () => VERI['exchange'] ??= fetch(document.querySelector('meta[name="bi-exchange"]').content)
+  .then(r => { if (!r.ok) throw 0; return r.text(); }).catch(() => { delete VERI['exchange']; return null; });
 function renderExchange(view) {
-  const src = document.getElementById('exchange-src').textContent.replaceAll('<@/script', '</script').replaceAll('<@!--', '<!--');
-  const theme = document.documentElement.dataset.theme || 'light';
   const f = h('iframe', { class: 'xframe', title: 'BOUN Exchange ve Erasmus Rehberi' });
-  f.srcdoc = src.replace('<html lang="tr">', `<html lang="tr" data-theme="${theme}">`);
+  f.srcdoc = '<p style="font:15px system-ui,sans-serif;color:#888;padding:24px">Rehber yükleniyor…</p>';
+  exchangeSrc().then(src => {
+    const theme = document.documentElement.dataset.theme || 'light';
+    f.srcdoc = src ? src.replace('<html lang="tr">', `<html lang="tr" data-theme="${theme}">`)
+      : '<p style="font:15px system-ui,sans-serif;color:#888;padding:24px">Rehber yüklenemedi. Sayfayı yenileyip tekrar dene.</p>';
+  });
   const intl = (DATA.news?.items?.intl ?? []).slice(0, 6).map(x => [...x, 'intl']);
   add(view, intl.length ? h('section', { class: 'xnews' },
     h('h2', { class: 'sec', style: 'margin-top:8px' }, 'Uluslararası İlişkiler Ofisi duyuruları', h('small', null, h('a', { href: DATA.news.src.intl[1], target: '_blank', rel: 'noopener' }, 'tümü ↗'))),

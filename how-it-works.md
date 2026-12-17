@@ -19,7 +19,7 @@ A few design decisions shape everything else:
 
 - **Data lives inside the page.** The dataset sits in `<script id="bi-data" type="application/json">` and is read with a single `JSON.parse` at startup. One request brings the page and its data together, there is no CORS to deal with, and a cached copy works offline. Before writing the blob, the scraper escapes every `<` as `<` so the JSON can never close its own script tag. For the same reason, the script spells its own markers as `'<scr' + 'ipt'`.
 - **Cache busting by content hash.** `index.html` loads `app.js?v=<first 10 hex characters of its SHA-1>`, so a new deploy is never mixed with a stale script. The `veri/` files are requested as `veri/<file>?v=<hv>`, where `hv` is a SHA-1 over all of the `veri/` JSON, written into the dataset by the scraper.
-- **The Erasmus/Exchange guide is isolated.** It is a complete HTML document of its own, stored as text in `<script id="exchange-src" type="text/plain">`. Because it lives inside a script tag, `</script` is escaped as `<@/script` and `<!--` as `<@!--`. `app.js` unescapes it and mounts it in an `iframe` through `srcdoc`, so its CSS, scripts and `localStorage` keys never collide with the main app. The two sides talk through `postMessage`. The parent sends the current theme, and the guide reports its content height with a `ResizeObserver` so the iframe grows to fit without its own scrollbar.
+- **The Erasmus/Exchange guide is isolated and loaded on demand.** It is a complete HTML document of its own, stored in `veri/exchange.html` (about 1 MB), so visitors who never open it don't download it. `index.html` points to it with `<meta name="bi-exchange" content="veri/exchange.html?v=<SHA-1 of the file>">`; `app.js` fetches it the first time the page is opened and mounts it in an `iframe` through `srcdoc`, so its CSS, scripts and `localStorage` keys never collide with the main app. The two sides talk through `postMessage`. The parent sends the current theme, and the guide reports its content height with a `ResizeObserver` so the iframe grows to fit without its own scrollbar.
 
 ## The data model
 
@@ -233,7 +233,7 @@ The second command updates `index.html` and `veri/` in place and keeps the previ
 | `--no-notes` | Skips Bounot and keeps the current note list. |
 | `--term 2027/2028-1` | Scrapes a specific semester. Can be repeated. Add `--keep` to keep the other semesters in the file. |
 | `--profiles <json>`, `--burehber <json>` | Load office tables from a file. `--burehber` is the hand-checked list and has the highest precedence. |
-| `--exchange <file>` | Embeds a new version of the Erasmus/Exchange guide without scraping anything. |
+| `--exchange <file>` | Writes a new version of the Erasmus/Exchange guide to `veri/exchange.html` and updates its version in `index.html`, without scraping anything. |
 
 ## When something breaks
 
