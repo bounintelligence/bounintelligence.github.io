@@ -2898,8 +2898,7 @@ function renderCalendar(view) {
   const drawNews = () => {
     // Kaynak seçiliyse o kaynağın bütün duyuruları; değilse takvimde seçili ayın bütün duyuruları
     const items = allNews().filter(x => st.s || (x[0] || '').startsWith(st.mo)).sort((x, y) => (y[0] || '').localeCompare(x[0] || ''));
-    nOut.replaceChildren(...[items.length ? newsList(items, !st.s) : h('p', { class: 'muted' }, `${moName(st.mo)} için kayıtlı duyuru yok.`),
-      st.s ? h('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' }, h('a', { href: DATA.news.src[st.s][1], target: '_blank', rel: 'noopener' }, `${DATA.news.src[st.s][0]} duyurularının tamamı ↗`)) : null].filter(Boolean));
+    nOut.replaceChildren(items.length ? newsList(items, !st.s) : h('p', { class: 'muted' }, `${moName(st.mo)} için kayıtlı duyuru yok.`));
   };
 
   // ---- Yaklaşanlar
@@ -2935,7 +2934,7 @@ function renderCalendar(view) {
     if (searching) { calPart.hidden = true; newsPart.hidden = true; return; }
     calPart.hidden = !!st.s; newsPart.hidden = !!st.k || !srcKeys.length;
     newsHead.replaceChildren(st.s ? `${DATA.news.src[st.s][0]} duyuruları` : `${moName(st.mo)} duyuruları`,
-      h('small', null, st.s ? 'resmi siteden' : 'bütün resmi sitelerden · iki saatte bir yenilenir'));
+      h('small', null, st.s ? h('a', { href: DATA.news.src[st.s][1], target: '_blank', rel: 'noopener' }, `${DATA.news.src[st.s][0]} duyurularının tamamı ↗`) : 'bütün resmi sitelerden · iki saatte bir yenilenir'));
   };
 
   add(view,
