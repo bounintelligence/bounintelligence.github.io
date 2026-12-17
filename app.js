@@ -1240,13 +1240,14 @@ function renderPlanner(view, _arg, _q, m) {
 
   // ---------- Bölümüm: şubeyi bölümüm alabilir mi (registration kontenjan sayfasından, sadece lisans satırları) ----------
   // veri/kota/<dönem>.json = { d: [bölüm adları], s: { şube: [[bölüm sırası (-1 = ALL), statü U/A/G/O, durum u/c/0]] } }
-  // Durum: 'ok' bölümüne ya da herkese kota var · 'c' hoca onayıyla · 'no' bölümüne kota yok · null bilinmiyor (veri yok)
+  // Durum: 'ok' bölümüne ya da herkese kota var · 'c' hoca onayıyla · 'no' bölümüne kota yok · 'none' tablo boş
+  // (bölüm kontenjanları henüz girilmemiş; yeni dönemde şubelerin yarısına yakını böyle) · null bilinmiyor (veri yok)
   let QD = null, myDept = store.get('bi-mydept') || '';
   const deptTitle = n => n.toLocaleLowerCase('en').replace(/\b(\w)(\w*)/g, (w, a, b) => /^(and|of|in|for|the)$/.test(w) ? w : a.toUpperCase() + b);
   function eligOf(s){
     const rows = QD?.s[s.id];
     if (!myDept || !rows) return null;
-    if (!rows.length) return 'ok';   // bölüm kotası tablosu yok: kısıt yok
+    if (!rows.length) return 'none';   // tablo boş: "kısıt yok" mu "henüz girilmedi" mi bilinmez, gizlenmez
     const me = QD.d.indexOf(myDept), U = rows.filter(r => r[1] === 'U' || r[1] === 'A');   // lisans ya da bütün statüler
     const k = i => U.find(r => r[0] === i)?.[2];
     const mine = k(me), all = k(-1);
@@ -1507,7 +1508,7 @@ function renderPlanner(view, _arg, _q, m) {
         <div class="name">${esc(s.name)}</div>
         <div class="ins">${plPersonHTML(s.instr, esc)}</div>
         <div class="when">${s.meetings.length ? esc(fmtC(s.meetings)) : "Saat bilgisi yok"}</div>
-        ${(e => e === 'c' ? `<div class="ex elig" title="Kontenjan sayfasında bölümüne kota yok; bölüm dışından öğrenciler hoca onayıyla (consent) alabiliyor.">Bölümün için hoca onayı gerekir</div>` : e === 'no' ? `<div class="warn" title="Kontenjan sayfasında bölümüne ya da bütün bölümlere lisans kotası yok.">Bölümüne kontenjan yok</div>` : "")(eligOf(s))}
+        ${(e => e === 'none' && F.elig ? `<div class="ex elig">Kontenjan henüz girilmemiş</div>` : e === 'c' ? `<div class="ex elig" title="Kontenjan sayfasında bölümüne kota yok; bölüm dışından öğrenciler hoca onayıyla (consent) alabiliyor.">Bölümün için hoca onayı gerekir</div>` : e === 'no' ? `<div class="warn" title="Kontenjan sayfasında bölümüne ya da bütün bölümlere lisans kotası yok.">Bölümüne kontenjan yok</div>` : "")(eligOf(s))}
         ${ex ? `<div class="ex">Ek oturum seçenekleri: ${ex}</div>` : ""}
         ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `Zorunlu: ${esc(s.req)}` : ""}</div>` : ""}
         ${reqPlain(s.code) ? `<div class="ex">Ön koşul: ${esc(reqPlain(s.code))}</div>` : ""}
@@ -1944,7 +1945,7 @@ function renderPlanner(view, _arg, _q, m) {
     note.textContent = isPast ? 'Geçmiş dönemde kontenjan bilgisi yok (registration bu sayfaları siliyor).'
       : !QD ? 'Bu dönemin bölüm kontenjanları henüz yok. Registration yayımlayınca bot ekliyor (sonra her pazartesi güncelliyor).'
       : F.elig && !myDept ? 'Önce bölümünü seç.'
-      : myDept ? 'Kartlarda bölümüne kapalı ya da hoca onayı gereken şubeler işaretli. Güncel sayılar için Kontenjan linki.' : '';
+      : myDept ? 'Kartlarda bölümüne kapalı ya da hoca onayı gereken şubeler işaretli. Kontenjanı henüz girilmemiş şubeler gizlenmez. Güncel sayılar için Kontenjan linki.' : '';
   }
 
   // ---------- Init ----------
