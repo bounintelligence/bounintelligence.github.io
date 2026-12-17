@@ -1236,7 +1236,7 @@ function renderCourseIndex(view, m, missing) {
 // =====================================================================
 // Görünüm: Ders planlayıcı
 // Arayüz ve mantık Ömer Faruk Fidan'ın "Ders Planlayıcı" taslağından (index.html) alındı; veri artık
-// gömülü dönem verisinden gelir (JSON yükleme adımı yok). Ekler: taslak program üreticisi,
+// gömülü dönem verisinden gelir (JSON yükleme adımı yok). Ekler: program oluşturma botu,
 // final sınavı aynı gün uyarısı, aday dersler.
 // =====================================================================
 function plannerData(t, term = state.term) {
@@ -1624,7 +1624,7 @@ function renderPlanner(view, _arg, _q, m) {
       return `<div class="card${has ? " inplan" : ""}" data-id="${esc(s.id)}">
         <div class="top"><span class="code">${plCodeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${isPast ? '' : quotaHTML(s.id, esc)}${noteBtnHTML(s.code)}</div>
         <div class="act">
-          <button class="btn small star${cand ? " on" : ""}" data-act="cand" title="${cand ? "Adaylardan çıkar" : "Taslak program için adaylara ekle (tüm şubeleri)"}" aria-pressed="${cand}">${cand ? "★" : "☆"}</button>
+          <button class="btn small star${cand ? " on" : ""}" data-act="cand" title="${cand ? "Adaylardan çıkar" : "Program oluşturma botu için adaylara ekle (tüm şubeleri)"}" aria-pressed="${cand}">${cand ? "★" : "☆"}</button>
           <button class="btn small ${has ? "danger" : "primary"}" data-act="${has ? "rm" : "add"}">${has ? "Çıkar" : "Ekle"}</button>
         </div>
         <div class="name">${esc(s.name)}</div>
@@ -1677,7 +1677,7 @@ function renderPlanner(view, _arg, _q, m) {
     root.querySelectorAll("#pl-cal .blk").forEach(b => b.remove());
     if (!DATA) return;
     const blocks = [];
-    // Taslak önizlemesi: programın yerine taslağın dersleri kesik çizgiyle gösterilir.
+    // Bot programı önizlemesi: programın yerine o programın dersleri kesik çizgiyle gösterilir.
     const items = draftPrev ? draftPrev.items : plan().items;
     for (const it of items) {
       const sec = SEC.get(it.id); if (!sec) continue;
@@ -1817,14 +1817,17 @@ function renderPlanner(view, _arg, _q, m) {
     $("plan").innerHTML = h;
   }
 
-  // ---------- Taslak programlar ----------
-  // Aday derslerin (her birinin tüm şubeleri ve LAB/P.S. seçenekleri) çakışmasız bütün kombinasyonlarını arar,
-  // en az gün / en az boşluk olanları sıralar. İsteğe bağlı: sadece takvimde seçili saatler, boş kalacak günler,
-  // mevcut programı koruma.
-  let drafts = [], draftPrev = null, draftMsg = "";
-  const DOPT = { inCells: false, keep: true, freeDays: new Set() };
-  function draftOptions(s, fixed){
-    const ok = ms => ms.every(m => !DOPT.freeDays.has(m.d) && (!DOPT.inCells || !F.cells.size || F.cells.has(key(m.d, m.s))) && !fixed.has(key(m.d, m.s)));
+  // ---------- Program oluşturma botu ----------
+  // Aday derslerin her section'ını ve LAB/P.S. seçeneklerini dener, bütün kombinasyonları tarar (yapay zekâ yok, düz arama).
+  // Aynı saat ve kampüs düzenindeki section'lar tek seçenek sayılır, arama küçülür. Çakışma bütçesi (0–3 saat) aşılırsa dal kesilir.
+  // Filtreler: en erken başlangıç, en geç bitiş, boş günler, sadece seçili saatler, kampüs geçişi, bölüm uygunluğu.
+  let drafts = [], draftPrev = null, draftMsg = "", draftsShown = 6;
+  const DOPT = { inCells: false, keep: true, freeDays: new Set(), conf: 0, spread: false, minS: 1, maxS: 14, noHop: false, elig: "", open: false };
+  const NODE_LIMIT = 1500000;
+  function draftOptions(s){
+    const e = DOPT.elig && myDept ? eligOf(s) : null;
+    if (e === "no" || (e === "c" && DOPT.elig === "ok")) return [];
+    const ok = ms => ms.every(m => !DOPT.freeDays.has(m.d) && m.s >= DOPT.minS && m.s <= DOPT.maxS && (!DOPT.inCells || !F.cells.size || F.cells.has(key(m.d, m.s))));
     if (!ok(s.meetings)) return [];
     let combos = [{ extras: {}, ms: s.meetings.slice() }];
     for (const [t, idxs] of extraGroups(s)) {
@@ -1834,72 +1837,139 @@ function renderPlanner(view, _arg, _q, m) {
         if (!ok(em) || em.some(m => c.ms.some(x => x.d === m.d && x.s === m.s))) continue;
         next.push({ extras: { ...c.extras, [t]: i }, ms: [...c.ms, ...em] });
       }
-      combos = next.slice(0, 16);
+      combos = next;
     }
-    return combos.map(c => ({ id: s.id, ...c }));
+    return combos.map(c => {
+      const cells = c.ms.map(m => ({ d: m.d, s: m.s, camps: campsOf([m.r]) }));
+      return { id: s.id, extras: c.extras, ms: c.ms, cells, keys: cells.map(x => key(x.d, x.s)),
+        pat: cells.map(x => `${x.d}${x.s}@${x.camps.join("/")}`).sort().join(","), days: new Set(cells.map(x => x.d)).size };
+    });
+  }
+  // Bir programın gün, boşluk, en yoğun gün ve kampüs geçişi sayıları.
+  function draftStats(cells){
+    const byDay = new Map();
+    for (const c of cells) { if (!byDay.has(c.d)) byDay.set(c.d, new Map()); const m = byDay.get(c.d); m.set(c.s, [...(m.get(c.s) || []), ...c.camps]); }
+    let gaps = 0, maxLoad = 0, hops = 0;
+    for (const m of byDay.values()) {
+      const ss = [...m.keys()], a = Math.min(...ss), b = Math.max(...ss);
+      gaps += b - a + 1 - ss.length; maxLoad = Math.max(maxLoad, ss.length);
+      for (const s of ss) { const x = m.get(s), y = m.get(s + 1); if (x?.length && y?.length && !x.some(c => y.includes(c))) hops++; }
+    }
+    return { days: byDay.size, gaps, maxLoad, hops };
   }
   function generate(){
-    drafts = []; draftPrev = null; draftMsg = "";
+    drafts = []; draftPrev = null; draftMsg = ""; draftsShown = 6;
     const cands = st.cands.filter(c => LIST.some(s => s.code === c));
     if (!cands.length) { draftMsg = "Önce sonuç listesindeki ☆ ile aday ders ekle."; return renderDrafts(); }
     const keepItems = DOPT.keep ? plan().items.filter(i => SEC.has(i.id) && !cands.includes(SEC.get(i.id).code)) : [];
-    const fixed = new Set(keepItems.flatMap(it => itemMeetings(it).map(m => key(m.d, m.s))));
-    const opts = cands.map(c => ({ c, list: LIST.filter(s => s.code === c).flatMap(s => draftOptions(s, fixed)) }));
+    const fixedMs = keepItems.flatMap(it => itemMeetings(it));
+    const fixedCells = fixedMs.map(m => ({ d: m.d, s: m.s, camps: campsOf([m.r]) }));
+    const elR = s => ({ ok: 0, c: 1 }[DOPT.elig && myDept ? eligOf(s) : "ok"] ?? 0);
+    const opts = cands.map(c => {
+      const seen = new Map();
+      for (const s of LIST.filter(s => s.code === c).sort((a, b) => elR(a) - elR(b)))
+        for (const o of draftOptions(s)) if (!seen.has(o.pat)) seen.set(o.pat, o);   // aynı düzen: ilk (bölümüne en uygun) section
+      const list = [...seen.values()].sort((a, b) => DOPT.spread ? b.days - a.days : a.days - b.days);
+      return { c, list };
+    });
     const none = opts.filter(o => !o.list.length).map(o => o.c);
-    if (none.length) { draftMsg = `Şu dersin seçeneklerine uygun şube yok: ${none.join(", ")}. Saat/gün kısıtını gevşet ya da adaylardan çıkar.`; return renderDrafts(); }
+    if (none.length) { draftMsg = `Şu dersin filtrelere uyan section'ı yok: ${none.join(", ")}. Filtreleri gevşet ya da adaylardan çıkar.`; return renderDrafts(); }
     opts.sort((a, b) => a.list.length - b.list.length);
-    const sols = [], used = new Set(), pick = [];
-    let nodes = 0;
+    const used = new Map(); for (const c of fixedCells) used.set(key(c.d, c.s), (used.get(key(c.d, c.s)) || 0) + 1);
+    let res = [], found = 0, nodes = 0, capped = false, conf = 0;
+    const pick = [];
+    const keepBest = () => { res.sort((a, b) => a.score - b.score); res = res.slice(0, 600); };
     (function dfs(i){
-      if (sols.length >= 400 || ++nodes > 60000) return;
-      if (i === opts.length) { sols.push(pick.slice()); return; }
+      if (++nodes > NODE_LIMIT) { capped = true; return; }
+      if (i === opts.length) {
+        const stt = draftStats([...fixedCells, ...pick.flatMap(o => o.cells)]);
+        if (DOPT.noHop && stt.hops) return;
+        found++;
+        const score = conf * 1e6 + (DOPT.spread ? -stt.days * 1000 + stt.maxLoad * 100 : stt.days * 1000) + stt.gaps * 10 + stt.hops;
+        res.push({ sol: pick.slice(), conf, ...stt, score });
+        if (res.length > 3000) keepBest();
+        return;
+      }
       for (const o of opts[i].list) {
-        const ks = o.ms.map(m => key(m.d, m.s));
-        if (ks.some(k => used.has(k))) continue;
-        ks.forEach(k => used.add(k)); pick.push(o);
+        let add = 0; for (const k of o.keys) if (used.get(k)) add++;
+        if (conf + add > DOPT.conf) continue;
+        for (const k of o.keys) used.set(k, (used.get(k) || 0) + 1);
+        conf += add; pick.push(o);
         dfs(i + 1);
-        pick.pop(); ks.forEach(k => used.delete(k));
+        pick.pop(); conf -= add;
+        for (const k of o.keys) used.set(k, used.get(k) - 1);
+        if (capped) return;
       }
     })(0);
-    if (!sols.length) { draftMsg = "Bu adaylarla çakışmasız program bulunamadı. Bir dersi çıkarmayı ya da kısıtları gevşetmeyi dene."; return renderDrafts(); }
-    const score = sol => {
-      const all = [...keepItems.flatMap(itemMeetings), ...sol.flatMap(o => o.ms)];
-      const byDay = new Map();
-      for (const m of all) { if (!byDay.has(m.d)) byDay.set(m.d, new Set()); byDay.get(m.d).add(m.s); }
-      let gaps = 0;
-      for (const ss of byDay.values()) { const a = Math.min(...ss), b = Math.max(...ss); gaps += b - a + 1 - ss.size; }
-      return { days: byDay.size, gaps, score: byDay.size * 100 + gaps * 10 };
-    };
-    const seen = new Set();
-    drafts = sols.map(sol => ({ sol, ...score(sol) })).sort((a, b) => a.score - b.score)
-      // Aynı saatlerde olan şubeler (ör. HIST 105.11 ile .12) aynı taslak sayılır; farklı saat düzenleri öne çıksın.
-      .filter(d => { const k = d.sol.flatMap(o => o.ms.map(m => key(m.d, m.s))).sort().join(); if (seen.has(k)) return false; seen.add(k); return true; })
-      .slice(0, 6)
-      .map((d, i) => ({ ...d, name: `Taslak ${i + 1}`, items: [...keepItems.map(x => ({ id: x.id, extras: { ...x.extras } })), ...d.sol.map(o => ({ id: o.id, extras: o.extras }))] }));
-    draftMsg = `${sols.length >= 400 ? "400+" : sols.length} çakışmasız kombinasyon bulundu; birbirinden farklı saat düzenindeki en iyi ${drafts.length} tanesi (en az gün, en az boşluk):`;
+    keepBest();
+    if (!res.length) {
+      draftMsg = DOPT.conf ? `En fazla ${DOPT.conf} saat çakışmayla da program bulunamadı. Bir dersi çıkarmayı ya da filtreleri gevşetmeyi dene.`
+        : "Çakışmasız program bulunamadı. \"Çakışmaya izin ver\"i açıp en az çakışmalı programlara bakabilir, bir dersi çıkarabilir ya da filtreleri gevşetebilirsin.";
+      return renderDrafts();
+    }
+    drafts = res.slice(0, 60).map((d, i) => ({ ...d, name: `Program ${i + 1}`,
+      items: [...keepItems.map(x => ({ id: x.id, extras: { ...x.extras } })), ...d.sol.map(o => ({ id: o.id, extras: o.extras }))],
+      clash: d.conf ? draftClashes(keepItems, d.sol) : [] }));
+    const free = res.filter(d => !d.conf).length;
+    draftMsg = `${found.toLocaleString("tr-TR")} program bulundu${capped ? " (arama çok büyüdü, en iyi bulunanlar gösteriliyor)" : ""}. `
+      + (DOPT.conf ? `${free ? "Önce çakışmasızlar, sonra" : "Çakışmasız yok,"} en fazla ${DOPT.conf} saat çakışanlar sıralı.` : DOPT.spread ? "Her güne en dengeli yayılanlar önce:" : "En az gün ve en az boşluk olanlar önce:");
     renderDrafts();
   }
+  // Çakışan saatler: "Sal 10:00 MATH 101.01 ↔ PHYS 101.02"
+  function draftClashes(keepItems, sol){
+    const at = new Map();
+    const put = (d, s, label, bot) => { const k = key(d, s); if (!at.has(k)) at.set(k, { d, s, l: [], bot: false }); const x = at.get(k); x.l.push(label); x.bot ||= bot; };
+    for (const it of keepItems) for (const m of itemMeetings(it)) put(m.d, m.s, disp(it.id) + (m.part ? " " + m.part : ""), false);
+    for (const o of sol) {
+      const parts = [["", SEC.get(o.id).meetings], ...Object.entries(o.extras).map(([t, i]) => [t, SEC.get(o.id).extras[i].meetings])];
+      for (const [t, ms] of parts) for (const m of ms) put(m.d, m.s, disp(o.id) + (t ? " " + t : ""), true);
+    }
+    // Sadece botun eklediği derslerin yol açtığı çakışmalar (planda zaten çakışan dersler sayılmaz)
+    return [...at.values()].filter(x => x.l.length > 1 && x.bot).sort((a, b) => DAYORDER[a.d] - DAYORDER[b.d] || a.s - b.s)
+      .map(x => `${DAYNAME[x.d]} ${tStart(x.s)} ${x.l.join(" ↔ ")}`);
+  }
+  const draftFilterCount = () => (DOPT.spread ? 1 : 0) + (DOPT.minS > 1 ? 1 : 0) + (DOPT.maxS < 14 ? 1 : 0) + (DOPT.noHop ? 1 : 0) + (DOPT.elig ? 1 : 0) + (DOPT.freeDays.size ? 1 : 0);
   function renderDrafts(){
     const box = $("drafts"); if (!box || !DATA) return;
     const dayBtns = DAYS.map(d => `<button class="chip" data-fd="${d[0]}" aria-pressed="${DOPT.freeDays.has(d[0])}">${d[1]}</button>`).join("");
-    box.innerHTML = `<h2>Taslak programlar</h2>
-      <p class="empty" style="padding:0 0 8px">Listeden derslerin yanındaki <b>☆</b> ile aday ekle. Üretici her adayın uygun bir şubesini ve LAB/P.S. oturumunu seçip çakışmasız programlar kurar.</p>
+    const opt = (v, l, cur) => `<option value="${v}"${v === cur ? " selected" : ""}>${l}</option>`;
+    const n = draftFilterCount();
+    const list = drafts.slice(0, draftsShown);
+    const firstConf = list.findIndex(d => d.conf);
+    box.innerHTML = `<h2>Program oluşturma botu</h2>
+      <p class="empty" style="padding:0 0 8px">Listeden derslerin yanındaki <b>☆</b> ile aday ekle. Bot her dersin uygun bir section'ını ve LAB/P.S. oturumunu seçip program oluşturur.</p>
       <div class="chips cands">${st.cands.length ? st.cands.map(c => `<button class="chip" aria-pressed="true" data-cand="${esc(c)}" title="Adaylardan çıkar">${esc(c)} ✕</button>`).join("") : `<span class="empty">Aday yok.</span>`}</div>
-      <div class="checks" style="margin:10px 0 6px">
+      <div class="checks" style="margin:10px 0 8px">
         <label class="toggle"><input type="checkbox" id="pl-dKeep"${DOPT.keep ? " checked" : ""}> Mevcut programımdaki dersleri koru</label>
         <label class="toggle"><input type="checkbox" id="pl-dCells"${DOPT.inCells ? " checked" : ""}${F.cells.size ? "" : " disabled"}> Sadece takvimde seçili saatleri kullan${F.cells.size ? "" : " (önce saat seç)"}</label>
+        <div class="dconf"><label class="toggle"><input type="checkbox" id="pl-dConfOn"${DOPT.conf ? " checked" : ""}> Çakışmaya izin ver</label>
+          <select id="pl-dConf" class="inp"${DOPT.conf ? "" : " disabled"}>${[1, 2, 3].map(v => opt(v, `en fazla ${v} saat`, DOPT.conf || 1)).join("")}</select></div>
       </div>
-      <div class="gl">Boş kalsın</div><div class="chips" style="margin-bottom:10px">${dayBtns}</div>
-      <button class="btn primary" id="pl-gen"${st.cands.length ? "" : " disabled"}>Taslak oluştur</button>
+      <button class="btn fmorebtn" id="pl-dMore" type="button" aria-expanded="${DOPT.open}">Tüm filtreler${n ? ` <b>${n}</b>` : ""} <span aria-hidden="true">▾</span></button>
+      <div class="dfil"${DOPT.open ? "" : " hidden"}>
+        <div><div class="gl">Dağılım</div><div class="seg"><button type="button" data-spread="0" aria-pressed="${!DOPT.spread}">Dersleri az güne topla</button><button type="button" data-spread="1" aria-pressed="${DOPT.spread}">Her güne yay</button></div></div>
+        <div class="dfrow">
+          <label><span class="gl">En erken başlangıç</span><select id="pl-dMin" class="inp">${opt(1, "Fark etmez", DOPT.minS)}${[2, 3, 4].map(s => opt(s, tStart(s), DOPT.minS)).join("")}</select></label>
+          <label><span class="gl">En geç bitiş</span><select id="pl-dMax" class="inp">${opt(14, "Fark etmez", DOPT.maxS)}${[6, 7, 8, 9].map(s => opt(s, tStart(s + 1), DOPT.maxS)).join("")}</select></label>
+        </div>
+        <label class="toggle"><input type="checkbox" id="pl-dHop"${DOPT.noHop ? " checked" : ""}> Arka arkaya farklı kampüste ders olmasın</label>
+        <label><span class="gl">Bölümümün alabildiği section'lar${myDept ? ` <small>${esc(myDept)}</small>` : ""}</span>
+          <select id="pl-dElig" class="inp"${myDept ? "" : " disabled"}>${opt("", "Hepsi", DOPT.elig)}${opt("ok", "Sadece doğrudan alabildiklerim", DOPT.elig)}${opt("okc", "Hoca onayıyla alabildiklerim de", DOPT.elig)}</select>
+          ${myDept ? "" : `<span class="empty" style="padding:2px 0 0">Önce soldaki "Tüm filtreler"den bölümünü seç.</span>`}</label>
+        <div><div class="gl">Boş kalsın</div><div class="chips">${dayBtns}</div></div>
+      </div>
+      <button class="btn primary" id="pl-gen" style="margin-top:10px"${st.cands.length ? "" : " disabled"}>Program oluştur</button>
       ${draftMsg ? `<div class="empty" style="margin-top:8px">${esc(draftMsg)}</div>` : ""}
-      <div class="dlist">${drafts.map((d, i) => {
+      <div class="dlist">${list.map((d, i) => {
         const cr = d.items.reduce((a, it) => a + (parseFloat(SEC.get(it.id)?.cr) || 0), 0);
-        return `<div class="draft${draftPrev === d ? " on" : ""}" data-di="${i}">
-          <div class="ih"><b>${esc(d.name)}</b><span class="meta">${d.days} gün · ${d.gaps} boş saat · ${cr} kr</span></div>
+        return `${i === firstConf ? `<div class="gl" style="margin-top:12px;color:var(--red)">Çakışmalı programlar</div>` : ""}<div class="draft${draftPrev === d ? " on" : ""}${d.conf ? " conf" : ""}" data-di="${i}">
+          <div class="ih"><b>${esc(d.name)}</b><span class="meta">${d.days} gün · ${d.gaps} boş saat · ${cr} kr${d.hops ? ` · ${d.hops} kampüs geçişi` : ""}</span></div>
           <div class="meta">${d.sol.map(o => esc(SEC.get(o.id).disp) + Object.keys(o.extras).map(t => ` +${esc(t)}`).join("")).join(" · ")}</div>
+          ${d.conf ? `<div class="dclash"><b>${d.conf} saat çakışma</b>${d.clash.slice(0, 3).map(t => `<div>${esc(t)}</div>`).join("")}</div>` : ""}
           <div class="pbar" style="margin:6px 0 0"><button class="btn small" data-dprev="${i}">${draftPrev === d ? "Önizlemeyi kapat" : "Takvimde gör"}</button><button class="btn small primary" data-dapply="${i}">Yeni plan olarak kaydet</button></div>
         </div>`;
-      }).join("")}</div>`;
+      }).join("")}</div>
+      ${drafts.length > draftsShown ? `<button class="btn small" id="pl-dMoreRes" style="margin-top:8px">Daha fazla göster (${drafts.length - draftsShown} program daha)</button>` : ""}`;
   }
 
   function renderAll(){ renderPlan(); renderCells(); renderCal(); renderResults(); renderDrafts(); }
@@ -2006,6 +2076,9 @@ function renderPlanner(view, _arg, _q, m) {
       const fd = e.target.closest("[data-fd]");
       if (fd) { DOPT.freeDays.has(fd.dataset.fd) ? DOPT.freeDays.delete(fd.dataset.fd) : DOPT.freeDays.add(fd.dataset.fd); return renderDrafts(); }
       if (e.target.id === "pl-gen") return generate();
+      if (e.target.id === "pl-dMoreRes") { draftsShown += 6; return renderDrafts(); }
+      if (e.target.closest("#pl-dMore")) { DOPT.open = !DOPT.open; return renderDrafts(); }
+      const sp = e.target.closest("[data-spread]"); if (sp) { DOPT.spread = sp.dataset.spread === "1"; return renderDrafts(); }
       const pv = e.target.closest("[data-dprev]");
       if (pv) { const d = drafts[+pv.dataset.dprev]; draftPrev = draftPrev === d ? null : d; renderCal(); renderDrafts(); return; }
       const ap = e.target.closest("[data-dapply]");
@@ -2019,6 +2092,12 @@ function renderPlanner(view, _arg, _q, m) {
     $("drafts").addEventListener("change", e => {
       if (e.target.id === "pl-dKeep") DOPT.keep = e.target.checked;
       if (e.target.id === "pl-dCells") DOPT.inCells = e.target.checked;
+      if (e.target.id === "pl-dConfOn") { DOPT.conf = e.target.checked ? 1 : 0; renderDrafts(); }
+      if (e.target.id === "pl-dConf") DOPT.conf = +e.target.value;
+      if (e.target.id === "pl-dMin") { DOPT.minS = +e.target.value; renderDrafts(); }
+      if (e.target.id === "pl-dMax") { DOPT.maxS = +e.target.value; renderDrafts(); }
+      if (e.target.id === "pl-dHop") { DOPT.noHop = e.target.checked; renderDrafts(); }
+      if (e.target.id === "pl-dElig") { DOPT.elig = e.target.value; renderDrafts(); }
     });
 
     // Dönem, tema ve menü (menü gizliyken) planlayıcının başlığından

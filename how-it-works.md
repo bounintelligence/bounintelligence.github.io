@@ -194,12 +194,12 @@ Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.
 - **Past semesters.** The semester menu also lists every semester in `past`. Picking one loads its file from `veri/donemler/` into the same planner, without quota links, and the rest of the site stays on the current semester.
 - **Time filter.** It works on a set of (day, slot) cells picked on the calendar by clicking or dragging, or a whole day or hour from the headers. It has three modes: sections that touch the selection, sections that fit inside it, and sections that avoid it.
 - **All filters.** The menu holds the rarer filters: sections with a syllabus link, HSS courses, courses without prerequisites (`reqPlain()` is empty), campuses (a section matches when any of its meetings is on a selected campus), plus the LAB/P.S., conflict and no-hours toggles. The button counts the filters that differ from the defaults.
-- **Draft generator.** It runs a depth-first search over every starred course's sections:
-  - Each section is expanded into all of its compatible LAB/P.S. combinations (at most 16 per section).
-  - The options are sorted so the most constrained course goes first.
-  - Any branch that reuses an occupied cell is pruned, and the search stops at 400 solutions or 60,000 nodes.
-  - Solutions are scored by `100 × days on campus + 10 × gap slots`.
-  - Drafts with identical time layouts are merged, and the best six are shown.
+- **Schedule bot.** "Program oluşturma botu" builds full schedules from the starred courses with a plain depth-first search, no AI involved:
+  - Each section is expanded into all of its compatible LAB/P.S. combinations. Options with the same hours and campuses are merged, so equivalent sections don't multiply the search.
+  - Options are dropped up front when they break a filter: free days, earliest start, latest end, only the selected calendar cells, or the department filter (sections closed to the student's department, and optionally those that need the instructor's consent, are skipped).
+  - The search goes through every combination, with a safety limit of 1.5 million nodes. Each option adds its occupied cells to a counter, and a branch is cut once its overlapping hours exceed the allowed conflict budget (0 by default, up to 3 hours).
+  - Every finished schedule is scored. Conflict hours come first, so conflict-free schedules always rank above conflicting ones. Then "compact" ranks by days on campus and gap slots, while "spread" prefers more days and a lighter busiest day. Back-to-back campus changes add a small penalty, or remove the schedule entirely when that filter is on.
+  - The best 60 are kept and shown six at a time. Conflicting schedules sit under their own heading and list exactly which courses overlap and when.
 - **Campus warnings.** Every meeting gets a campus from its room. Two consecutive slots on different campuses trigger a warning, since only the 10-minute break separates them. South to North is labelled tight but walkable. Any other pair is labelled very hard.
 
 **GPA calculator.** Everything stays on the device.
