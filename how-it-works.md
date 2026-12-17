@@ -12,6 +12,7 @@ BOUN Intelligence is a static site on GitHub Pages. There is no backend, no data
 | `app.js` | The whole interface in vanilla JavaScript, around 2,400 lines. |
 | `veri/dersler/<DEPT>.json`, `veri/hocalar.json` | Course descriptions and instructor history since 2019–20, split per department and loaded on demand. |
 | `veri/donemler/<YYYY-YYYY-S>.json` | Past semesters' full schedules (hours, rooms, instructors, syllabus links) since 2019–20, one file per semester. Only the course planner uses them, and a file downloads when that semester is picked. |
+| `veri/kota/<YYYY-YYYY-S>.json` | For each current section, which departments may take it according to registration's quota page: department, status and whether it has quota, needs the instructor's consent or is closed. The numbers are not copied; the planner links to the live page for those. |
 | `veri/yemek.json` | Cafeteria hours, the daily menus and every dish's calories and ingredients, loaded when the Meals page opens. Versioned by its own hash, `yv`. |
 | `boun_refresh.py` | The scraper, around 1,600 lines. It uses only the standard library, plus `pdfplumber` for PDFs. |
 | `.github/workflows/refresh.yml` | The schedule that runs the scraper and commits its output. |
@@ -188,6 +189,7 @@ Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.
 **Course planner.**
 
 - **Saving.** Plans are stored in `localStorage` under `boun-planner-state-v1:<term>`, one key per semester, so fall and spring plans never collide.
+- **My department.** In All filters you pick your department (the list comes from the quota pages) and choose between showing everything, only sections you can take directly, or those plus the ones that need the instructor's consent. `eligOf()` reads the undergraduate rows only: your department or `ALL` with a quota means direct, a "Consent Of Instructor" row means consent, anything else means closed. Sections without quota data are never hidden. The scraper reads every section's [quotasearch.asp](https://registration.bogazici.edu.tr/scripts/quotasearch.asp) page on Mondays, and on the first run after a semester appears, and stops early if registration stops answering.
 - **Past semesters.** The semester menu also lists every semester in `past`. Picking one loads its file from `veri/donemler/` into the same planner, without quota links, and the rest of the site stays on the current semester.
 - **Time filter.** It works on a set of (day, slot) cells picked on the calendar by clicking or dragging, or a whole day or hour from the headers. It has three modes: sections that touch the selection, sections that fit inside it, and sections that avoid it.
 - **All filters.** The menu holds the rarer filters: sections with a syllabus link, HSS courses, courses without prerequisites (`reqPlain()` is empty), campuses (a section matches when any of its meetings is on a selected campus), plus the LAB/P.S., conflict and no-hours toggles. The button counts the filters that differ from the defaults.

@@ -1235,8 +1235,25 @@ function renderPlanner(view, _arg, _q, m) {
 
   // ---------- Data ----------
   let DATA = null, SEC = new Map(), LIST = [];
-  const F = { q: "", pref: [], level: "", cells: new Set(), mode: "any", useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, camps: new Set() };
-  const F_DEFAULT = { useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false };
+  const F = { q: "", pref: [], level: "", cells: new Set(), mode: "any", useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, elig: "", camps: new Set() };
+  const F_DEFAULT = { useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, elig: "" };
+
+  // ---------- Bölümüm: şubeyi bölümüm alabilir mi (registration kontenjan sayfasından, sadece lisans satırları) ----------
+  // veri/kota/<dönem>.json = { d: [bölüm adları], s: { şube: [[bölüm sırası (-1 = ALL), statü U/G/O, durum u/c/0]] } }
+  // Durum: 'ok' bölümüne ya da herkese kota var · 'c' hoca onayıyla · 'no' bölümüne kota yok · null bilinmiyor (veri yok)
+  let QD = null, myDept = store.get('bi-mydept') || '';
+  const deptTitle = n => n.toLocaleLowerCase('en').replace(/\b(\w)(\w*)/g, (w, a, b) => /^(and|of|in|for|the)$/.test(w) ? w : a.toUpperCase() + b);
+  function eligOf(s){
+    const rows = QD?.s[s.id];
+    if (!myDept || !rows) return null;
+    if (!rows.length) return 'ok';   // bölüm kotası tablosu yok: kısıt yok
+    const me = QD.d.indexOf(myDept), U = rows.filter(r => r[1] === 'U');
+    const k = i => U.find(r => r[0] === i)?.[2];
+    const mine = k(me), all = k(-1);
+    if (mine === 'u' || all === 'u') return 'ok';
+    if (mine === 'c' || all === 'c') return 'c';
+    return 'no';
+  }
   let previewId = null, shown = 150;
 
   function loadData(d){
@@ -1412,6 +1429,7 @@ function renderPlanner(view, _arg, _q, m) {
       if (F.onlySyl && !s.syl) return false;
       if (F.onlyHss && !HSS.has(s.code)) return false;
       if (F.noReq && reqPlain(s.code)) return false;
+      if (F.elig && myDept) { const e = eligOf(s); if (e === 'no' || (e === 'c' && F.elig === 'ok')) return false; }
       if (F.camps.size && !campsOf(s.meetings.map(m => m.r)).some(c => F.camps.has(c))) return false;
       if (F.level && s._lvl !== F.level) return false;
       if (F.pref.length && !exactQ && !F.pref.some(p => s.id.replace(" ", "").toUpperCase().startsWith(p))) return false;
@@ -1489,6 +1507,7 @@ function renderPlanner(view, _arg, _q, m) {
         <div class="name">${esc(s.name)}</div>
         <div class="ins">${plPersonHTML(s.instr, esc)}</div>
         <div class="when">${s.meetings.length ? esc(fmtC(s.meetings)) : "Saat bilgisi yok"}</div>
+        ${(e => e === 'c' ? `<div class="ex elig" title="Kontenjan sayfasında bölümüne kota yok; bölüm dışından öğrenciler hoca onayıyla (consent) alabiliyor.">Bölümün için hoca onayı gerekir</div>` : e === 'no' ? `<div class="warn" title="Kontenjan sayfasında bölümüne ya da bütün bölümlere lisans kotası yok.">Bölümüne kontenjan yok</div>` : "")(eligOf(s))}
         ${ex ? `<div class="ex">Ek oturum seçenekleri: ${ex}</div>` : ""}
         ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `Zorunlu: ${esc(s.req)}` : ""}</div>` : ""}
         ${reqPlain(s.code) ? `<div class="ex">Ön koşul: ${esc(reqPlain(s.code))}</div>` : ""}
@@ -1811,6 +1830,8 @@ function renderPlanner(view, _arg, _q, m) {
     $("hideConf").onchange = e => { F.hideConf = e.target.checked; syncFilterCount(); renderResults(); };
     $("hideNoTime").onchange = e => { F.hideNoTime = e.target.checked; syncFilterCount(); renderResults(); };
     for (const k of ["onlySyl", "onlyHss", "noReq"]) $(k).onchange = e => { F[k] = e.target.checked; shown = 150; syncFilterCount(); renderResults(); };
+    $("myDept").onchange = e => { myDept = e.target.value; store.set('bi-mydept', myDept); syncElig(); shown = 150; renderResults(); };
+    $("elig").onchange = e => { F.elig = e.target.value; syncElig(); shown = 150; syncFilterCount(); renderResults(); };
     $("camps").onclick = e => {
       const b = e.target.closest("button[data-c]"); if (!b) return;
       const c = b.dataset.c; F.camps.has(c) ? F.camps.delete(c) : F.camps.add(c);
@@ -1828,7 +1849,8 @@ function renderPlanner(view, _arg, _q, m) {
     $("resetF").onclick = () => {
       Object.assign(F, { q: "", pref: [], level: "", mode: "any" }, F_DEFAULT); F.cells.clear(); F.camps.clear();
       $("q").value = ""; $("pref").value = ""; $("level").value = ""; lastCurrDept = ""; syncCurrBtn();
-      for (const [k, v] of Object.entries(F_DEFAULT)) $(k).checked = v;
+      for (const [k, v] of Object.entries(F_DEFAULT)) if (k === 'elig') $(k).value = v; else $(k).checked = v;
+      syncElig();
       $("camps").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", "false"));
       syncFilterCount();
       setMode("any"); renderCells(); renderDrafts();
@@ -1913,8 +1935,21 @@ function renderPlanner(view, _arg, _q, m) {
     };
   }
 
+  // Bölümüm seçicisi ve açıklaması (kontenjan dosyası gelince dolar)
+  function syncElig(){
+    const sel = $("myDept"), note = $("eligNote");
+    if (QD && sel.options.length === 1) sel.insertAdjacentHTML('beforeend', QD.d.map(n => `<option value="${esc(n)}">${esc(deptTitle(n))}</option>`).join(''));
+    sel.value = QD?.d.includes(myDept) ? myDept : '';
+    sel.disabled = $("elig").disabled = !QD;
+    note.textContent = isPast ? 'Geçmiş dönemde kontenjan bilgisi yok (registration bu sayfaları siliyor).'
+      : !QD ? 'Bu dönemin bölüm kontenjanları henüz yok; bot haftada bir tarıyor.'
+      : F.elig && !myDept ? 'Önce bölümünü seç.'
+      : myDept ? 'Kartlarda bölümüne kapalı ya da hoca onayı gereken şubeler işaretli. Güncel sayılar için Kontenjan linki.' : '';
+  }
+
   // ---------- Init ----------
-  buildCal(); bindCal(); bind(); renderPlan();
+  buildCal(); bindCal(); bind(); renderPlan(); syncElig();
+  if (!isPast) veri(`kota/${term.replace('/', '-')}.json`).then(q => { if (!q || !root.isConnected) return; QD = q; syncElig(); renderResults(); });
   loadData(plannerData(m.t, term));
   // Geçmiş dönem / yaz okulu notu. Yaz okulunun süresi bu yılın akademik takviminden ("Yaz Öğretimi ... derslerinin
   // başlaması" ve "... son günü"); yaz okulunda şubeler haftada normal dönemin yaklaşık iki katı saat yapar (arşivde medyan 2×).
