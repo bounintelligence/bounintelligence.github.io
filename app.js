@@ -1762,10 +1762,8 @@ function renderPlanner(view, _arg, _q, m) {
       ${confSummary.length ? `<div class="confbox"><b>Çakışmalar</b>${confSummary.map(t => `<div>${esc(t)}</div>`).join("")}</div>` : ""}
       ${hops.length ? `<div class="confbox hopbox"><b>Arka arkaya farklı kampüs</b>${hops.map(x => `<div>${esc(hopText(x))}: ${esc(hopNote(x))}</div>`).join("")}</div>` : ""}
       ${exams.length ? `<div class="confbox exam"><b>Aynı gün final</b>${exams.map(([d, l]) => `<div>${esc(d)}: ${esc(l.join(", "))}</div>`).join("")}</div>` : ""}
-      <div class="pbar">
-        <button class="btn small" id="pl-copyList"${items.length ? "" : " disabled"}>Listeyi kopyala</button>
-        <button class="btn small danger" id="pl-clearPlan"${items.length ? "" : " disabled"}>Planı boşalt</button>
-      </div>`;
+`;
+    $("clearPlan").disabled = !items.length;
     if (missing.length) h += `<div class="empty" style="color:var(--red)">Bu dönemin verisinde bulunamadı: ${missing.map(esc).join(", ")} <button class="btn small" id="pl-dropMissing">Kaldır</button></div>`;
     if (!items.length) h += `<div class="empty">Henüz ders eklemedin. Soldaki listeden <b>Ekle</b>'ye bas. Üzerine geldiğin ders takvimde kesik çizgiyle önizlenir.</div>`;
     for (const it of items) {
@@ -1979,17 +1977,9 @@ function renderPlanner(view, _arg, _q, m) {
     $("plan").addEventListener("click", e => {
       const rm = e.target.closest("[data-rm]"); if (rm) return removeSection(rm.dataset.rm);
       const x = e.target.closest("[data-x]"); if (x) return toggleExtra(x.dataset.x, x.dataset.t, +x.dataset.i);
-      if (e.target.id === "pl-clearPlan" && confirm(`"${plan().name}" içindeki tüm dersler kaldırılsın mı?`)) { plan().items = []; save(); renderAll(); }
       if (e.target.id === "pl-dropMissing") { plan().items = plan().items.filter(i => SEC.has(i.id)); save(); renderAll(); }
-      if (e.target.id === "pl-copyList") {
-        const lines = plan().items.filter(i => SEC.has(i.id)).map(i => {
-          const s = SEC.get(i.id);
-          const ex = Object.entries(i.extras || {}).map(([t, idx]) => `  ${t}: ${fmt(s.extras[idx].meetings)}`).join("\n");
-          return `${s.disp}  ${s.name}  ${fmt(s.meetings)}${ex ? "\n" + ex : ""}`;
-        });
-        (navigator.clipboard?.writeText(lines.join("\n")) ?? Promise.reject()).then(() => toast("Liste panoya kopyalandı"), () => toast("Kopyalanamadı", true));
-      }
     });
+    $("clearPlan").onclick = () => { if (plan().items.length && confirm(`"${plan().name}" içindeki tüm dersler kaldırılsın mı?`)) { plan().items = []; save(); renderAll(); } };
     $("drafts").addEventListener("click", e => {
       const c = e.target.closest("[data-cand]"); if (c) return toggleCand(c.dataset.cand);
       const fd = e.target.closest("[data-fd]");
