@@ -150,7 +150,7 @@ const noteLinks = (list, hoca) => h('div', { class: 'notes' }, list.map(n => h('
   h('span', { html: NOTE_ICON, style: 'display:contents' }), h('span', { class: 't' }, n.t),
   hoca && n.ho && pname(n.ho) === pname(hoca) ? h('span', { class: 'mine' }, 'bu hoca') : null,
   h('span', { class: 'src' }, n.price ? `${n.src} · ${n.price}` : n.src))));
-const NOTE_FOOT = "Başlıklar Bounot ve NoteKnock'a yüklendiği haliyle; havuz derslerinde tüm şubelerin notları birlikte görünür. Açmak ve indirmek için o sitenin hesabı gerekir; fiyat yazanlar NoteKnock'ta ücretli.";
+const NOTE_FOOT = "Başlıklar Bounot ve NoteKnock'a yüklendiği haliyle; havuz derslerinde tüm section'ların notları birlikte görünür. Açmak ve indirmek için o sitenin hesabı gerekir; fiyat yazanlar NoteKnock'ta ücretli.";
 const noteBtnHTML = code => { const n = notesFor(code).length; return n ? `<button class="notebtn small" type="button" data-notes="${escH(code)}" title="${escH(code)}: ${n} çıkmış soru / ders notu (Bounot, NoteKnock)">${NOTE_ICON}Çıkmış sorular</button>` : ''; };
 function openNotes(code) {
   const list = notesFor(code);
@@ -998,11 +998,13 @@ function courseExtra(b) {
     const c = f?.[b];
     if (!c || !desc.isConnected && !hist.isConnected) return;
     const d = c.d;
+    // Registration'da ön koşul satırı yoksa ama katalog bir ön koşul yazıyorsa, ön koşul kartındaki "Yok" yerine o yazılır.
+    const none = d?.[6] && document.querySelector('dd.reqnone');
+    if (none) { none.classList.remove('reqnone'); none.replaceChildren(d[6], h('span', { class: 'muted' }, ' · ders kataloğundan')); }
     if (d) desc.replaceChildren(h('article', { class: 'card cdesc fade' },
       h('div', { class: 'cdh' }, h('b', null, d[0]), d[1] ? h('span', { class: 'muted' }, d[1]) : null,
         h('span', { class: 'muted cdm' }, [d[2] && `${d[2]} saat`, d[3] && `${d[3]} kredi`, d[4] && `${d[4]} AKTS`].filter(Boolean).join(' · '))),
       d[5] ? h('p', null, d[5]) : null,
-      d[6] ? h('p', { class: 'muted', style: 'font-size:13px;margin:0' }, h('b', null, 'Katalogdaki ön koşul: '), d[6]) : null,
       h('p', { class: 'muted', style: 'font-size:12px;margin:0' }, 'Açıklama bölümün bogazici.edu.tr sayfasındaki ders kataloğundan.')));
     const rows = c.h ?? [];
     if (rows.length) { const o = offerSummary(rows); often.textContent = o.text; often.title = o.tip; often.hidden = false; }
@@ -1023,16 +1025,16 @@ function courseExtra(b) {
           // Her hocanın yanında o dönemki şubesinin syllabusu (birden çok şubesi varsa ilki; üstüne gelince şubeler)
           const sylFor = n => {
             const mine = sy.filter(r => r[2].split(', ').includes(n)); mine.forEach(r => used.add(r));
-            return mine.length ? [' ', sylMini(pastSylUrl(t, b, mine[0][0], mine[0][1]), `${termLabel(t)} · ${mine.map(r => `şube ${r[0]}`).join(', ')} syllabusu`)] : null;
+            return mine.length ? [' ', sylMini(pastSylUrl(t, b, mine[0][0], mine[0][1]), `${termLabel(t)} · ${mine.map(r => `section ${r[0]}`).join(', ')} syllabusu`)] : null;
           };
           const people = ppl.map((n, i) => [i ? ', ' : '', personLink(n), sylFor(n)]);
           const rest = sy.filter(r => !used.has(r));
           return [h('span', { class: 'ht' }, termLabel(t)),
             h('span', { class: 'hp' }, ppl.length ? people : h('span', { class: 'muted' }, 'hoca belirtilmemiş (STAFF)'),
-              rest.map(r => [' ', sylMini(pastSylUrl(t, b, r[0], r[1]), `${termLabel(t)} · şube ${r[0]} syllabusu`)]))];
+              rest.map(r => [' ', sylMini(pastSylUrl(t, b, r[0], r[1]), `${termLabel(t)} · section ${r[0]} syllabusu`)]))];
         });
       })()),
-      h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, 'Kaynak: registration ders programı arşivi, bütün şubeler.'));
+      h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, "Kaynak: registration ders programı arşivi, bütün section'lar."));
   });
   return { desc, hist, often };
 }
@@ -1114,20 +1116,11 @@ function renderCourse(view, arg, _q, m) {
         type: 'button', 'aria-pressed': String(t === state.term), disabled: !ac.terms.includes(t), title: ac.terms.includes(t) ? t : `${t} döneminde açılmıyor`,
         onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); } }, TERM_NAME(t) + (ac.terms.includes(t) ? '' : ' · yok')))) : null,
       h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"),
-      cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} şube`), ext.often,
+      cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} section`), ext.often,
       exams.map(e => { const x = examInfo(e); return h('span', { class: `pill ${x && x.days >= 0 && x.days <= 14 ? 'acc' : ''}` }, `Final: ${x ? `${x.text} · ${x.rel}` : e}`); })),
     ext.desc,
     reqBlock(b, m),
-    (() => {
-      const fr = finalsFor(b);
-      return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${DATA.finals.term} final programı`)),
-        h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, fr.map(([d, a, e, , who, raw, rooms, tag]) => [
-          h('dt', null, fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' })),
-          h('dd', null, `${a}–${e} · `, rooms?.length ? rooms.map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (raw || 'derslik açıklanmadı'),
-            who ? ` · ${who}` : '', tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)])),
-          h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
-    })(),
-    h('h2', { class: 'sec' }, 'Şubeler'),
+    h('h2', { class: 'sec' }, "Section'lar"),
     h('div', { class: 'grid-cards' }, secs.map(c => {
       const [, , exam, p] = m.t.courses[c];
       const mts = (m.byCode.get(c) ?? []);
@@ -1153,9 +1146,18 @@ function renderCourse(view, arg, _q, m) {
         m.t.dep?.[c] ? h('div', { class: 'muted', style: 'font-size:13px' }, `Alabilen bölümler: ${m.t.dep[c]}`) : null,
         exam ? h('div', { class: 'muted', style: 'font-size:13px' }, `Final: ${exam}`) : null);
     })),
-    ext.hist,
+    (() => {
+      const fr = finalsFor(b);
+      return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${DATA.finals.term} final programı`)),
+        h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, fr.map(([d, a, e, , who, raw, rooms, tag]) => [
+          h('dt', null, fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' })),
+          h('dd', null, `${a}–${e} · `, rooms?.length ? rooms.map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (raw || 'derslik açıklanmadı'),
+            who ? ` · ${who}` : '', tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)])),
+          h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
+    })(),
     (() => { const l = notesFor(b); return l.length ? [h('h2', { class: 'sec' }, 'Çıkmış sorular ve ders notları', h('small', null, `${l.length} dosya · ${noteSrcCount(l)}`)), noteLinks(l),
       h('p', { class: 'muted', style: 'font-size:13px;margin-top:10px' }, NOTE_FOOT)] : null; })(),
+    ext.hist,
   );
 }
 
@@ -1221,7 +1223,7 @@ function renderCourseIndex(view, m, missing) {
         const terms = AC.get(b).terms, mm = model(terms.includes(state.term) ? state.term : terms[0]);
         const secs = mm.sections.get(b), [t, cr, ex] = mm.t.courses[secs[0]];
         const hasSyl = secs.some(c => mm.t.syl?.[c]);
-        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(t)), termTags(terms), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} şube${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
+        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(t)), termTags(terms), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} section${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
       })) : null);
     // Yaklaşan finaller (bölüm seçiliyse o bölümün)
     const soon = [...m.sections.keys()].filter(b => !pre || b.startsWith(pre + ' ')).map(b => [b, examInfo(m.t.courses[m.sections.get(b)[0]][2])])
@@ -1593,7 +1595,7 @@ function renderPlanner(view, _arg, _q, m) {
     $("cm").innerHTML = `<div class="cm-panel" role="dialog" aria-label="${esc(name)} ders programı">
       <div class="cm-head"><b>${esc(short(name))}</b>${progs.length > 1 ? `<select id="pl-cmProg" aria-label="Program">${progs.map(p => `<option value="${esc(p)}"${p === name ? " selected" : ""}>${esc(short(p))}</option>`).join("")}</select>` : ""}
         <span class="hint">${sems.length} dönem · ${total} kredi</span><button class="btn small" type="button" data-cm-close>Kapat</button></div>
-      <p class="cm-note">Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: bu dönem açılıyor. Bir derse tıklayınca şubeleri listede gösterilir.</p>
+      <p class="cm-note">Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: bu dönem açılıyor. Bir derse tıklayınca section'ları listede gösterilir.</p>
       <div class="cm-grid">${sems.map(([no, cs]) => `<div class="cm-sem"><div class="cm-sh"><b>${esc(no)}. dönem</b><span>${cs.reduce((t, c) => t + (+c[2] || 0), 0)} kredi</span></div>${cs.map(([cd, nm, cr]) => {
         const code = (cd || "").toUpperCase();
         return code ? `<button type="button" class="cm-row${mine.has(code) ? " mine" : ""}" data-code="${esc(code)}" title="${offered.has(code) ? "Bu dönem açılıyor" : "Bu dönem açılmıyor"}"><span class="dot${offered.has(code) ? " on" : ""}"></span><b>${esc(code)}</b><span>${esc(nm)}</span><span class="cr">${esc(cr)}</span></button>`
@@ -1624,7 +1626,7 @@ function renderPlanner(view, _arg, _q, m) {
       return `<div class="card${has ? " inplan" : ""}" data-id="${esc(s.id)}">
         <div class="top"><span class="code">${plCodeHTML(s.disp, esc)}</span><span class="cr">${esc(s.cr || "–")} kr / ${esc(s.ects || "–")} AKTS</span>${sylHTML(s.syl, esc)}${isPast ? '' : quotaHTML(s.id, esc)}${noteBtnHTML(s.code)}</div>
         <div class="act">
-          <button class="btn small star${cand ? " on" : ""}" data-act="cand" title="${cand ? "Adaylardan çıkar" : "Program oluşturma botu için adaylara ekle (tüm şubeleri)"}" aria-pressed="${cand}">${cand ? "★" : "☆"}</button>
+          <button class="btn small star${cand ? " on" : ""}" data-act="cand" title="${cand ? "Adaylardan çıkar" : "Program oluşturma botu için adaylara ekle (tüm section'ları)"}" aria-pressed="${cand}">${cand ? "★" : "☆"}</button>
           <button class="btn small ${has ? "danger" : "primary"}" data-act="${has ? "rm" : "add"}">${has ? "Çıkar" : "Ekle"}</button>
         </div>
         <div class="name">${esc(s.name)}</div>
@@ -1632,7 +1634,7 @@ function renderPlanner(view, _arg, _q, m) {
         <div class="when">${s.meetings.length ? esc(fmtC(s.meetings)) : "Saat bilgisi yok"}</div>
         ${(e => e === 'none' && F.elig ? `<div class="ex elig">Kontenjan henüz girilmemiş</div>` : e === 'c' ? `<div class="ex elig" title="Kontenjan sayfasında bölümüne kota yok; bölüm dışından öğrenciler hoca onayıyla (consent) alabiliyor.">Bölümün için hoca onayı gerekir</div>` : e === 'no' ? `<div class="warn" title="Kontenjan sayfasında bölümüne ya da bütün bölümlere lisans kotası yok.">Bölümüne kontenjan yok</div>` : "")(eligOf(s))}
         ${ex ? `<div class="ex">Ek oturum seçenekleri: ${ex}</div>` : ""}
-        ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `<b class="reqd" title="Bu şube registration'da bu bölümler için zorunlu ders olarak işaretli">Zorunlu: ${esc(s.req)}</b>` : ""}</div>` : ""}
+        ${s.exam || s.req ? `<div class="ex">${s.exam ? `Final ${esc(s.exam)}` : ""}${s.exam && s.req ? " · " : ""}${s.req ? `<b class="reqd" title="Bu section registration'da bu bölümler için zorunlu ders olarak işaretli">Zorunlu: ${esc(s.req)}</b>` : ""}</div>` : ""}
         ${reqPlain(s.code) ? `<div class="ex">Ön koşul: ${esc(reqPlain(s.code))}</div>` : ""}
         ${conf.size ? `<div class="warn">Çakışıyor: ${esc(confText(conf))}</div>` : ""}
         ${!has && plan().items.length ? campusHops([...plan().items, { id: s.id }]).filter(x => x.a.id === s.id || x.b.id === s.id).map(x => `<div class="warn hop">Kampüs geçişi: ${esc(hopText(x))}</div>`).join("") : ""}
@@ -2156,7 +2158,7 @@ function renderPlanner(view, _arg, _q, m) {
     note.textContent = isPast ? 'Geçmiş dönemde kontenjan bilgisi yok (registration bu sayfaları siliyor).'
       : !QD ? 'Bu dönemin bölüm kontenjanları henüz yok. Registration yayımlayınca bot ekliyor (sonra her pazartesi güncelliyor).'
       : F.elig && !myDept ? 'Önce bölümünü seç.'
-      : myDept ? 'Kartlarda bölümüne kapalı ya da hoca onayı gereken şubeler işaretli. Kontenjanı henüz girilmemiş şubeler gizlenmez. Güncel sayılar için Kontenjan linki.' : '';
+      : myDept ? "Kartlarda bölümüne kapalı ya da hoca onayı gereken section'lar işaretli. Kontenjanı henüz girilmemiş section'lar gizlenmez. Güncel sayılar için Kontenjan linki." : '';
   }
 
   // ---------- Init ----------
@@ -2309,7 +2311,8 @@ const HSS = new Set(DATA.hss?.codes ?? []);
 const REQ_CODE = /\b([A-Z]{2,5}) (\d{3}|\d{2}[A-Z])\b/g;
 // Bütün satırlar tek ifade: satırlar ve ';' -> "ve", "OR" -> "veya"; OR'lu satır başka şartla birlikteyse parantez içinde.
 function reqParts(rows) {
-  const groups = rows.flatMap(row => row.split(/\s*;\s*/).filter(Boolean)).map(g => g.split(/\s+OR\s+/));
+  // Registration'da her satır ayrı bir koşul ("ve"); satırın içindeki ';' ya da OR "veya" demek: MATH 202 = (MATH 101;MATH 131) ve (MATH 201;MATH 221).
+  const groups = rows.map(row => row.split(/\s*;\s*|\s+OR\s+/).filter(Boolean)).filter(g => g.length);
   const out = [];
   groups.forEach((alts, i) => {
     if (i) out.push({ sep: ' ve ' });
@@ -2333,7 +2336,7 @@ function reqBlock(code, m) {
   const dl = [];
   // Ön koşul ve açtığı dersler her zaman görünür; yoksa "Yok" yazar (yalnızca "Açtığı dersler" görünce ön koşul var sanılmasın).
   const none = () => h('span', { class: 'muted' }, 'Yok');
-  dl.push(h('dt', null, 'Ön koşul'), h('dd', null, r?.p?.length ? reqParts(r.p).map(x => x.sep ? h('span', { class: 'muted' }, x.sep) : link(x.t)) : none()));
+  dl.push(h('dt', null, 'Ön koşul'), r?.p?.length ? h('dd', null, reqParts(r.p).map(x => x.sep ? h('span', { class: 'muted' }, x.sep) : link(x.t))) : h('dd', { class: 'reqnone' }, none()));
   if (reqCond(r?.g).length) dl.push(h('dt', null, 'Şart'), h('dd', null, reqCond(r.g).join(' · ')));
   for (const c of r?.c ?? []) dl.push(h('dt', null, 'Eş koşul'), h('dd', null, link(c), h('span', { class: 'muted' }, ' · aynı dönemde ya da daha önce')));
   dl.push(h('dt', null, 'Açtığı dersler'), h('dd', null, next.length ? next.flatMap((c, i) => [i ? ', ' : '', m.sections.has(c) ? h('a', { href: `#/ders/${enc(c)}` }, c) : c]) : none()));
