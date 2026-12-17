@@ -1300,7 +1300,7 @@ function plannerTermOptions(cur = state.term) {
     return `<option value="${escH(t)}"${t === cur ? ' selected' : ''}>${escH(t)} · ${name}${more}</option>`;
   };
   return [...TERMS].reverse().map(t => opt(t, DATA.terms[t])).join('')   // yeniden eskiye: önce bahar, sonra güz
-    + (PAST.length ? `<optgroup label="Geçmiş dönemler (saatler ve derslikler)">${PAST.map(t => opt(t)).join('')}</optgroup>` : '');
+    + PAST.map(t => opt(t)).join('');   // bütün dönemler tek liste, yeniden eskiye
 }
 
 // Bu yılın yaz okulu: akademik takvimdeki "Yaz Öğretimi ... derslerinin başlaması" ve "... son günü" ([başlangıç, bitiş] ya da null).
