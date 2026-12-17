@@ -908,9 +908,10 @@ function renderTeacherIndex(view, m, missing) {
     else names = [...m.t.people];  // varsayılan: bütün hocalar alfabetik
     names.sort(collator.compare);
     const more = names.length > shown ? h('button', { class: 'btn', type: 'button', style: 'margin-top:14px', onclick: () => { shown += 300; draw(); } }, `Daha fazla göster (${names.length - shown} hoca daha)`) : null;
-    out.replaceChildren(
+    if (!names.length) return out.replaceChildren(emptyState('Bu adda bir hoca bulunamadı', 'Adını doğru yazdığına emin misin? Hoca bu dönem ders vermiyor da olabilir.'));
+    out.replaceChildren(...[
       h('h2', { class: 'sec' }, f || dept.value ? `${names.length} hoca` : `Bütün hocalar · alfabetik`, f || dept.value ? null : h('small', null, names.length)),
-      h('div', { class: 'people' }, names.slice(0, shown).map(card)), more);
+      h('div', { class: 'people' }, names.slice(0, shown).map(card)), more].filter(Boolean));
   };
   let shown = 300;
   input.addEventListener('input', () => { dept.value = ''; shown = 300; draw(); });
@@ -1195,8 +1196,9 @@ function renderCourseIndex(view, m, missing) {
     const rk = b => !sq ? 0 : squash(b).startsWith(sq) ? 0 : squash(b).includes(sq) ? 1 : 2;
     list.sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en'));
     out.replaceChildren(); add(out,
-      f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
-      f || pre ? h('div', { class: 'list' }, list.slice(0, 200).map(b => {
+      (f || pre) && !list.length ? emptyState('Bu isimde bir ders bulunamadı', 'Dersin kodunu doğru yazdığına emin misin? Ders bu dönemlerde açılmamış da olabilir.') : null,
+      (f || pre) && !list.length ? null : f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
+      (f || pre) && list.length ? h('div', { class: 'list' }, list.slice(0, 200).map(b => {
         const terms = AC.get(b).terms, mm = model(terms.includes(state.term) ? state.term : terms[0]);
         const secs = mm.sections.get(b), [t, cr, ex] = mm.t.courses[secs[0]];
         const hasSyl = secs.some(c => mm.t.syl?.[c]);
@@ -2775,7 +2777,7 @@ function drawYemek(box, Y) {
       h('div', { class: 'card yhours' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, 'Kampüs'), MEALS.map(x => h('th', null, x[1].split(' ')[0])))),
         h('tbody', null, rows.map(r => h('tr', { class: r[0] === st.camp ? 'me' : null }, h('td', null, r[0]), r.slice(1).map(t => h('td', null, t ? t.replace('–', ' – ') : 'Yok'))))))),
-      wk === 'weekend' && camps.some(c => !rows.some(r => r[0] === c)) ? h('p', { class: 'muted', style: 'font-size:13px' }, `Hafta sonu ${camps.filter(c => !rows.some(r => r[0] === c)).join(', ')} yemekhanesi kapalı.`) : null);
+      wk === 'weekend' && camps.some(c => !rows.some(r => r[0] === c)) ? h('p', { class: 'muted', style: 'font-size:13px' }, `Hafta sonu ${camps.filter(c => !rows.some(r => r[0] === c)).join(', ')} yemekhanesi kapalı.`) : '');
   };
   const drawAll = () => { drawNow(); drawCamps(); drawMeals(); drawHours(); };
 
