@@ -32,6 +32,7 @@ The scraper writes one JSON object. Its top-level keys are:
 | `v`, `built` | Schema version and build time (Istanbul time). |
 | `terms` | One entry per semester, e.g. `"2026/2027-1"`. The ending is 1 for fall, 2 for spring and 3 for summer. |
 | `past` | The past semesters in `veri/donemler/`, newest first. When a semester drops out of `terms`, the scraper writes its last data there once, so it is never scraped again. |
+| `pastn` | Section count of each past semester, so the planner's semester menu can show it without downloading the file. |
 | `offices`, `offices_src`, `emails` | Instructor offices, the raw per-source office tables behind them, and e-mails. |
 | `cal`, `news` | Academic calendar events and the announcements of ten university offices. |
 | `finals` | The final and make-up exam schedule, with rooms resolved to the site's room codes. |

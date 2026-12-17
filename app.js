@@ -1295,7 +1295,8 @@ const currSems = name => DATA.curr?.[name] ?? [];
 function plannerTermOptions(cur = state.term) {
   const opt = (t, d) => {
     const name = { 1: 'Güz', 2: 'Bahar', 3: 'Yaz' }[String(t).at(-1)] ?? '';
-    const more = d ? ` · ${Object.keys(d.courses).length} section${d.m.length ? '' : ' · saatler henüz yok'}` : '';
+    const n = d ? Object.keys(d.courses).length : DATA.pastn?.[t];   // geçmiş dönemlerin sayısı bot tarafından data'ya yazılır
+    const more = n ? ` · ${n} section` : '';
     return `<option value="${escH(t)}"${t === cur ? ' selected' : ''}>${escH(t)} · ${name}${more}</option>`;
   };
   return [...TERMS].reverse().map(t => opt(t, DATA.terms[t])).join('')   // yeniden eskiye: önce bahar, sonra güz

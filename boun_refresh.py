@@ -708,6 +708,17 @@ def past_file(vdir, term):
     return vdir / 'donemler' / (term.replace('/', '-') + '.json')   # 2025/2026-1 -> veri/donemler/2025-2026-1.json
 
 
+def past_counts(vdir, past):
+    """Geçmiş dönem -> section sayısı (dosyayı indirmeden dönem listesinde göstermek için)."""
+    out = {}
+    for t in past:
+        try:
+            out[t] = len(json.loads(past_file(vdir, t).read_text(encoding='utf-8')).get('courses', {}))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
 def archive_terms(vdir, old, fresh):
     """Güncel listeden çıkan dönemin son verisi veri/donemler'e yazılır (planlayıcıda geçmiş dönem olarak seçilir,
     bir daha taranmaz). Geçmiş dönemlerin listesini (yeniden eskiye) döner."""
@@ -1977,6 +1988,7 @@ def main(argv=None):
         'built': dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).isoformat(timespec='minutes'),
         'terms': dict(sorted(fresh.items(), key=lambda kv: kv[0])),
         'past': past,  # veri/donemler'deki geçmiş dönemler (planlayıcı), yeniden eskiye
+        'pastn': past_counts(path.parent / 'veri', past),  # geçmiş dönemlerin section sayıları (planlayıcının dönem listesinde yazar)
         'offices': {n: office_label(merged[n]) for n in sorted(everyone) if n in merged},
         'offices_src': src,
         'notes': notes,
