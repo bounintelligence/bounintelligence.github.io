@@ -640,17 +640,30 @@ function weekTable(cell, live = true) {
 function renderRoom(view, room, _q, m) {
   if (!room || !m.at.has(room)) return renderRoomIndex(view, m, room);
   const now = m.live ? nowIST() : { live: false }, bld = building(room), info = BUILDINGS[bld];
+  const rn = m.live ? roomNow(m, room) : null;
   const status = (() => {
     if (!m.live) return h('span', { class: 'pill' }, `${termLong(m.term)} programı`);
-    if (!now.live) return h('span', { class: 'pill' }, h('span', { class: 'dot' }), 'Şu an ders saatleri dışında');
-    if (m.busy(room, now.day, now.slot)) {
+    if (rn.st === 'final') return h('span', { class: 'pill busy' }, h('span', { class: 'dot' }), `Şu an final sınavı · ${rn.fin.code} · bitiş ${pad(Math.floor(rn.fin.b))}:${pad(Math.round(rn.fin.b % 1 * 60))}`);
+    if (rn.st === 'off') return h('span', { class: 'pill' }, h('span', { class: 'dot' }), rn.ses.on ? 'Şu an ders saatleri dışında' : `Şu an boş · ${rn.ses.why}`);
+    if (rn.st === 'class') {
       const mt = m.at.get(room).get(now.day + now.slot)[0];
       const fr = m.nextFree(room, now.day, now.slot);
       return h('span', { class: 'pill busy' }, h('span', { class: 'dot' }), `Şu an dolu · ${baseCode(mt.code)}${fr ? ` · ${untilStart(fr)}` : ''}`);
     }
-    const nb = m.nextBusy(room, now.day, now.slot);
-    return h('span', { class: 'pill free' }, h('span', { class: 'dot' }), nb ? `Şu an boş · ${untilStart(nb)}` : 'Şu an boş · gün sonuna kadar');
+    // Boş: sıradaki ders (ders dönemindeyse) ya da bugünkü sıradaki final
+    const nb = rn.ses.on && now.live ? m.nextBusy(room, now.day, now.slot) : null;
+    let nf = null; for (let s = now.slot + 1; s <= 14 && !nf; s++) if (finalAt(rn.today, room, s)) nf = s;
+    const nx = nb && nf ? Math.min(nb, nf) : nb || nf;
+    return h('span', { class: 'pill free' }, h('span', { class: 'dot' }), nx ? `Şu an boş · ${untilStart(nx)}${nx === nf ? ' (final)' : ''}` : 'Şu an boş · gün sonuna kadar');
   })();
+  // Bu derslikteki finaller (bugünden itibaren): final döneminde haftalık programın önünde gösterilir.
+  const fins = m.live ? finalsInRoom(room).filter(x => x[0] >= isoIST()) : [];
+  const finalBlock = fins.length ? [h('h2', { class: 'sec' }, 'Final programı', h('small', null, `bu derslikte ${fins.length} sınav · ${DATA.finals.term}`)),
+    h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, fins.map(([d, a, e, code, who, , , tag]) => [
+      h('dt', null, fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' }) + (d === isoIST() ? ' · bugün' : '')),
+      h('dd', null, `${a}–${e} · `, h('a', { href: `#/ders/${enc(code.replace(/^([A-Z]+)\s*/, '$1 '))}` }, code), who ? ` · ${who}` : '', tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)])),
+      h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
+  const finalPeriod = m.live && !rn.ses.on;
   const label = mts => [...new Set(mts.map(x => baseCode(x.code) + (x.kind ? ` ${x.kind}` : '')))];
   const table = weekTable((d, s) => {
     const mts = m.at.get(room).get(d + s) ?? [];
@@ -677,25 +690,29 @@ function renderRoom(view, room, _q, m) {
     h('h1', { class: 'title fade' }, roomLabel(room)),
     h('div', { class: 'meta' }, status, info && h('span', { class: 'pill' }, info[0]),
       h('span', { class: 'pill' }, `Haftada ${free} boş saat / ${DAYS.length * SLOTS.length}`)),
-    h('h2', { class: 'sec' }, 'Haftalık program', h('small', null, 'yeşil = boş, hücreye tıkla → ders')),
+    finalPeriod ? finalBlock : null,
+    h('h2', { class: 'sec' }, 'Haftalık program', h('small', null, finalPeriod ? `normal ders programı · ${rn.ses.why}, şu an geçerli değil` : 'yeşil = boş, hücreye tıkla → ders')),
     table,
     h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--free-soft);border:1px solid var(--free-line)' }), 'Boş'),
       h('span', null, h('i', { style: 'background:var(--busy)' }), 'Dolu'), h('span', null, h('i', { style: 'outline:2px solid var(--accent)' }), 'Şu an'),
       h('span', { class: 'grow' }), copyBtn, pngBtn),
+    finalPeriod ? null : finalBlock,
     courses.length ? h('h2', { class: 'sec' }, 'Bu derslikteki dersler', h('small', null, courses.length)) : null,
     h('div', { class: 'chips' }, courses.map(c => h('a', { class: 'chip', href: `#/ders/${enc(c)}`, title: titleCase(m.t.courses[m.sections.get(c)?.[0]]?.[0] ?? '') }, c))),
   );
 }
 
 function renderRoomIndex(view, m, missing) {
-  const now = m.live ? nowIST() : { live: false };
+  // Noktalar şu anki duruma göre: final haftasında sadece o an sınav olan derslikler dolu (roomNow).
+  const probe = m.live && m.rooms.length ? roomNow(m, m.rooms[0]) : null, showDots = probe && probe.st !== 'off';
+  const now = { live: showDots };
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'Oda süz… (A2, 1171, KB)', style: 'width:min(100%,320px)' });
   const body = h('div');
   add(view,
     h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${termLong(m.term)} · ${m.rooms.length} derslik`),
     h('h1', { class: 'title' }, 'Derslikler'),
     missing ? h('p', { class: 'muted' }, `"${missing}" bu dönemin programında yok.`) : null,
-    h('div', { class: 'meta' }, filter, now.live ? h('span', { class: 'muted', style: 'font-size:13px' }, h('span', { class: 'dot', style: 'display:inline-block;color:var(--free);margin-right:6px' }), 'yeşil nokta = şu an boş') : null),
+    h('div', { class: 'meta' }, filter, now.live ? h('span', { class: 'muted', style: 'font-size:13px' }, h('span', { class: 'dot', style: 'display:inline-block;color:var(--free);margin-right:6px' }), showDots && !probe.ses.on ? 'yeşil nokta = şu an boş (final haftası: sadece sınav olan derslikler dolu)' : 'yeşil nokta = şu an boş') : null),
     body);
   const draw = () => {
     const f = squash(filter.value);
@@ -707,7 +724,7 @@ function renderRoomIndex(view, m, missing) {
         h('div', { class: 'grid-cards' }, blds.map(([b, list]) => h('article', { class: 'card bld' },
           h('div', { class: 'head' }, h('span', { class: 'badge', 'data-c': b === OTHER ? OTHER : BUILDINGS[b][1] }, b === OTHER ? '…' : b), h('div', null, h('b', null, b === OTHER ? 'Diğer' : BUILDINGS[b][0])), h('span', { class: 'n muted' }, list.length)),
           h('div', { class: 'rooms' }, list.map(r => h('a', { class: 'room plain', href: `#/derslik/${enc(r)}` },
-            now.live ? h('span', { class: `dot${m.busy(r, now.day, now.slot) ? '' : ' on'}` }) : null, roomLabel(r))))))));
+            now.live ? h('span', { class: `dot${['final', 'class'].includes(roomNow(m, r).st) ? '' : ' on'}` }) : null, roomLabel(r))))))));
     }));
     if (!rooms.length) body.append(emptyState('Eşleşen oda yok', ''));
   };
@@ -756,7 +773,7 @@ function renderTeacher(view, name, _q, m) {
   const office = DATA.offices[name], depts = m.deptOf.get(p) ?? [];
   const hours = new Set(mts.map(x => x.d + x.s)).size;
   const taught = (m.taught.get(p) ?? []).sort(collator.compare);
-  const now = m.live ? nowIST() : { live: false };
+  const now = m.live && classesOn(isoIST()).on ? nowIST() : { live: false };   // final haftasında ders yok
   let nowLine = null;
   if (now.live) {
     const cur = mts.find(x => x.d === now.day && x.s === now.slot);
@@ -2073,6 +2090,18 @@ const finalAt = (date, r, s) => finalsOn(date).get(r)?.find(x => 8 + s < x.b && 
 const finalsFor = code => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ...(DATA.finals?.ex ?? []).map(x => [...x, 'E / mazeret'])]
   .filter(x => squash(x[3]) === squash(code)).sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));
 
+// Bir dersliğin final programı (final + E/mazeret), tarih ve saat sırasıyla: [tarih, başlangıç, bitiş, ders, hoca, ham, [derslikler], etiket]
+const finalsInRoom = room => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ...(DATA.finals?.ex ?? []).map(x => [...x, 'E / mazeret'])]
+  .filter(x => (x[6] ?? []).includes(room)).sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));
+// Dersliğin şu anki durumu (şu anki dönem için): önce final programı, sonra ders dönemi içindeyse normal ders programı.
+// Final haftasında (ve tatilde) normal program sayılmaz; pazar günkü finaller de sayılır. st: 'final' | 'class' | 'free' | 'off'
+function roomNow(m, room) {
+  const now = nowIST(), today = isoIST(), ses = classesOn(today), inDay = now.slot >= 1 && now.slot <= 14;
+  const fin = inDay ? finalAt(today, room, now.slot) : null;
+  if (fin) return { st: 'final', fin, now, ses, today };
+  if (ses.on && now.live && m.busy(room, now.day, now.slot)) return { st: 'class', now, ses, today };
+  return { st: (ses.on ? now.live : inDay && finalsOn(today).size) ? 'free' : 'off', now, ses, today };
+}
 // Ders dönemi mi? Akademik takvimden otomatik: "Derslerin başlaması" -> dersler var; "Derslerin son günü"nün ertesi günü ve
 // "Yarıyıl sonu sınavları" başlangıcı -> dersler bitti; "(Tatil)" günleri -> ders yok. Tarihten önceki en son sınır karar verir.
 // Takvimde hiç sınır yoksa dersler var sayılır. YADYOK'a özel satırlar hesaba katılmaz.
