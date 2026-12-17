@@ -10,6 +10,25 @@ DATA.offices ??= {};
 const TERMS = Object.keys(DATA.terms);
 // Geçmiş dönemler (sadece planlayıcıda): veri/donemler/<2019-2020-1>.json, seçilince iner. Yeniden eskiye.
 const PAST = DATA.past ?? [];
+// Derslik ve hoca sayfalarında seçilen geçmiş dönemlerin programı (seçilince iner, sayfa açık kaldıkça tutulur).
+const PASTD = {};
+// Şu anki dönem: akademik takvimdeki "Derslerin başlaması" tarihi geçmiş, ders saatleri yayımlanmış en yeni dönem.
+// Takvimde başlangıcı olmayan (çoktan başlamış) dönem başlamış sayılır. Ör. bahar 18 Ocak'ta başlıyorsa o gün bahara geçer.
+function termStart(t) {
+  const y = +t.slice(0, 4), s = t.at(-1), evs = Object.values(DATA.cal ?? {});
+  const f = (re, a, b) => evs.find(e => re.test(e[0]) && e[1] >= a && e[1] <= b)?.[1];
+  return s === '1' ? f(/^Derslerin başlaması/i, `${y}-08-01`, `${y}-10-31`)
+    : s === '2' ? f(/^Derslerin başlaması/i, `${y + 1}-01-01`, `${y + 1}-03-31`)
+    : f(/^Yaz Öğretimi.*derslerinin başlaması/i, `${y + 1}-06-01`, `${y + 1}-07-31`);
+}
+let CUR_TERM = null;
+function curTerm() {
+  if (CUR_TERM) return CUR_TERM;
+  const today = isoIST(), sch = TERMS.filter(t => DATA.terms[t].m.length).reverse();
+  return CUR_TERM = sch.find(t => !(termStart(t) > today)) ?? sch.at(-1) ?? TERMS[0] ?? null;
+}
+// "2026/2027-1" -> "2026–27 Güz", "2025/2026-3" -> "2026 Yaz okulu"
+const termLong = t => t.endsWith('-3') ? `${t.slice(5, 9)} Yaz okulu` : `${t.slice(0, 4)}–${t.slice(7, 9)} ${TERM_NAME(t)}`;
 const DAYS = [['M', 'Pazartesi', 'Pzt'], ['T', 'Salı', 'Sal'], ['W', 'Çarşamba', 'Çar'], ['Th', 'Perşembe', 'Per'], ['F', 'Cuma', 'Cum'], ['St', 'Cumartesi', 'Cmt']];
 const DAYNAME = Object.fromEntries(DAYS.map(([k, l]) => [k, l]));
 const DAYSHORT = Object.fromEntries(DAYS.map(([k, , s]) => [k, s]));
@@ -192,7 +211,7 @@ function nowIST() {
 const models = {};
 function model(term = state.term) {
   if (models[term]) return models[term];
-  const t = DATA.terms[term];
+  const t = DATA.terms[term] ?? PASTD[term];
   const at = new Map(t.rooms.map(r => [r, new Map()])); // oda -> "M3" -> [toplantı]
   const teach = new Map(), byCode = new Map(), sections = new Map(), taught = new Map(), deptOf = new Map();
   for (const [c, kind, p, d, s, rs] of t.m) {
@@ -211,6 +230,7 @@ function model(term = state.term) {
   for (const [d, ps] of Object.entries(t.depts)) for (const p of ps) push(deptOf, p, d);
   const rooms = [...at.keys()].sort(collator.compare);
   return models[term] = {
+    term, live: term === curTerm(),   // live: şu anki dönem ("şu an boş/derste" göstergeleri sadece bunda)
     t, at, teach, byCode, sections, taught, deptOf, rooms,
     pidx: new Map(t.people.map((n, i) => [n, i])),
     scheduled: t.m.length > 0,
@@ -262,7 +282,8 @@ function search(q, m, limit = 6) {
 // Durum, yönlendirme, kabuk
 // =====================================================================
 // plTerm: planlayıcıda seçili geçmiş dönem (yoksa planlayıcı da state.term'i gösterir; diğer sayfalar hep state.term).
-const state = { term: null, plTerm: null };
+// rt: derslik ve hoca sayfalarında seçili dönem (yoksa şu anki dönem; sayfa yenilenince şu anki döneme döner).
+const state = { term: null, plTerm: null, rt: null };
 let routeTok = 0;
 {
   const saved = store.get('bi-term');
@@ -286,11 +307,12 @@ function shell() {
   // Yemeğe her gün bakılıyor, planlayıcıya dönemde birkaç kez: planlayıcı Tümü'nde.
   $('#tabbar').replaceChildren(...mk('tab').filter(a => TAB_MAIN.includes(a.dataset.k)),
     h('a', { href: '#', 'data-k': '__all', class: 'tabmore', onclick: e => { e.preventDefault(); openAllSheet(); } }, icon('i-grid'), h('span', { class: 'lbl' }, 'Tümü')));
-  const terms = $('#terms');
-  terms.replaceChildren(...TERMS.map(t => h('button', {
-    type: 'button', 'aria-pressed': String(t === state.term), title: DATA.terms[t].m.length ? '' : 'Ders saatleri henüz yayımlanmadı',
-    onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); },
-  }, h('span', { class: 'ty' }, t.replace(/^(\d{4})\/\d{2}(\d{2})-\d$/, '$1–$2 · ')), { 1: 'Güz', 2: 'Bahar', 3: 'Yaz' }[t.at(-1)] ?? t)));
+  // Dönem seçici (sadece derslik ve hoca sayfalarında): ders saatleri yayımlanmış güncel dönemler ve bütün geçmiş dönemler.
+  const rt = state.rt ?? curTerm(), sel = $('#terms');
+  sel.replaceChildren(...[...TERMS.filter(t => DATA.terms[t].m.length).reverse(), ...PAST]
+    .map(t => h('option', { value: t }, termLong(t) + (t === curTerm() ? ' · şu an' : ''))));
+  sel.value = rt;
+  sel.onchange = () => { state.rt = sel.value === curTerm() ? null : sel.value; route(); };
   // Sol alt: verinin tarihi ve yapanın adı.
   const built = DATA.built ? new Date(DATA.built).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
   $('#sideFoot').replaceChildren(h('div', null, `Veri: ${built}`), h('div', { class: 'madeby' }, 'Ömer Cem Batırel'),
@@ -316,8 +338,8 @@ function route() {
   // Üstteki genel arama sadece derslik / hoca / ders sayfalarında; planlayıcı, Exchange ve rehberde gizli.
   $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders', 'takvim'].includes(r.view);
   document.documentElement.classList.toggle('planpage', r.view === 'plan');
-  // Güz/Bahar seçimi sadece dönem verisine bakan sayfalarda (boş derslik, derslik, hoca, ders); diğerlerinde anlamsız.
-  $('#terms').style.display = ['bos', 'derslik', 'hoca', 'ders'].includes(r.view) ? '' : 'none';
+  // Dönem seçimi sadece derslik ve hoca sayfalarında. Boş derslik hep şu anki dönem; ders sayfasının kendi seçimi var.
+  $('#terms').style.display = ['derslik', 'hoca'].includes(r.view) ? '' : 'none';
   pageSearch = null;
   q.placeholder = r.view === 'takvim' ? 'Duyuru ya da takvimde ara…  (burs, kayıt, final, yurt)' : Q_PH;
   const view = $('#view');
@@ -343,13 +365,18 @@ function route() {
     });
     return;
   }
-  const m = model();
-  if (r.view !== 'ders' && r.view !== 'plan' && !m.scheduled) {
-    const other = TERMS.find(t => DATA.terms[t].m.length);
-    return view.append(emptyState(`${state.term} ders saatleri henüz yayımlanmadı`,
-      'Registration sitesinde bu dönemin ders saatleri ve derslikleri yok. Ders kataloğu "Dersler" sekmesinde olabilir.',
-      other && h('button', { class: 'btn', type: 'button', onclick: () => { state.term = other; store.set('bi-term', other); shell(); route(); } }, `${other} dönemine geç`)));
+  const rt = state.rt ?? curTerm();
+  if ((r.view === 'derslik' || r.view === 'hoca') && !DATA.terms[rt] && !PASTD[rt]) {
+    view.append(emptyState(`${termLong(rt)} yükleniyor…`, 'Geçmiş dönemin programı iniyor.'));
+    pastTerm(rt).then(d => {
+      if (tok !== routeTok) return;
+      if (d) { PASTD[rt] = d; return route(); }
+      state.rt = null; shell();
+      view.replaceChildren(emptyState(`${termLong(rt)} yüklenemedi`, 'Bağlantını kontrol edip tekrar dene.', h('button', { class: 'btn', type: 'button', onclick: route }, 'Şu anki döneme dön')));
+    });
+    return;
   }
+  const m = r.view === 'bos' ? model(curTerm()) : r.view === 'derslik' || r.view === 'hoca' ? model(rt) : model();
   ({ bos: renderFree, derslik: renderRoom, hoca: renderTeacher, ders: renderCourse, plan: renderPlanner })[r.view](view, r.arg, r.q, m);
   document.title = `${r.arg ? r.arg + ' · ' : ''}BOUN Intelligence`;
 }
@@ -578,8 +605,8 @@ function renderFree(view, _arg, qs, m) {
 // =====================================================================
 // cell(d, s) -> { key, cls, nodes, title?, href? }; aynı key'li art arda saatler tek hücrede birleşir.
 // İki tablo üretilir: masaüstünde satır=gün (colspan), telefonda satır=saat (rowspan). CSS biri gösterir.
-function weekTable(cell) {
-  const now = nowIST();
+function weekTable(cell, live = true) {
+  const now = live ? nowIST() : { live: false };
   const isCur = (d, s) => now.live && d === now.day && s === now.slot;
   const runs = DAYS.map(([d]) => {
     const out = [];
@@ -612,8 +639,9 @@ function weekTable(cell) {
 // =====================================================================
 function renderRoom(view, room, _q, m) {
   if (!room || !m.at.has(room)) return renderRoomIndex(view, m, room);
-  const now = nowIST(), bld = building(room), info = BUILDINGS[bld];
+  const now = m.live ? nowIST() : { live: false }, bld = building(room), info = BUILDINGS[bld];
   const status = (() => {
+    if (!m.live) return h('span', { class: 'pill' }, `${termLong(m.term)} programı`);
     if (!now.live) return h('span', { class: 'pill' }, h('span', { class: 'dot' }), 'Şu an ders saatleri dışında');
     if (m.busy(room, now.day, now.slot)) {
       const mt = m.at.get(room).get(now.day + now.slot)[0];
@@ -631,12 +659,12 @@ function renderRoom(view, room, _q, m) {
     const title = `${DAYNAME[d]} ${start(s)} · ${labels.join(', ')}${people.length ? ' · ' + people.join(', ') : ''}\n${titleCase(m.t.courses[mts[0].code]?.[0] ?? '')}`;
     return { key: labels.join('|'), cls: 'busy', title, href: `#/ders/${enc(baseCode(mts[0].code))}`,
       nodes: [h('div', { class: 'c' }, labels[0]), h('div', { class: 'r' }, labels.length > 1 ? `+${labels.length - 1} ders` : people[0] ? people[0].split(' ').at(-1) : '')] };
-  });
+  }, m.live);
   const free = DAYS.reduce((n, [d]) => n + SLOTS.filter(s => !m.busy(room, d, s)).length, 0);
   const courses = [...new Set([...m.at.get(room).values()].flat().map(x => baseCode(x.code)))].sort(collator.compare);
   const pngBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
     const blob = await roomPng(room, m);
-    const a = h('a', { href: URL.createObjectURL(blob), download: `${room} ${state.term.replace('/', '-')}.png` });
+    const a = h('a', { href: URL.createObjectURL(blob), download: `${room} ${m.term.replace('/', '-')}.png` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   } }, icon('i-dl'), 'PNG');
   const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
@@ -660,11 +688,11 @@ function renderRoom(view, room, _q, m) {
 }
 
 function renderRoomIndex(view, m, missing) {
-  const now = nowIST();
+  const now = m.live ? nowIST() : { live: false };
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'Oda süz… (A2, 1171, KB)', style: 'width:min(100%,320px)' });
   const body = h('div');
   add(view,
-    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${state.term} · ${m.rooms.length} derslik`),
+    h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${termLong(m.term)} · ${m.rooms.length} derslik`),
     h('h1', { class: 'title' }, 'Derslikler'),
     missing ? h('p', { class: 'muted' }, `"${missing}" bu dönemin programında yok.`) : null,
     h('div', { class: 'meta' }, filter, now.live ? h('span', { class: 'muted', style: 'font-size:13px' }, h('span', { class: 'dot', style: 'display:inline-block;color:var(--free);margin-right:6px' }), 'yeşil nokta = şu an boş') : null),
@@ -698,7 +726,7 @@ async function roomPng(room, m) {
   const box = (x, y, bw, bh, c, r = 8) => { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, r); ctx.fill(); };
   ctx.fillStyle = css('--panel'); ctx.fillRect(0, 0, w, hh);
   ctx.fillStyle = css('--text'); ctx.font = `800 26px ${font}`; ctx.fillText(roomLabel(room), P, P + 24);
-  ctx.fillStyle = css('--muted'); ctx.font = `600 13px ${font}`; ctx.fillText(`${state.term} · haftalık program · BOUN Intelligence`, P, P + 48);
+  ctx.fillStyle = css('--muted'); ctx.font = `600 13px ${font}`; ctx.fillText(`${termLong(m.term)} · haftalık program · BOUN Intelligence`, P, P + 48);
   ctx.textAlign = 'center'; ctx.font = `600 12px ${mono}`;
   SLOTS.forEach((s, i) => ctx.fillText(start(s), P + LW + i * (CW + G) + CW / 2, TOP - 12));
   const freeC = css('--free'), busyC = css('--busy');
@@ -728,7 +756,7 @@ function renderTeacher(view, name, _q, m) {
   const office = DATA.offices[name], depts = m.deptOf.get(p) ?? [];
   const hours = new Set(mts.map(x => x.d + x.s)).size;
   const taught = (m.taught.get(p) ?? []).sort(collator.compare);
-  const now = nowIST();
+  const now = m.live ? nowIST() : { live: false };
   let nowLine = null;
   if (now.live) {
     const cur = mts.find(x => x.d === now.day && x.s === now.slot);
@@ -744,7 +772,7 @@ function renderTeacher(view, name, _q, m) {
     return { key: lbl.join('|') + '@' + rooms.join(), cls: 'mine', href: `#/ders/${enc(baseCode(here[0].code))}`,
       title: `${lbl.join(', ')} · ${rooms.join(', ') || 'oda belirsiz'}\n${titleCase(m.t.courses[here[0].code]?.[0] ?? '')}`,
       nodes: [h('div', { class: 'c' }, lbl.join(', ')), h('div', { class: 'r' }, rooms.join(', ') || '—')] };
-  });
+  }, m.live);
   // Günlük liste (mobilde tablodan okunaklı): ardışık aynı ders+oda tek satır.
   const dayList = DAYS.flatMap(([d, dn]) => {
     const runs = [];
@@ -796,7 +824,7 @@ function renderTeacherIndex(view, m, missing) {
   const input = h('input', { class: 'input', type: 'search', placeholder: 'Ad ya da soyad yaz…', style: 'flex:1;min-width:220px', value: missing ?? '' });
   const dept = h('select', { 'aria-label': 'Bölüm' }, h('option', { value: '' }, 'Bölüm seç…'), Object.keys(m.t.depts).sort(collator.compare).map(d => h('option', { value: d }, d)));
   const out = h('div');
-  add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${state.term} · ${m.t.people.length} hoca`), h('h1', { class: 'title' }, 'Hocalar'),
+  add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${termLong(m.term)} · ${m.t.people.length} hoca`), h('h1', { class: 'title' }, 'Hocalar'),
     h('div', { class: 'meta' }, input, dept), out);
   const card = n => {
     const i = m.pidx.get(n), sub = DATA.offices[n] ? `Ofis ${DATA.offices[n]}` : (m.taught.get(i) ?? []).slice(0, 3).join(', ');
