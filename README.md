@@ -10,7 +10,7 @@ This site is not official and is not affiliated with Boğaziçi University. For 
 
 I was already using many different tools for school-related stuff, and I wanted to bring them together in one open-source site that everyone can use. 
 
-Finding related sources for course selection in one place was challenging, and so was finding an empty classroom. Erasmus and Exchange application research took a long time. Following announcements was hard too, because every office has its website. I wanted to gather all of this in one place.
+Finding related sources for course selection in one place was challenging, and so was finding an empty classroom. Erasmus and Exchange application research took a long time. Following announcements was hard too, because every office has its own website. I wanted to gather all of this in one place.
 
 ## What's inside
 
