@@ -1097,6 +1097,23 @@ function renderTeacherArchive(view, name, m) {
       teacherHistory(name));
   });
 }
+// Section'ın hangi bölümlere açık olduğu (veri/kota, planlayıcıdaki "Bölümümün alabildikleri" ile aynı veri).
+// Satırlar: [bölüm sırası (-1 = hepsi), statü U/A/G/O, durum u/c/0]. Kota 0 olan bölümler yazılmaz.
+const deptName = n => n.toLocaleLowerCase('en').replace(/\b(\w)(\w*)/g, (w, a, b) => /^(and|of|in|for|the)$/.test(w) ? w : a.toUpperCase() + b);
+function quotaBox(rows, q) {
+  const mine = store.get('bi-mydept') || '';
+  if (!rows.length) return h('div', { class: 'muted qline' }, 'Bölüm kontenjanları henüz girilmemiş');
+  const names = (list, st) => { const out = list.filter(r => r[2] === st).map(r => r[0] < 0 ? null : q.d[r[0]]).filter(Boolean);
+    return [...new Set(out)].sort((a, b) => a.localeCompare(b, 'en')).map((n, i) => [i ? ', ' : '', n === mine ? h('b', { title: 'Senin bölümün (planlayıcıdaki "Bölümüm")' }, deptName(n)) : deptName(n)]); };
+  const ug = rows.filter(r => r[1] === 'U' || r[1] === 'A'), gr = rows.filter(r => r[1] === 'G');   // 'O' özel lisans öğrencisi: yazılmaz
+  const all = st => ug.some(r => r[0] < 0 && r[2] === st);
+  const line = (label, body) => body.length ? h('div', { class: 'muted qline' }, h('span', { class: 'ql' }, label), ' ', body) : null;
+  return [
+    all('u') ? line('Açık:', ['Bütün bölümler']) : line('Açık:', names(ug, 'u')),
+    all('c') ? line('Hoca onayıyla:', ['Bütün bölümler']) : line('Hoca onayıyla:', names(ug, 'c')),
+    !all('u') && !all('c') && !ug.some(r => r[2] !== '0') ? h('div', { class: 'muted qline' }, 'Lisans öğrencilerine kota yok') : null,
+    line('Lisansüstü:', [...names(gr, 'u'), ...(gr.some(r => r[0] < 0 && r[2] === 'u') ? ['bütün bölümler'] : [])].flat())];
+}
 function renderCourse(view, arg, _q, m) {
   const b = baseCode(arg);
   const ac = b ? allCourses().get(b) : null;
@@ -1108,6 +1125,11 @@ function renderCourse(view, arg, _q, m) {
   const [title, cr] = m.t.courses[secs[0]];
   const exams = [...new Set(secs.map(c => m.t.courses[c][2]).filter(Boolean))];
   const dept = b.split(' ')[0];
+  // Bölüm kontenjanları ayrı dosyada: gelince her section kartındaki kutu dolar (yoksa registration programındaki kısa liste kalır)
+  veri(`kota/${m.term.replace('/', '-')}.json`).then(q => {
+    if (!q) return;
+    for (const el of view.querySelectorAll('.qbox[data-q]')) { const rows = q.s[el.dataset.q]; if (rows) el.replaceChildren(...[quotaBox(rows, q)].flat(Infinity).filter(Boolean)); }
+  });
   add(view,
     h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
     h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
@@ -1143,7 +1165,7 @@ function renderCourse(view, arg, _q, m) {
           sylLink(m.t.syl?.[c]), quotaLink(c)),
         rows.length ? h('dl', { class: 'meet' }, rows) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders saati yayımlanmamış / çevrim içi'),
         m.t.dlv?.[c] ? h('div', { class: 'muted', style: 'font-size:13px' }, `İşleniş: ${m.t.dlv[c]}`) : null,
-        m.t.dep?.[c] ? h('div', { class: 'muted', style: 'font-size:13px' }, `Alabilen bölümler: ${m.t.dep[c]}`) : null,
+        h('div', { class: 'qbox', 'data-q': c }, m.t.dep?.[c] ? h('div', { class: 'muted qline' }, `Alabilen bölümler: ${m.t.dep[c]}`) : null),
         exam ? h('div', { class: 'muted', style: 'font-size:13px' }, `Final: ${exam}`) : null);
     })),
     (() => {

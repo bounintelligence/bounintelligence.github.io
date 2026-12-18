@@ -1201,6 +1201,11 @@
       .planner .papp > .col { overscroll-behavior: contain; }
     }
   }
+  .qbox { display: grid; gap: 2px; }
+  .qbox:empty { display: none; }
+  .qline { font-size: 13px; }
+  .qline .ql { font-weight: 700; color: var(--text); }
+  .qline b { color: var(--text); }
   /* Planlayıcı: "Tüm filtreler" menüsü */
   .planner .left { position: relative; }
   .planner .fmore { position: relative; }
@@ -1428,6 +1433,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=86e0752653"></script>
+<script src="app.js?v=4290d79524"></script>
 </body>
 </html>
