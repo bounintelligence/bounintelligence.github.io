@@ -1836,9 +1836,40 @@ function renderPlanner(view, _arg, _q, m) {
   // draftPrev: takvimde kesik çizgiyle gösterilen program (kartın üzerine gelince), draftPin: düğmeyle sabitlenen (dokunmatik ekran).
   let drafts = [], draftPrev = null, draftPin = null, draftMsg = "", draftsShown = 6;
   // Botun bölüm seçimi ders listesindeki "Bölümüm"den bağımsız; ilk açılışta oradan başlar, sonra ayrı saklanır.
-  const DOPT = { inCells: false, keep: true, freeDays: new Set(), conf: 0, confMax: 1, spread: false, minS: 1, maxS: 14, noHop: false, elig: "ok", dept: store.get('bi-botdept') ?? myDept, open: false };
+  const DOPT = { inCells: false, keep: true, freeDays: new Set(), conf: 0, confMax: 1, spread: false, minS: 1, maxS: 14, noHop: false, elig: "ok", dept: store.get('bi-botdept') ?? myDept, open: false,
+    noIns: new Set((() => { try { return JSON.parse(store.get('bi-botnoins') || '[]'); } catch { return []; } })()) };   // bu hocaların section'ları denenmez
+  let insQ = "";   // hoca arama kutusunun yazısı (yeniden çizimde korunur)
+  const saveNoIns = () => store.set('bi-botnoins', JSON.stringify([...DOPT.noIns]));
+  // Akıllı hoca araması: ders kodu (TK, TK 221, tk221) yazılırsa o dersleri veren hocalar, yoksa isimde geçenler.
+  // Boşken adaylardaki derslerin hocaları. Her hocanın yanında eşleşen section'ları.
+  // "TK" sadece TK dersleri (TKL değil), "TK2"/"TK 221" TK'nın o numarayla başlayanları; bölüm tam yazılmadıysa koda göre başlangıç
+  const codeHit = (x, code) => { const [, L, D] = code.match(/^([A-Z]+)(.*)$/), [px, num = ""] = x.code.split(" ");
+    return (codeHit.px?.list === LIST ? codeHit.px.set : (codeHit.px = { list: LIST, set: new Set(LIST.map(y => y.prefix)) }).set).has(L) ? px === L && num.startsWith(D) : x.code.replace(/\s+/g, "").startsWith(code); };
+  function insSuggest(q){
+    const by = new Map(), add = (n, id) => { if (!n || n === "STAFF" || DOPT.noIns.has(n)) return; if (!by.has(n)) by.set(n, []); by.get(n).push(id); };
+    const raw = q.trim(), code = raw.replace(/\s+/g, "").toUpperCase();   // "ie" -> IE (Türkçe büyütme İE yapardı)
+    let mode = "";
+    if (!raw) { for (const x of LIST) if (st.cands.includes(x.code)) add(x.instr, x.id); mode = "cand"; }
+    else if (/^[A-Z]{2,5}\d{0,3}[A-Z]?$/.test(code) && LIST.some(x => codeHit(x, code))) {
+      for (const x of LIST) if (codeHit(x, code)) add(x.instr, x.id); mode = "code";
+    } else {
+      const ws = raw.toLocaleLowerCase("tr").split(/\s+/);
+      for (const x of LIST) if (ws.every(w => (x.instr || "").toLocaleLowerCase("tr").includes(w))) add(x.instr, x.id); mode = "name";
+    }
+    const rows = [...by].sort((a, b) => a[0].localeCompare(b[0], "tr"));
+    return { mode, rows };
+  }
+  function insSugHTML(){
+    const { mode, rows } = insSuggest(insQ);
+    if (!rows.length) return mode === "cand" ? `<div class="empty">Ders kodu (TK, TK 221) ya da hoca adı yaz. Adaylara ders eklediysen o derslerin hocaları burada çıkar.</div>`
+      : `<div class="empty">Eşleşen hoca yok.</div>`;
+    return `${mode === "cand" ? `<div class="gl" style="margin:0 0 4px">Aday derslerin hocaları</div>` : ""}` + rows.slice(0, 60).map(([n, ids]) =>
+      `<button type="button" class="inssug" data-noins="${esc(n)}" title="Bu hocanın section'ları programa girmesin"><b>${esc(n)}</b><span>${esc(ids.slice(0, 4).map(disp).join(", "))}${ids.length > 4 ? ` +${ids.length - 4}` : ""}</span><i>Hariç tut</i></button>`).join("")
+      + (rows.length > 60 ? `<div class="empty">${rows.length - 60} hoca daha, aramayı daralt.</div>` : "");
+  }
   const NODE_LIMIT = 1500000, DRAFT_KEEP = 1000;   // en uygun 1000 program tutulur, hepsi listede ve CSV'de
   function draftOptions(s){
+    if (DOPT.noIns.has(s.instr)) return [];
     const e = DOPT.dept ? eligOf(s, DOPT.dept) : null;
     if (e === "no" || (e === "c" && DOPT.elig === "ok")) return [];
     const ok = ms => ms.every(m => !DOPT.freeDays.has(m.d) && m.s >= DOPT.minS && m.s <= DOPT.maxS && (!DOPT.inCells || !F.cells.size || F.cells.has(key(m.d, m.s))));
@@ -1958,7 +1989,7 @@ function renderPlanner(view, _arg, _q, m) {
     return [...at.values()].filter(x => x.l.length > 1 && x.bot).sort((a, b) => DAYORDER[a.d] - DAYORDER[b.d] || a.s - b.s)
       .map(x => `${DAYNAME[x.d]} ${tStart(x.s)} ${x.l.join(" ↔ ")}`);
   }
-  const draftFilterCount = () => (DOPT.spread ? 1 : 0) + (DOPT.minS > 1 ? 1 : 0) + (DOPT.maxS < 14 ? 1 : 0) + (DOPT.noHop ? 1 : 0) + (DOPT.dept && QD ? 1 : 0) + (DOPT.freeDays.size ? 1 : 0);
+  const draftFilterCount = () => (DOPT.spread ? 1 : 0) + (DOPT.minS > 1 ? 1 : 0) + (DOPT.maxS < 14 ? 1 : 0) + (DOPT.noHop ? 1 : 0) + (DOPT.dept && QD ? 1 : 0) + (DOPT.freeDays.size ? 1 : 0) + (DOPT.noIns.size ? 1 : 0);
   function renderDrafts(){
     const box = $("drafts"); if (!box || !DATA) return;
     const dayBtns = DAYS.map(d => `<button class="chip" data-fd="${d[0]}" aria-pressed="${DOPT.freeDays.has(d[0])}">${d[1]}</button>`).join("");
@@ -1989,6 +2020,10 @@ function renderPlanner(view, _arg, _q, m) {
             <select id="pl-dElig" class="inp" aria-label="Uygunluk"${QD && DOPT.dept ? "" : " disabled"}>${opt("ok", "Doğrudan alabildiklerim", DOPT.elig)}${opt("okc", "Hoca onayıyla alabildiklerim de", DOPT.elig)}</select>
           </div>
           ${QD ? "" : `<div class="empty" style="padding:4px 0 0">${isPast ? "Geçmiş dönemde kontenjan bilgisi yok." : "Bu dönemin bölüm kontenjanları henüz yok."}</div>`}</div>
+        <div><div class="gl">Bu hocaların section'ları olmasın</div>
+          ${DOPT.noIns.size ? `<div class="chips" style="margin-bottom:6px">${[...DOPT.noIns].map(n => `<button type="button" class="chip" aria-pressed="true" data-insrm="${esc(n)}" title="Hariç tutmayı kaldır">${esc(n)} ✕</button>`).join("")}</div>` : ""}
+          <input id="pl-dInsQ" class="inp" type="search" autocomplete="off" placeholder="Ders kodu ya da hoca ara (TK, TK 221, Özgür)" value="${esc(insQ)}">
+          <div id="pl-dInsSug" class="inssugs">${insSugHTML()}</div></div>
         <div><div class="gl">Boş kalsın</div><div class="chips">${dayBtns}</div></div>
       </div>
       <button class="btn primary" id="pl-gen" style="margin-top:10px"${st.cands.length ? "" : " disabled"}>Program oluştur</button>
@@ -2122,6 +2157,13 @@ function renderPlanner(view, _arg, _q, m) {
       if (e.target.id === "pl-gen") return generate();
       if (e.target.id === "pl-dMoreRes") { draftsShown += 6; return renderDrafts(); }
       if (e.target.id === "pl-dCsv") return draftsCsv();
+      const ni = e.target.closest("[data-noins]"), nr = e.target.closest("[data-insrm]");
+      if (ni || nr) {
+        ni ? DOPT.noIns.add(ni.dataset.noins) : DOPT.noIns.delete(nr.dataset.insrm); saveNoIns();
+        const sug = $("dInsSug"), top = sug ? sug.scrollTop : 0;
+        renderDrafts(); $("dInsSug").scrollTop = top; if (ni) $("dInsQ").focus({ preventScroll: true });
+        return;
+      }
       if (e.target.closest("#pl-dMore")) { DOPT.open = !DOPT.open; return renderDrafts(); }
       const sp = e.target.closest("[data-spread]"); if (sp) { DOPT.spread = sp.dataset.spread === "1"; return renderDrafts(); }
       const pv = e.target.closest("[data-dprev]");
@@ -2145,6 +2187,9 @@ function renderPlanner(view, _arg, _q, m) {
       const card = e.target.closest(".draft[data-di]"); if (!card) return;
       if (card.contains(e.relatedTarget) || e.relatedTarget?.closest?.(".draft[data-di]")) return;
       if (draftPrev !== draftPin) { draftPrev = draftPin; renderCal(); markDraft(); }
+    });
+    $("drafts").addEventListener("input", e => {
+      if (e.target.id === "pl-dInsQ") { insQ = e.target.value; $("dInsSug").innerHTML = insSugHTML(); $("dInsSug").scrollTop = 0; }
     });
     $("drafts").addEventListener("change", e => {
       if (e.target.id === "pl-dKeep") DOPT.keep = e.target.checked;
