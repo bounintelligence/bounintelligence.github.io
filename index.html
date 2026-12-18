@@ -1114,8 +1114,10 @@
   /* Planlayıcı takvimi: derslik + kampüs ayrı satır; kampüs geçişinde turuncu */
   .planner .blk { padding: 4px 6px 4px 8px; }
   .planner .blk i.brm { opacity: .8; font-weight: 400; color: #33404f; }
+  .planner .blk i.bins { opacity: 1; font-weight: 600; color: #1b2430; }
   .planner .blk i.camp { opacity: .85; color: #33404f; }
-  .planner .blk.hop i.camp { color: #9a5b00; font-weight: 700; opacity: 1; }
+  .planner .blk.hop i.camp, .planner .blk.hop .brm .camp { color: #9a5b00; font-weight: 700; opacity: 1; }
+  .planner .blk .brm .camp { color: #33404f; }
   .planner .blk .x { top: 3px; right: 3px; }
   .histrows .off { color: var(--faint); }
   .sylmini { display: inline-flex; align-items: center; gap: 3px; margin-left: 3px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--line2); color: var(--link, var(--primary)); font-size: 11.5px; font-weight: 600; line-height: 18px; text-decoration: none; vertical-align: 1px; }
@@ -1426,6 +1428,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=c2c715f9f1"></script>
+<script src="app.js?v=86e0752653"></script>
 </body>
 </html>

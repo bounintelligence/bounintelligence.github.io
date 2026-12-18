@@ -1693,13 +1693,14 @@ function renderPlanner(view, _arg, _q, m) {
     const items = draftPrev ? draftPrev.items : plan().items;
     for (const it of items) {
       const sec = SEC.get(it.id); if (!sec) continue;
-      const parts = [["", sec.meetings]];
-      for (const [t, idx] of Object.entries(it.extras || {})) if (sec.extras[idx]) parts.push([t, sec.extras[idx].meetings]);
-      for (const [part, ms] of parts) for (const r of mergeRuns(ms)) blocks.push({ ...r, id: it.id, part, sec, prev: !!draftPrev });
+      // Her bloğun hocası: ana ders için section'ın hocası, P.S./LAB için o oturumun hocası
+      const parts = [["", sec.meetings, sec.instr]];
+      for (const [t, idx] of Object.entries(it.extras || {})) if (sec.extras[idx]) parts.push([t, sec.extras[idx].meetings, sec.extras[idx].instr]);
+      for (const [part, ms, ins] of parts) for (const r of mergeRuns(ms)) blocks.push({ ...r, id: it.id, part, sec, ins, prev: !!draftPrev });
     }
     if (!draftPrev && previewId && SEC.get(previewId) && !plan().items.some(i => i.id === previewId)) {
       const sec = SEC.get(previewId);
-      for (const r of mergeRuns(sec.meetings)) blocks.push({ ...r, id: previewId, part: "", sec, prev: true });
+      for (const r of mergeRuns(sec.meetings)) blocks.push({ ...r, id: previewId, part: "", sec, ins: sec.instr, prev: true });
     }
     const real = blocks.filter(b => !b.prev || draftPrev);
     for (const b of blocks) {
@@ -1725,13 +1726,17 @@ function renderPlanner(view, _arg, _q, m) {
         const el = document.createElement("div");
         el.className = "blk" + (b.conf ? " conf" : "") + (b.hop.length ? " hop" : "") + (b.prev && !draftPrev ? " prev" : "") + (draftPrev ? " draft" : "");
         const w = 100 / b.cols;
-        el.title = `${b.sec.disp}${b.part ? " " + b.part : ""}  ${b.sec.name}\n${DAYNAME[b.d]} ${tStart(b.start)}–${tEnd(b.end)}${b.rooms.length ? "  " + b.rooms.join(", ") : ""}\n${b.sec.instr}${b.camps.length ? "\nKampüs: " + b.camps.join(", ") : ""}${b.conf ? "\nÇAKIŞIYOR" : ""}${b.hop.map(x => "\nKAMPÜS GEÇİŞİ: " + hopText(x) + " (" + hopNote(x) + ")").join("")}${b.prev ? "" : "\n(Takvimde saat seçmek için tıklayabilirsin)"}`;
+        el.title = `${b.sec.disp}${b.part ? " " + b.part : ""}  ${b.sec.name}\n${DAYNAME[b.d]} ${tStart(b.start)}–${tEnd(b.end)}${b.rooms.length ? "  " + b.rooms.join(", ") : ""}\n${b.ins || b.sec.instr}${b.camps.length ? "\nKampüs: " + b.camps.join(", ") : ""}${b.conf ? "\nÇAKIŞIYOR" : ""}${b.hop.map(x => "\nKAMPÜS GEÇİŞİ: " + hopText(x) + " (" + hopNote(x) + ")").join("")}${b.prev ? "" : "\n(Takvimde saat seçmek için tıklayabilirsin)"}`;
         el.style.cssText = `top:${(b.start - 1) * row + 2}px;height:${(b.end - b.start + 1) * row - 4}px;left:calc(${b.col * w}% + 2px);width:calc(${w}% - 4px);background:${bg};border-left-color:${fg};color:#1b2430`;
         // Her kutuda (tek saatlik derslerde de) derslik ve kampüsün tam adı: "NH 301 · Kuzey"
         // Saat takvimin solunda yazdığı için kutuda tekrar edilmez; derslik ve kampüs ayrı satırlarda.
         el.innerHTML = `<b style="color:${b.prev && !draftPrev ? "inherit" : fg}">${esc(b.sec.disp)}${b.part ? " " + esc(b.part) : ""}</b>` +
-          (b.rooms.length ? `<i class="brm">${esc(b.rooms.join(", "))}</i>` : "") +
-          (b.camps.length ? `<i class="camp">${esc(b.camps.join(" / "))}</i>` : "") +
+          (b.ins && b.ins !== "STAFF" ? `<i class="bins">${esc(personName(b.ins))}</i>` : "") +
+          // Tek saatlik kutuda dört satır sığmaz: derslik ve kampüs aynı satırda ("NH 301 · Kuzey")
+          (b.end === b.start && b.rooms.length && b.camps.length
+            ? `<i class="brm">${esc(b.rooms.join(", "))} · <span class="camp">${esc(b.camps.join(" / "))}</span></i>`
+            : (b.rooms.length ? `<i class="brm">${esc(b.rooms.join(", "))}</i>` : "") +
+              (b.camps.length ? `<i class="camp">${esc(b.camps.join(" / "))}</i>` : "")) +
           (b.prev ? "" : `<button class="x" data-rm="${esc(b.id)}" title="${esc(b.sec.disp)} programdan çıkar" aria-label="Çıkar">✕</button>`);
         col.appendChild(el);
       }
