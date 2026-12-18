@@ -1588,7 +1588,9 @@ function renderPlanner(view, _arg, _q, m) {
     $("cm").hidden = false; drawCurr(main);
   }
   function closeCurr(){ $("cm").hidden = true; $("currBtn").focus(); }
+  let currName = "";
   function drawCurr(name){
+    currName = name;
     const progs = currPrograms(prefDepts()[0]), sems = currSems(name);
     const offered = new Set(LIST.map(s => s.code)), mine = new Set(plan().items.map(i => SEC.get(i.id)?.code).filter(Boolean));
     const short = p => p.replace(/^Matematik ve Fen Bilimleri Eğitimi · /, "");
@@ -1596,12 +1598,16 @@ function renderPlanner(view, _arg, _q, m) {
     $("cm").innerHTML = `<div class="cm-panel" role="dialog" aria-label="${esc(name)} ders programı">
       <div class="cm-head"><b>${esc(short(name))}</b>${progs.length > 1 ? `<select id="pl-cmProg" aria-label="Program">${progs.map(p => `<option value="${esc(p)}"${p === name ? " selected" : ""}>${esc(short(p))}</option>`).join("")}</select>` : ""}
         <span class="hint">${sems.length} dönem · ${total} kredi</span><button class="btn small" type="button" data-cm-close>Kapat</button></div>
-      <p class="cm-note">Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: bu dönem açılıyor. Bir derse tıklayınca section'ları listede gösterilir.</p>
-      <div class="cm-grid">${sems.map(([no, cs]) => `<div class="cm-sem"><div class="cm-sh"><b>${esc(no)}. dönem</b><span>${cs.reduce((t, c) => t + (+c[2] || 0), 0)} kredi</span></div>${cs.map(([cd, nm, cr]) => {
-        const code = (cd || "").toUpperCase();
-        return code ? `<button type="button" class="cm-row${mine.has(code) ? " mine" : ""}" data-code="${esc(code)}" title="${offered.has(code) ? "Bu dönem açılıyor" : "Bu dönem açılmıyor"}"><span class="dot${offered.has(code) ? " on" : ""}"></span><b>${esc(code)}</b><span>${esc(nm)}</span><span class="cr">${esc(cr)}</span></button>`
-          : `<div class="cm-row el"><span class="dot"></span><b>Seçmeli</b><span>${esc(nm)}</span><span class="cr">${esc(cr)}</span></div>`;
-      }).join("")}</div>`).join("")}</div></div>`;
+      <p class="cm-note">Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: bu dönem açılıyor. Bir derse tıklayınca section'ları listede gösterilir. ☆ ile dersi program oluşturma botuna aday eklersin, dönem başlığındaki ☆ o dönemin açılan bütün derslerini ekler.</p>
+      <div class="cm-grid">${sems.map(([no, cs]) => {
+        const open = [...new Set(cs.map(c => (c[0] || "").toUpperCase()).filter(c => c && offered.has(c)))];
+        const all = open.length && open.every(c => st.cands.includes(c));
+        return `<div class="cm-sem"><div class="cm-sh"><b>${esc(no)}. dönem</b><span>${cs.reduce((t, c) => t + (+c[2] || 0), 0)} kredi</span>${open.length ? `<button type="button" class="cm-star sem${all ? " on" : ""}" data-cm-sem="${esc(open.join(","))}" aria-pressed="${!!all}" title="${all ? "Bu dönemin derslerini adaylardan çıkar" : `Bu dönemin açılan ${open.length} dersini adaylara ekle`}">${all ? "★" : "☆"}</button>` : ""}</div>${cs.map(([cd, nm, cr]) => {
+        const code = (cd || "").toUpperCase(), on = st.cands.includes(code);
+        const star = offered.has(code) ? `<button type="button" class="cm-star${on ? " on" : ""}" data-cm-star="${esc(code)}" aria-pressed="${on}" title="${on ? "Adaylardan çıkar" : "Program oluşturma botu için adaylara ekle"}">${on ? "★" : "☆"}</button>` : `<span class="cm-star none"></span>`;
+        return code ? `<div class="cm-line${mine.has(code) ? " mine" : ""}"><button type="button" class="cm-row" data-code="${esc(code)}" title="${offered.has(code) ? "Bu dönem açılıyor" : "Bu dönem açılmıyor"}"><span class="dot${offered.has(code) ? " on" : ""}"></span><b>${esc(code)}</b><span>${esc(nm)}</span><span class="cr">${esc(cr)}</span></button>${star}</div>`
+          : `<div class="cm-line"><div class="cm-row el"><span class="dot"></span><b>Seçmeli</b><span>${esc(nm)}</span><span class="cr">${esc(cr)}</span></div><span class="cm-star none"></span></div>`;
+      }).join("")}</div>`; }).join("")}</div></div>`;
     $("cm").querySelector("[data-cm-close]").focus();
   }
 
@@ -1828,7 +1834,7 @@ function renderPlanner(view, _arg, _q, m) {
   let drafts = [], draftPrev = null, draftPin = null, draftMsg = "", draftsShown = 6;
   // Botun bölüm seçimi ders listesindeki "Bölümüm"den bağımsız; ilk açılışta oradan başlar, sonra ayrı saklanır.
   const DOPT = { inCells: false, keep: true, freeDays: new Set(), conf: 0, confMax: 1, spread: false, minS: 1, maxS: 14, noHop: false, elig: "ok", dept: store.get('bi-botdept') ?? myDept, open: false };
-  const NODE_LIMIT = 1500000;
+  const NODE_LIMIT = 1500000, DRAFT_KEEP = 1000;   // en uygun 1000 program tutulur, hepsi listede ve CSV'de
   function draftOptions(s){
     const e = DOPT.dept ? eligOf(s, DOPT.dept) : null;
     if (e === "no" || (e === "c" && DOPT.elig === "ok")) return [];
@@ -1883,7 +1889,7 @@ function renderPlanner(view, _arg, _q, m) {
     const used = new Map(); for (const c of fixedCells) used.set(key(c.d, c.s), (used.get(key(c.d, c.s)) || 0) + 1);
     let res = [], found = 0, nodes = 0, capped = false, conf = 0;
     const pick = [];
-    const keepBest = () => { res.sort((a, b) => a.score - b.score); res = res.slice(0, 600); };
+    const keepBest = () => { res.sort((a, b) => a.score - b.score); res = res.slice(0, DRAFT_KEEP); };
     (function dfs(i){
       if (++nodes > NODE_LIMIT) { capped = true; return; }
       if (i === opts.length) {
@@ -1892,7 +1898,7 @@ function renderPlanner(view, _arg, _q, m) {
         found++;
         const score = conf * 1e6 + (DOPT.spread ? -stt.days * 1000 + stt.maxLoad * 100 : stt.days * 1000) + stt.gaps * 10 + stt.hops;
         res.push({ sol: pick.slice(), conf, ...stt, score });
-        if (res.length > 3000) keepBest();
+        if (res.length > 5000) keepBest();
         return;
       }
       for (const o of opts[i].list) {
@@ -1912,13 +1918,29 @@ function renderPlanner(view, _arg, _q, m) {
         : "Çakışmasız program bulunamadı. \"Çakışmaya izin ver\"i açıp en az çakışmalı programlara bakabilir, bir dersi çıkarabilir ya da filtreleri gevşetebilirsin.";
       return renderDrafts();
     }
-    drafts = res.slice(0, 60).map((d, i) => ({ ...d, name: `Program ${i + 1}`,
+    drafts = res.map((d, i) => ({ ...d, name: `Program ${i + 1}`,
       items: [...keepItems.map(x => ({ id: x.id, extras: { ...x.extras } })), ...d.sol.map(o => ({ id: o.id, extras: o.extras }))],
       clash: d.conf ? draftClashes(keepItems, d.sol) : [] }));
     const free = res.filter(d => !d.conf).length;
     draftMsg = `${found.toLocaleString("tr-TR")} program bulundu${capped ? " (arama çok büyüdü, en iyi bulunanlar gösteriliyor)" : ""}. `
       + (DOPT.conf ? `${free ? "Önce çakışmasızlar, sonra" : "Çakışmasız yok,"} en fazla ${DOPT.conf} saat çakışanlar sıralı.` : DOPT.spread ? "Her güne en dengeli yayılanlar önce:" : "En az gün ve en az boşluk olanlar önce:");
     renderDrafts();
+  }
+  // Bütün programlar tek tabloda (Excel'de açılsın diye ; ayraçlı ve BOM'lu). Her gün ayrı sütun: "09:00 MATH 101.01, 11:00 PHYS 101.02 P.S."
+  function draftsCsv(){
+    const cell = v => { const t = String(v ?? ""); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const head = ["Program", "Çakışma (saat)", "Gün", "Boş saat", "Kampüs geçişi", "Kredi", "Section'lar", ...DAYS.map(d => d[2])];
+    const rows = drafts.map(d => {
+      const by = Object.fromEntries(DAYS.map(x => [x[0], []]));
+      for (const it of d.items) for (const m of itemMeetings(it)) by[m.d]?.push([m.s, `${tStart(m.s)} ${disp(it.id)}${m.part ? " " + m.part : ""}`]);
+      const cr = d.items.reduce((a, it) => a + (parseFloat(SEC.get(it.id)?.cr) || 0), 0);
+      return [d.name, d.conf, d.days, d.gaps, d.hops, cr,
+        d.items.map(it => disp(it.id) + Object.keys(it.extras || {}).map(t => ` +${t}`).join("")).join(", "),
+        ...DAYS.map(x => by[x[0]].sort((a, b) => a[0] - b[0]).map(r => r[1]).join(", "))];
+    });
+    const csv = "\ufeff" + [head, ...rows].map(r => r.map(cell).join(";")).join("\r\n");
+    const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), download: `programlar ${term.replace("/", "-")}.csv` });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
   // Çakışan saatler: "Sal 10:00 MATH 101.01 ↔ PHYS 101.02"
   function draftClashes(keepItems, sol){
@@ -1942,7 +1964,7 @@ function renderPlanner(view, _arg, _q, m) {
     const list = drafts.slice(0, draftsShown);
     const firstConf = list.findIndex(d => d.conf);
     box.innerHTML = `<h2>Program oluşturma botu</h2>
-      <p class="empty" style="padding:0 0 8px">Listeden derslerin yanındaki <b>☆</b> ile aday ekle. Bot her dersin uygun bir section'ını ve LAB/P.S. oturumunu seçip program oluşturur.</p>
+      <p class="empty" style="padding:0 0 8px">Listeden derslerin yanındaki <b>☆</b> ile aday ekle. Bot her dersin uygun bir section'ını ve LAB/P.S. oturumunu seçip program oluşturur. En uygun 1000 tanesini listeler. Hepsini tek listede görmek için CSV olarak indirebilirsin.</p>
       <div class="chips cands">${st.cands.length ? st.cands.map(c => `<button class="chip" aria-pressed="true" data-cand="${esc(c)}" title="Adaylardan çıkar">${esc(c)} ✕</button>`).join("") : `<span class="empty">Aday yok.</span>`}</div>
       <div class="checks" style="margin:10px 0 8px">
         <label class="toggle"><input type="checkbox" id="pl-dKeep"${DOPT.keep ? " checked" : ""}> Mevcut programımdaki dersleri koru</label>
@@ -1968,6 +1990,7 @@ function renderPlanner(view, _arg, _q, m) {
       </div>
       <button class="btn primary" id="pl-gen" style="margin-top:10px"${st.cands.length ? "" : " disabled"}>Program oluştur</button>
       ${draftMsg ? `<div class="empty" style="margin-top:8px">${esc(draftMsg)}</div>` : ""}
+      ${drafts.length ? `<button class="btn small" id="pl-dCsv" type="button" style="margin-top:8px" title="Bütün programlar tek tabloda: gün gün saatler, çakışma, boş saat, kampüs geçişi, kredi">${drafts.length.toLocaleString("tr-TR")} programın hepsini CSV olarak indir</button>` : ""}
       <div class="dlist">${list.map((d, i) => {
         const cr = d.items.reduce((a, it) => a + (parseFloat(SEC.get(it.id)?.cr) || 0), 0);
         return `${i === firstConf ? `<div class="gl" style="margin-top:12px;color:var(--red)">Çakışmalı programlar</div>` : ""}<div class="draft${draftPrev === d ? " on" : ""}${d.conf ? " conf" : ""}" data-di="${i}">
@@ -2021,6 +2044,16 @@ function renderPlanner(view, _arg, _q, m) {
     $("currBtn").onclick = () => openCurr();
     $("cm").addEventListener("click", e => {
       if (e.target === $("cm") || e.target.closest("[data-cm-close]")) return closeCurr();
+      // Yıldız: tek ders ya da dönemin açılan bütün dersleri adaylara eklenir/çıkarılır, pencere açık kalır
+      const one = e.target.closest("[data-cm-star]"), sem = e.target.closest("[data-cm-sem]");
+      if (one || sem) {
+        const codes = one ? [one.dataset.cmStar] : sem.dataset.cmSem.split(",");
+        const off = codes.every(c => st.cands.includes(c));
+        st.cands = off ? st.cands.filter(c => !codes.includes(c)) : [...st.cands, ...codes.filter(c => !st.cands.includes(c))];
+        drafts = []; save(); renderResults(); renderDrafts();
+        const sc = $("cm").querySelector(".cm-panel").scrollTop; drawCurr(currName); $("cm").querySelector(".cm-panel").scrollTop = sc;
+        return;
+      }
       const row = e.target.closest("button.cm-row[data-code]");
       if (row) { const c = row.dataset.code; $("q").value = c; F.q = c; shown = 150; renderResults(); syncCurrBtn(); closeCurr(); }
     });
@@ -2085,6 +2118,7 @@ function renderPlanner(view, _arg, _q, m) {
       if (fd) { DOPT.freeDays.has(fd.dataset.fd) ? DOPT.freeDays.delete(fd.dataset.fd) : DOPT.freeDays.add(fd.dataset.fd); return renderDrafts(); }
       if (e.target.id === "pl-gen") return generate();
       if (e.target.id === "pl-dMoreRes") { draftsShown += 6; return renderDrafts(); }
+      if (e.target.id === "pl-dCsv") return draftsCsv();
       if (e.target.closest("#pl-dMore")) { DOPT.open = !DOPT.open; return renderDrafts(); }
       const sp = e.target.closest("[data-spread]"); if (sp) { DOPT.spread = sp.dataset.spread === "1"; return renderDrafts(); }
       const pv = e.target.closest("[data-dprev]");
