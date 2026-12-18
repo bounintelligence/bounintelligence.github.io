@@ -1177,6 +1177,17 @@
     .planner .papp[data-m="right"] > .right { display: block; }
     .planner .left .results { overflow: visible; flex: none; }
   }
+  /* Planlayıcı, bilgisayar: sayfa kaymaz, üç sütun ayrı ayrı kayar. Planlayıcı ekrana tam sığar (yükseklik tutamacı yok),
+     imleç hangi sütunun üstündeyse sadece o kayar, sütunun sonuna gelince kaydırma sayfaya geçmez. Telefon düzeni ayrı (sekmeler). */
+  @media (min-width: 901px) {
+    @container planner (min-width: 1001px) {
+      html.planpage .planner .papp, html.focus .planner .papp { height: calc(100dvh - var(--pth, 56px)); min-height: 0; }
+      html.planpage .planner .phsplit, html.focus .planner .phsplit { display: none; }
+      .planner .papp > .left { overflow-y: auto; overscroll-behavior: contain; }
+      .planner .papp > .left .results { overflow: visible; flex: none; }
+      .planner .papp > .col { overscroll-behavior: contain; }
+    }
+  }
   /* Planlayıcı: "Tüm filtreler" menüsü */
   .planner .left { position: relative; }
   .planner .fmore { position: relative; }
@@ -1404,6 +1415,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=638efcb805"></script>
+<script src="app.js?v=fb232148ec"></script>
 </body>
 </html>

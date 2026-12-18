@@ -1316,6 +1316,9 @@ function renderPlanner(view, _arg, _q, m) {
   {
     // Sütun ayıraçları ve yükseklik tutamacı: sürükleyince genişlik/yükseklik değişir, çift tık varsayılana döner.
     const papp = root.querySelector('.papp');
+    // Masaüstünde planlayıcı ekrana tam sığar: lacivert başlığın (satır sarabilir) yüksekliği CSS'e verilir
+    const ptool = root.querySelector('.ptool');
+    new ResizeObserver(() => root.style.setProperty('--pth', ptool.offsetHeight + 'px')).observe(ptool);
     const sz = (() => { try { return JSON.parse(store.get('bi-plsize') || '{}'); } catch { return {}; } })();
     const apply = () => { for (const [k, v] of Object.entries({ lw: sz.lw, rw: sz.rw, ph: sz.ph })) papp.style[v ? 'setProperty' : 'removeProperty'](`--${k}`, v ? v + 'px' : ''); };
     apply();
