@@ -558,7 +558,7 @@ function renderFree(view, _arg, qs, m) {
     fromSel.value = c.a; toSel.value = c.b;
     selLine.replaceChildren();
   }
-  const card = h('section', { class: 'ref ref-hero' },
+  const card = h('section', { class: 'ref ref-hero rfree' },
     h('h1', null, 'Boş derslikler'),
     h('nav', { class: 'rpills rmode', 'aria-label': 'Arama türü' },
       [['bos', 'Saate göre', 'Saat'], ['derslik', 'Dersliğe göre', 'Derslik']].map(([k, lg, sm]) =>
@@ -595,7 +595,7 @@ function renderFree(view, _arg, qs, m) {
     const isNow = one && now.live && one.d === now.day && one.a === one.b && one.a === clampSlot(now.slot);
     const when = list.map(x => `${one ? DAYNAME[x.d] : DAYSHORT[x.d]} ${start(x.a)}–${end(x.b)}`).join(' + ');
     count.replaceChildren(`${when}${isNow ? ' (şu an)' : ''} için `, h('b', null, `${free.length} boş derslik`),
-      free.length ? ` · ${groups.length} binada` + (one ? ' · oda yanındaki saat, dolacağı ilk saat' : ' · hepsi seçili tüm saatlerde boş') : '',
+      free.length ? (one ? ' · oda yanındaki saat, dolacağı ilk saat' : ' · hepsi seçili tüm saatlerde boş') : '',
       !ses.on ? h('span', { class: 'finalnote' }, ` · ${fmtISO(fdate)}: ${ses.why}, normal ders programı sayılmıyor`) : '',
       fOn.size ? h('span', { class: 'finalnote' }, ` · final programı dahil: ${byFinal} derslik o saatlerde sınavda`) : '');
     results.replaceChildren(...groups.map(([bld, rooms]) => {

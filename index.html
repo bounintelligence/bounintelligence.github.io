@@ -1220,6 +1220,12 @@
   .ref .rjump { display: none; width: 100%; margin-top: 1.25rem; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
     border: 1px solid var(--line); border-radius: 10px; background: var(--free-soft, var(--panel2)); color: var(--text); font: 700 14px var(--sans); cursor: pointer; }
   @media (max-width: 640px) { .ref .rjump { display: flex; } }
+  /* Boş derslik filtreleri ortalı (bilgisayar ve telefon): başlıklar, gün ve kampüs düğmeleri, başlangıç-bitiş */
+  .ref.rfree .rlegend { text-align: center; }
+  .ref.rfree .rdays, .ref.rfree .rcampus { justify-content: center; }
+  .ref.rfree .rrow { justify-content: center; }
+  .ref.rfree .rfield { align-items: center; }
+  .ref.rfree .rfield select { text-align: center; text-align-last: center; }
   /* Planlayıcı: "Tüm filtreler" menüsü */
   .planner .left { position: relative; }
   .planner .fmore { position: relative; }
@@ -1447,6 +1453,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=138bfc8ed1"></script>
+<script src="app.js?v=acf84e47a0"></script>
 </body>
 </html>
