@@ -628,18 +628,15 @@ function weekTable(cell, live = true, opt = {}) {
       const inner = () => r.c.href ? h('a', { href: r.c.href }, r.c.nodes.map(n => n.cloneNode(true))) : r.c.nodes.map(n => n.cloneNode(true));
       const attrs = span => ({ class: `${r.c.cls}${cur ? ' cur' : ''}`, title: r.c.title ?? null, ...span });
       r.wh = h('td', attrs({ colspan: r.len > 1 ? r.len : null }), inner());
-      r.wv = h('td', attrs({ rowspan: r.len > 1 ? r.len : null }), inner());
     }
     return out;
   });
   const wh = h('table', { class: 'week wh' },
     h('thead', null, h('tr', null, h('td'), SLOTS.map(s => h('th', { class: now.live && s === now.slot ? 'now' : '' }, start(s))))),
-    h('tbody', null, ROWS.map(([d, name], di) => h('tr', null, h('th', { class: d === now.day ? 'now' : '', scope: 'row' }, name), runs[di].map(r => r.wh)))));
-  const wv = h('table', { class: 'week wv' },
-    h('thead', null, h('tr', null, h('td'), ROWS.map(([d, , short]) => h('th', { class: d === now.day ? 'now' : '' }, short)))),
-    h('tbody', null, SLOTS.map((s, i) => h('tr', null, h('th', { class: now.live && s === now.slot ? 'now' : '', scope: 'row' }, pad(8 + s)),
-      ROWS.map((_, di) => runs[di].find(r => r.i === i)?.wv)))));
-  return h('div', { class: 'scroller' }, wh, wv);
+    // Satırlar gün, sütunlar saat (telefonda da): gün adı telefonda kısalır ve solda sabit kalır, saatler yana kayar
+    h('tbody', null, ROWS.map(([d, name, short], di) => h('tr', null, h('th', { class: d === now.day ? 'now' : '', scope: 'row', title: name },
+      h('span', { class: 'dl' }, name), h('span', { class: 'dsh' }, short ?? name)), runs[di].map(r => r.wh)))));
+  return h('div', { class: 'scroller' }, wh);
 }
 
 // =====================================================================

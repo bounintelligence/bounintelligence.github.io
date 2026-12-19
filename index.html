@@ -264,18 +264,10 @@
   table.week.wh { min-width: 720px; }
   .week.wh thead td { width: 92px; }
   /* Dikey tablo (telefon): satırlar saat, sütunlar gün. */
-  table.week.wv { display: none; border-spacing: 3px; }
-  .week.wv thead td { width: 38px; }
-  .week.wv thead th { text-align: center; font: 650 12px var(--sans); color: var(--muted); }
-  .week.wv thead th.now { color: var(--accent); }
-  .week.wv tbody th { font: 600 11px var(--mono); color: var(--faint); text-align: right; vertical-align: top; padding: 5px 4px 0 0; }
-  .week.wv tbody th.now { color: var(--accent); }
-  .week.wv td { height: 40px; padding: 4px 4px; }
-  .week.wv td .c { white-space: normal; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.2; }
-  .week.wv td .r { font-size: 9.5px; }
   .week tbody th { text-align: left; font-size: 13px; font-weight: 650; color: var(--muted); padding-right: 6px; }
   .week tbody th.now { color: var(--accent); }
   .week .ds { display: none; }
+  .week .dsh { display: none; }
   .week td { height: 54px; border-radius: 9px; padding: 6px 8px; vertical-align: top; overflow: hidden; font-size: 12px; line-height: 1.3; }
   .week td.free { background: var(--free-soft); }
   .week td.busy { background: var(--busy); color: var(--busy-ink); }
@@ -381,9 +373,17 @@
     .ref .rrow select { width: 100%; }
     .ref .go { grid-column: 1 / -1; width: 100%; margin-left: 0; }
     .ref .lg { display: none; } .ref .sm { display: inline; }
-    table.week.wh { display: none; }
-    table.week.wv { display: table; }
-    .scroller { overflow: visible; }
+    /* Haftalık tablo: satırlar gün, sütunlar saat; gün sütunu solda sabit, saatler yana kayar */
+    .scroller { overflow-x: auto; margin: 0; padding: 0 0 4px; overscroll-behavior-x: contain; }
+    table.week.wh { min-width: calc(54px + 13 * 60px); }
+    .week.wh thead td { width: 54px; }
+    table.week.wh { overflow: clip; }   /* hidden yapışkan gün sütununu bozar, clip bozmaz */
+    .week.wh tbody th, .week.wh thead td { position: sticky; left: 0; z-index: 2; background: var(--panel); }
+    .week.wh tbody th { padding: 0 4px 0 2px; font-size: 12px; white-space: nowrap; }
+    .week .dl { display: none; } .week .dsh { display: inline; }
+    .week td { height: 48px; padding: 5px 6px; font-size: 11px; }
+    .week td .c { font-size: 11px; }
+    .week td .r { font-size: 10.5px; }
     .legend { gap: 10px; }
     /* Liste satırı iki satıra iner: kod + bilgi üstte, ad altta */
     .list > a, .list > div { flex-wrap: wrap; gap: 2px 10px; padding: 10px 14px; }
@@ -488,7 +488,7 @@
   .room.plain { background: var(--panel); }
 
   /* Haftalık tablo */
-  .week thead th, .week.wv tbody th { font-family: var(--sans); font-weight: 600; }
+  .week thead th { font-family: var(--sans); font-weight: 600; }
   .week tbody th { font-weight: 700; color: var(--text); }
   .week td { border-radius: 6px; }
   .week td.free { background: var(--free-soft); }
@@ -496,7 +496,7 @@
   .week td.mine { background: var(--p-blue); box-shadow: inset 3px 0 0 var(--primary); }
   .week td.cur { outline: 2px solid var(--amber); }
   .week td .c { font-family: var(--sans); font-weight: 800; }
-  .week thead th.now, .week tbody th.now, .week.wv thead th.now, .week.wv tbody th.now { color: var(--primary); }
+  .week thead th.now, .week tbody th.now { color: var(--primary); }
 
   /* Listeler */
   .list { border-radius: var(--r); }
@@ -1084,7 +1084,6 @@
   .week tbody tr:first-child > th, .week tbody tr:first-child > td { border-top: 0; }
   .week td.none { background: transparent; }
   .week td.cur { outline-offset: -2px; }
-  .week.wv tbody th { vertical-align: top; padding: 6px 6px 0 4px; }
   /* Planlayıcı sayfası: üst çubuk yok; planlayıcı menüden sonraki bütün alanı kaplar (kutu değil).
      Dönem seçimi, tam ekran ve tema planlayıcının lacivert başlığında. */
   html.planpage main > .top { display: none; }
@@ -1433,6 +1432,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=4290d79524"></script>
+<script src="app.js?v=10ec50e11a"></script>
 </body>
 </html>
