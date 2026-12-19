@@ -2208,8 +2208,10 @@ function renderPlanner(view, _arg, _q, m) {
       draftPrev = d; renderCal(); markDraft();
     });
     $("drafts").addEventListener("mouseout", e => {
-      const card = e.target.closest(".draft[data-di]"); if (!card) return;
-      if (card.contains(e.relatedTarget) || e.relatedTarget?.closest?.(".draft[data-di]")) return;
+      // Kartlar arasındaki boşluğa ya da başlığa geçince önizleme açık kalır (yoksa kapanıp açılıp titrer);
+      // sadece program listesinin dışına çıkınca kapanır.
+      const list = e.target.closest(".dlist"); if (!list) return;
+      if (list.contains(e.relatedTarget)) return;
       if (draftPrev !== draftPin) { draftPrev = draftPin; renderCal(); markDraft(); }
     });
     $("drafts").addEventListener("input", e => {

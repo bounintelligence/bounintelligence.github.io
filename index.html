@@ -614,9 +614,11 @@
   .planner .card .warn{grid-column:1;font-size:12px;color:var(--red);font-weight:600}
   .planner .card .act{grid-column:2;grid-row:1 / span 3;align-self:start}
   .planner .more{margin:12px 16px 20px;width:calc(100% - 32px)}
-  .planner .calhead{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px;gap:10px}
-  .planner .calhead h2{margin:0;font-size:18px;white-space:nowrap}
-  .planner .calhead .hint{text-align:right;flex:1}
+  /* Başlık "Plan A" ile "Program 12 (önizleme)" arasında değişince yükseklik değişmesin, takvim kaymasın:
+     başlık en fazla yarım genişlik (uzunsa …), açıklama en fazla iki satır, başlık bloğu hep iki satır yüksekliğinde */
+  .planner .calhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:10px;height:38px}
+  .planner .calhead h2{margin:0;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:50%;flex:none}
+  .planner .calhead .hint{text-align:right;flex:1;min-width:0;line-height:1.35;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
   .planner .calhead #pl-clearPlan{flex:none;align-self:center;white-space:nowrap}
   .planner .hint{font-size:12.5px;color:var(--muted)}
   .planner .termnote{margin:0 0 12px;line-height:1.45}
@@ -755,7 +757,8 @@
     .planner .left { height: 70vh; }
     .planner .center { padding: 12px 8px 18px; overflow-x: auto; }
     .planner .cal { min-width: max(560px, var(--calmin, 0px)); }
-    .planner .calhead { flex-direction: column; align-items: flex-start; }
+    .planner .calhead { flex-direction: column; align-items: flex-start; height: auto; }
+    .planner .calhead h2 { max-width: 100%; }
     .planner .calhead .hint { text-align: left; }
   }
   /* Sol menü: kenarındaki çizgiden sürükleyerek genişlik. Dar = sadece ikonlar, 0 = gizli (☰ ile geri açılır). */
@@ -1432,6 +1435,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=10ec50e11a"></script>
+<script src="app.js?v=e417f22632"></script>
 </body>
 </html>
