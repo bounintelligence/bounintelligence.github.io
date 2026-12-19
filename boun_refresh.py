@@ -1537,16 +1537,45 @@ def office_label(location):
     return ' / '.join(map(format_room, location.split('/')))
 
 
+def parse_profile(page):
+    """Personel profil sayfası -> {name, office, cv, avesis} ya da None (profil değilse). Sadece kişi bloğuna bakılır
+    (person-detail-module2 ile footer arası); sayfanın geri kalanı site menüsü. CV: .pdf/.doc/.docx dosyası ya da "CV / Özgeçmiş"
+    yazan link; AVESIS: avesis.bogazici.edu.tr. Göreli linkler bogazici.edu.tr'ye tamamlanır."""
+    name = re.search(r'<div class="person-name">\s*(.*?)\s*</div>', page, re.S)
+    if not name:
+        return None
+    office = re.search(r'<strong>Office :</strong>\s*(.*?)\s*</a>', page, re.S)
+    k = page.find('person-detail-module2'); e = page.find('<footer', k)
+    blk = page[k:e if e > 0 else k + 20000] if k >= 0 else ''
+    # CV: önce profilin resmi "CV" düğmesi (class="person-button"), yoksa adında ya da yazısında CV / Özgeçmiş geçen link.
+    # "Hakkında" yazısındaki makale PDF'leri CV sayılmaz.
+    word = re.compile(r'(?i)(?:^|[^a-zçğıöşü])(cv|özgeçmiş|ozgecmis|curriculum|resume)(?:[^a-zçğıöşü]|$)')
+    btn, cv, av = [], [], []
+    for a, u, t in re.findall(r'(<a[^>]+href="([^"#][^"]*)"[^>]*>)(.*?)</a>', blk, re.S):
+        u = H.unescape(u).strip()
+        if u.startswith(('mailto:', 'tel:')) or not u.startswith(('http', '/')):
+            continue
+        if u.startswith('/'):
+            u = 'https://bogazici.edu.tr' + u
+        t = ' '.join(re.sub(r'<[^>]+>', ' ', H.unescape(t)).split())
+        if re.match(r'https?://avesis\.bogazici\.edu\.tr/', u, re.I):
+            av.append(u)
+        elif 'person-button' in a and word.search(t):
+            btn.append(u)
+        elif word.search(t) or word.search(urllib.parse.unquote(u.rsplit('/', 1)[-1])):
+            cv.append(u)
+    return {'name': ' '.join(H.unescape(name[1]).split()), 'office': H.unescape(office[1]).strip() if office else '',
+            'cv': list(dict.fromkeys(btn + cv)), 'avesis': list(dict.fromkeys(av))}
+
+
 def profile(i):
+    time.sleep(0.5)   # bogazici.edu.tr'yi yormamak için (en fazla 2 istek aynı anda)
     try:
         with urllib.request.urlopen(f'https://bogazici.edu.tr/en/personel/x/{i}', timeout=30) as r:
             page = r.read().decode('utf-8', 'replace')
     except Exception:
         return None
-    name = re.search(r'<div class="person-name">\s*(.*?)\s*</div>', page, re.S)
-    office = re.search(r'<strong>Office :</strong>\s*(.*?)\s*</a>', page, re.S)
-    if name and office and H.unescape(office[1]).strip():
-        return {'name': ' '.join(H.unescape(name[1]).split()), 'office': H.unescape(office[1]).strip()}
+    return parse_profile(page)
 
 
 def name_parts(name):
@@ -1556,6 +1585,47 @@ def name_parts(name):
 
 TITLES = set('PROFESSOR ASSOCIATE ASSISTANT RESEARCH INSTRUCTOR LECTURER ASSOC ASST RES ASSIST PROF DR PHD MSC PI '
              'DEPARTMENT CHAIR LECT STUDENT'.split())
+
+
+# Profil adının sonundaki görev unvanları ("Professor Dilek Altun Bölüm Başkanı"): eşleşmede atılır.
+ROLE_TAIL = {'BOLUM', 'BASKANI', 'DEKAN', 'DEKANI', 'YARDIMCISI', 'MUDUR', 'MUDURU', 'CHAIR', 'HEAD', 'DEAN', 'DIRECTOR', 'VICE', 'RECTOR', 'REKTOR'}
+
+
+def match_name(parts, roster):
+    """Profil adının parçaları -> registration'daki tek ad ya da None. Baştaki unvanlar ve sondaki görev unvanları atılır;
+    bulunamazsa tek harflik kısaltmalar ("FATİH F.YILMAZ") iki tarafta da yok sayılarak denenir. Birden çok aday varsa eşleşmez."""
+    parts = list(parts)
+    while parts and parts[0] in TITLES:
+        parts = parts[1:]
+    while parts and parts[-1] in ROLE_TAIL:
+        parts = parts[:-1]
+    names = roster['full'].get(tuple(parts), ())
+    if not names:
+        names = roster['short'].get(tuple(x for x in parts if len(x) > 1), ())
+    return names[0] if len(names) == 1 else None
+
+
+def name_roster(instructors):
+    full, short = defaultdict(list), defaultdict(list)
+    for n in instructors:
+        p = name_parts(n)
+        full[p].append(n)
+        short[tuple(x for x in p if len(x) > 1)].append(n)
+    return {'full': full, 'short': short}
+
+
+def match_links(profiles, instructors):
+    """Profillerdeki AVESIS ve CV linkleri -> {'a': {hoca: AVESIS}, 'c': {hoca: CV}}. Aynı hocaya farklı linkler düşerse o hoca atlanır."""
+    roster, got = name_roster(instructors), {'a': defaultdict(set), 'c': defaultdict(set)}
+    for p in profiles:
+        n = match_name(name_parts(p['name']), roster)
+        if not n:
+            continue
+        if p.get('avesis'):
+            got['a'][n].add(p['avesis'][0])
+        if p.get('cv'):
+            got['c'][n].add(p['cv'][0])
+    return {k: {n: next(iter(v)) for n, v in sorted(d.items()) if len(v) == 1} for k, d in got.items()}
 
 
 def match_offices(profiles, instructors):
@@ -1575,8 +1645,8 @@ def match_offices(profiles, instructors):
 
 
 def fetch_profiles(ids=range(1, 8501)):
-    print(f'  {len(ids)} profil taranıyor (yavaş, ~20 dk)...', file=sys.stderr)
-    with ThreadPoolExecutor(8) as ex:
+    print(f'  {len(ids)} profil taranıyor (yavaş, ~1 saat)...', file=sys.stderr)
+    with ThreadPoolExecutor(2) as ex:
         return [p for p in ex.map(profile, ids) if p]
 
 
@@ -1848,7 +1918,8 @@ def main(argv=None):
     ap.add_argument('html', nargs='?', help='güncellenecek index.html')
     ap.add_argument('--term', action='append', help='ör. 2027/2028-1 (birden çok kez verilebilir)')
     ap.add_argument('--keep', action='store_true', help='dosyadaki diğer dönemleri koru')
-    ap.add_argument('--offices', action='store_true', help='personel profillerinden ofisleri yeniden tara')
+    ap.add_argument('--offices', action='store_true', help='personel profillerini yeniden tara: ofisler, CV ve AVESIS linkleri (~1 saat)')
+    ap.add_argument('--profiles-raw', type=Path, help='daha önce taranmış profil listesi (JSON: [{name, office, cv, avesis}]); taramadan ofis ve linkleri günceller')
     ap.add_argument('--burehber', type=Path, help='{"AD SOYAD": "oda"} JSON; profillere göre önceliklidir')
     ap.add_argument('--profiles', type=Path, help='{"AD SOYAD": "oda"} JSON; profil eşleşmelerinin yerine geçer')
     ap.add_argument('--syllabus', action='store_true', help='şubelerin syllabus linklerini tara (yavaş, birkaç dakika)')
@@ -1953,9 +2024,19 @@ def main(argv=None):
     everyone = set().union(*(v['people'] for v in fresh.values())) if fresh else set()
     if args.profiles:
         src['profiles'] = json.loads(args.profiles.read_text(encoding='utf-8'))
-    if args.offices:
-        src['profiles'] = match_offices(fetch_profiles(), everyone)
+    if args.offices or args.profiles_raw:
+        profs = json.loads(args.profiles_raw.read_text(encoding='utf-8')) if args.profiles_raw else fetch_profiles()
+        src['profiles'] = match_offices(profs, everyone)
         print(f'  {len(src["profiles"])} profil ofisi eşleşti', file=sys.stderr)
+        # Hoca sayfalarındaki AVESIS ve CV linkleri: bu dönemin ve geçmişin bütün hocaları (veri/hocalink.json, sayfa açılınca iner)
+        vd = path.parent / 'veri'
+        try:
+            past = set(json.loads((vd / 'hocalar.json').read_text(encoding='utf-8'))['p'])
+        except Exception:
+            past = set()
+        links = match_links(profs, everyone | past)
+        (vd / 'hocalink.json').write_text(json.dumps(links, ensure_ascii=False, separators=(',', ':'), sort_keys=True), encoding='utf-8')
+        print(f'  profil linkleri: {len(links["a"])} AVESIS, {len(links["c"])} CV', file=sys.stderr)
     if args.burehber:
         src['burehber'] = json.loads(args.burehber.read_text(encoding='utf-8'))
     # Syllabuslardaki "Office:" satırları: profili ve elle girilen listesi olmayan hocaların ofisini tamamlar.
@@ -2198,6 +2279,17 @@ def selftest():
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><!--<strong>CMPE 200 Old Course (3+0+0) 3 ECTS 5</strong><br />'
                    'Old text.<br />--><strong>CMPE 210 New Course (3+0+2) 4 ECTS 5</strong><br />New text.</p></dd>')
     assert list(d) == ['CMPE 210'] and d['CMPE 210'][5] == 'New text.', d
+    # Profil: kişi bloğundaki CV ve AVESIS linkleri; menüdeki linkler sayılmaz. Eşleşme unvanları ve baş harfleri yok sayar.
+    pg = ('<a href="/cv_menu.pdf">menu</a><div class="person-detail-module2"><div class="person-name"> Professor Dilek Altun Bölüm Başkanı </div>'
+          '<a href="mailto:x@y"><strong>Office :</strong> ETA 210 </a><a href="/media/web/userfiles/files/cv_daltun_2025.pdf">CV</a>'
+          '<a href="https://avesis.bogazici.edu.tr/dilek.altun">AVESIS</a><a href="/files/makale_2019.pdf">Bir makale</a></div><footer><a href="https://x.com/u">x</a></footer>')
+    pr = parse_profile(pg)
+    assert pr == {'name': 'Professor Dilek Altun Bölüm Başkanı', 'office': 'ETA 210', 'cv': ['https://bogazici.edu.tr/media/web/userfiles/files/cv_daltun_2025.pdf'],
+                  'avesis': ['https://avesis.bogazici.edu.tr/dilek.altun']}, pr
+    assert parse_profile('<html>no profile</html>') is None
+    lk = match_links([pr, {'name': 'Fatih Yılmaz', 'cv': ['c.pdf'], 'avesis': []}, {'name': 'Ali Kaya', 'cv': ['k.pdf'], 'avesis': []}],
+                     {'DİLEK ALTUN', 'FATİH F.YILMAZ', 'ALİ KAYA', 'ALİ R.KAYA'})
+    assert lk == {'a': {'DİLEK ALTUN': 'https://avesis.bogazici.edu.tr/dilek.altun'}, 'c': {'ALİ KAYA': 'k.pdf', 'DİLEK ALTUN': pr['cv'][0], 'FATİH F.YILMAZ': 'c.pdf'}}, lk
     # Müfredat: "18/19" toplam satırı atılır; kredi sütunu olmayan programın kredileri registration'dan gelir.
     cc = clean_curricula({'Ç': [[2, [['TR 106', 'Research', 3.0], ['', '18/19', 32.0], ['', 'Departmental Elective', 3.0]]]],
                           'Hukuk': [[1, [['LAW 101', 'Hukuka Giriş', 0], ['', 'Seçmeli', 0]]]]},

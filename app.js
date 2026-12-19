@@ -873,7 +873,7 @@ function renderTeacher(view, name, _q, m) {
   add(view,
     h('nav', { class: 'crumbs' }, h('a', { href: '#/hoca' }, 'Hocalar'), '/', h('span', null, depts[0] ?? '')),
     h('h1', { class: 'title fade' }, cimUrl(name) ? h('a', { class: 'cimtitle', href: cimUrl(name), target: '_blank', rel: 'noopener', title: "Boğaziçi Çim'de aç" }, name) : name),
-    h('div', { class: 'meta' }, cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null, office ? h('span', { class: 'pill acc' }, h('b', null, 'Ofis'), ' ', office) : h('span', { class: 'pill' }, 'Ofis bilgisi yok'),
+    h('div', { class: 'meta' }, cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null, hocaLinks(name), office ? h('span', { class: 'pill acc' }, h('b', null, 'Ofis'), ' ', office) : h('span', { class: 'pill' }, 'Ofis bilgisi yok'),
       DATA.emails?.[name] ? h('a', { class: 'pill', href: `mailto:${DATA.emails[name]}`, title: 'E-posta (bölüm sayfaları ve AVESİS)' }, h('b', null, 'E-posta'), ' ', DATA.emails[name]) : null,
       depts.map(d => h('span', { class: 'pill' }, d)), nowLine),
     h('div', { class: 'stats' }, h('div', null, h('b', null, hours), h('span', null, 'saat / hafta')), h('div', null, h('b', null, taught.length), h('span', null, 'ders')),
@@ -974,6 +974,19 @@ const personName = n => {
     .map(w => w.toLocaleLowerCase('tr').replace(/^\p{L}/u, c => c.toLocaleUpperCase('tr'))).join(' ');
 };
 const personLink = n => h('a', { class: 'plink', href: `#/hoca/${enc(n)}`, title: n }, personName(n));
+// Hoca sayfası dış linkleri: YÖK Akademik her hocada (isimle arama linki, veri gerekmez);
+// AVESIS ve CV yalnızca veri/hocalink.json'da kaydı olanlarda ({a: {AD: url}, c: {AD: url}}), dosya gelince YÖK'ün yanına eklenir.
+const hocaLinks = n => {
+  const q = personName(n), f = encodeURIComponent(JSON.stringify({ personelAdiSoyadi: { value: q, matchMode: 'contains' } }));
+  const yok = h('a', { class: 'pill extpill', href: `https://akademik.yok.gov.tr/search-results?category=academics&q=${encodeURIComponent(q)}&filters=${f}`, target: '_blank', rel: 'noopener',
+    title: "YÖK Akademik'te bu isimle ara: unvan, şu anki üniversite ve bölüm, YÖK özgeçmişi" }, 'YÖK Akademik ↗');
+  veri('hocalink.json').then(l => {
+    const ok = u => /^https?:\/\//.test(u ?? '') && u, a = ok(l?.a?.[n]), c = ok(l?.c?.[n]);
+    yok.after(...[a && h('a', { class: 'pill extpill', href: a, target: '_blank', rel: 'noopener', title: 'AVESIS akademik profil' }, 'AVESIS ↗'),
+      c && h('a', { class: 'pill extpill', href: c, target: '_blank', rel: 'noopener', title: 'Özgeçmiş (CV)' }, 'CV ↗')].filter(Boolean));
+  });
+  return yok;
+};
 // "19/20-1" -> "Güz 2019–20"; yaz okulu takvim yılıyla: "19/20-3" -> "Yaz okulu 2020"
 const termLabel = s => String(s).endsWith('-3') ? `Yaz okulu 20${s.slice(3, 5)}` : `${TERM_NAME(s)} 20${s.slice(0, 2)}–${s.slice(3, 5)}`;
 // Ders sayfası ekleri: katalog açıklaması ve dönem dönem kim verdi. Yer tutucular hemen, içerik dosya gelince dolar.
@@ -1103,7 +1116,7 @@ function renderTeacherArchive(view, name, m) {
       h('nav', { class: 'crumbs' }, h('a', { href: '#/hoca' }, 'Hocalar')),
       h('h1', { class: 'title fade' }, personName(name)),
       h('div', { class: 'meta' }, h('span', { class: 'pill' }, `Bu dönem ders vermiyor · en son ${lastTaught(hf, name)}`),
-        cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null,
+        cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null, hocaLinks(name),
         DATA.emails?.[name] ? h('a', { class: 'pill', href: `mailto:${DATA.emails[name]}` }, h('b', null, 'E-posta'), ' ', DATA.emails[name]) : null),
       teacherHistory(name));
   });
@@ -1330,6 +1343,34 @@ function currPrograms(code) {
   return CURR_BY_CODE.get(code) ?? [];
 }
 const currSems = name => DATA.curr?.[name] ?? [];
+// Bölüm adıyla arama ("işletme" -> AD, "iktisat" -> EC, "bil" -> CMPE): müfredattaki program adlarından (program -> en sık kod)
+// ve aşağıdaki ek adlardan. Program adı olmayan ya da başka adla bilinen bölümler için Türkçe ve İngilizce adlar.
+const DEPT_ALIAS = {
+  EC: ['İktisat', 'Economics'], AD: ['Management', 'Business Administration'], CMPE: ['Computer Engineering'], EE: ['Elektronik', 'Electrical Engineering'],
+  IE: ['Industrial Engineering'], ME: ['Mechanical Engineering'], CE: ['Civil Engineering'], CHE: ['Chemical Engineering'], MATH: ['Mathematics'],
+  PHYS: ['Physics'], CHEM: ['Chemistry'], MBG: ['Molecular Biology', 'Genetik'], PSY: ['Psychology'], SOC: ['Sociology'], HIST: ['History'],
+  PHIL: ['Philosophy'], POLS: ['Political Science', 'Uluslararası İlişkiler', 'International Relations'], LING: ['Linguistics'],
+  MIS: ['Management Information Systems', 'MIS'], INTT: ['International Trade', 'Dış Ticaret'], TR: ['Çeviri', 'Translation'],
+  HTR: ['Atatürk İlkeleri', 'İnkılap Tarihi'], TK: ['Türkçe'], LAW: ['Hukuk', 'Law'], ED: ['Eğitim', 'Education'], CET: ['Öğretim Teknolojileri'],
+};
+let DEPT_NAMES = null;   // [[katlanmış ad, kod]]
+function deptsForQuery(q) {
+  const f = fold(q.trim()).replace(/\s+/g, ' ');
+  if (f.length < 2 || /\d/.test(f)) return [];
+  if (!DEPT_NAMES) {
+    DEPT_NAMES = [];
+    currPrograms('');   // program -> kod haritasını kurar
+    for (const [code, names] of CURR_BY_CODE) for (const n of names) DEPT_NAMES.push([fold(n.replace(/\s*\(2\. seçenek\)$/, '')), code]);
+    for (const [code, names] of Object.entries(DEPT_ALIAS)) for (const n of names) DEPT_NAMES.push([fold(n), code]);
+  }
+  // 0: ad yazılanla başlıyor ("bil" -> Bilgisayar Mühendisliği), 1: adın bir kelimesi yazılanla başlıyor ("işletme" -> Turizm İşletmeciliği)
+  const tier = new Map();
+  for (const [n, code] of DEPT_NAMES) {
+    const t = n.startsWith(f) ? 0 : n.split(/[\s·,&/-]+/).some(w => w.startsWith(f)) ? 1 : -1;
+    if (t >= 0 && (!tier.has(code) || t < tier.get(code))) tier.set(code, t);
+  }
+  return [...tier].sort((a, b) => a[1] - b[1]).map(([c, t]) => [c, t]);
+}
 
 // Planlayıcı başlığındaki dönem seçicisi: güncel dönemler (şube sayısı, saatler yayımlandı mı) ve geçmiş dönemler
 function plannerTermOptions(cur = state.term) {
@@ -1402,7 +1443,7 @@ function renderPlanner(view, _arg, _q, m) {
   const plan = () => st.plans.find(p => p.id === st.active) || st.plans[0];
 
   // ---------- Data ----------
-  let DATA = null, SEC = new Map(), LIST = [], noHours = false;   // noHours: dönemin hiçbir section'ının saati yok (registration henüz yayımlamadı)
+  let DATA = null, SEC = new Map(), LIST = [], noHours = false, secsByPrefix = new Map();   // noHours: dönemin hiçbir section'ının saati yok (registration henüz yayımlamadı)
   const F = { q: "", pref: [], level: "", cells: new Set(), mode: "any", useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, elig: "", camps: new Set() };
   const F_DEFAULT = { useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, elig: "" };
 
@@ -1431,6 +1472,7 @@ function renderPlanner(view, _arg, _q, m) {
     // Ders kodları sabit üç karakter (101, 48S, 58A): sayı gibi değil karakter karakter sıralanır, yoksa 48S 101'in önüne geçer.
     LIST = d.sections.slice().sort((a, b) => a.code.localeCompare(b.code, "en") || a.sec.localeCompare(b.sec, "tr", {numeric:true}));
     noHours = LIST.length > 0 && !LIST.some(s => s.meetings.length);
+    secsByPrefix = new Map(); for (const s of LIST) secsByPrefix.set(s.prefix, (secsByPrefix.get(s.prefix) || 0) + 1);
     for (const s of LIST) {
       s._hay = [s.disp, s.id, s.id.replace(" ", ""), s.code, s.name, s.instr, ...(s.extras || []).map(e => e.instr)].join(" ").toLocaleLowerCase("tr");
       const num = s.code.slice(s.prefix.length).trim();
@@ -1594,6 +1636,11 @@ function renderPlanner(view, _arg, _q, m) {
     // her grup kendi içinde kod sırasında (küçükten büyüğe).
     const qq = F.q.toLocaleLowerCase("tr").replace(/\s+/g, "");
     const rank = s => { const c = s.code.replace(/\s+/g, "").toLocaleLowerCase("tr"); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : 2; };
+    // Bölüm adı yazıldıysa ("işletme", "iktisat", "bil") o bölümün dersleri de gelir ve en üstte: önce adı yazılanla başlayan bölümler,
+    // aynı seviyede section'ı çok olan bölüm önce ("bi" -> CMPE). Ders adı ya da hoca eşleşmeleri arkadan gelir.
+    const dh = exactQ ? [] : deptsForQuery(F.q);
+    const dRank = new Map(dh.map(([c, t]) => [c, t * 1e6 - (secsByPrefix.get(c) || 0)]));
+    const dOrder = new Map([...dRank].sort((a, b) => a[1] - b[1]).map(([c], i) => [c, i]));
     return LIST.filter(s => {
       if (F.hideNoTime && !noHours && !s.meetings.length) return false;   // saatler hiç yayımlanmadıysa saatsizler gizlenmez
       if (F.onlySyl && !s.syl) return false;
@@ -1603,11 +1650,11 @@ function renderPlanner(view, _arg, _q, m) {
       if (F.camps.size && !campsOf(s.meetings.map(m => m.r)).some(c => F.camps.has(c))) return false;
       if (F.level && s._lvl !== F.level) return false;
       if (F.pref.length && !exactQ && !F.pref.some(p => s.id.replace(" ", "").toUpperCase().startsWith(p))) return false;
-      if (q.length && !q.every(w => s._hay.includes(w))) return false;
+      if (q.length && !q.every(w => s._hay.includes(w)) && !dOrder.has(s.prefix)) return false;
       if (!matchTime(s)) return false;
       if (occ && !plan().items.some(i => i.id === s.id) && conflictsWith(s.meetings, s.id, occ).size) return false;
       return true;
-    }).sort((x, y) => rank(x) - rank(y));
+    }).sort((x, y) => (dOrder.get(x.prefix) ?? 1e9) - (dOrder.get(y.prefix) ?? 1e9) || rank(x) - rank(y));
   }
 
   // "Bölümün programını gör": bölüm kodu kutusunda tek bir bölüm varsa ve o bölümün müfredatı varsa
