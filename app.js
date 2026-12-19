@@ -2584,7 +2584,8 @@ function renderGpa(view) {
   document.title = 'GPA hesaplayıcı · BOUN Intelligence';
   // taken: transkriptte notu henüz girilmemiş olup "Bu dönem"e aktarılmış ders kodları (aynı transkriptte bir kez aktarılır;
   // kullanıcı sonra silerse geri gelmez). Yeni transkript okununca sıfırlanır.
-  let st = { txt: '', edits: {}, future: [], target: '', taken: [] };
+  let st = { txt: '', edits: {}, future: [], target: '', taken: [], currProg: '', currPick: null };   // currProg/currPick: bölüm programından ekleme kutusunun seçimi
+  let currNote = '';   // "6 dönem, 36 ders eklendi": sadece bu ziyarette görünür, kaydedilmez
   // Eski sürümün kaydı ('bi-gno') okunmaz ve silinir; yeni kayıt 'bi-gno-v2'. Kayıt yoksa uydurma notlu örnek görünür.
   try { localStorage.removeItem('bi-gno'); } catch {}
   try { st = { ...st, ...JSON.parse(store.get('bi-gno-v2') || '{}') }; } catch {}
@@ -2657,17 +2658,46 @@ function renderGpa(view) {
     let Cs = 0; { const fm = new Map(); st.future.forEach((fs, fi) => fs.rows.forEach((x, ri) => { if (x.grade in GP && x.credit) fm.set(keyOf(x, fi, ri), x.credit); })); for (const c of fm.values()) Cs += c; }
     const endGpa = plan.at(-1)?.gpa ?? null;
     const semLabel = i => i === 0 ? `Bu dönem${curTerm ? ` · ${curTerm}` : ''}` : i === 1 ? 'Sonraki dönem' : `${i} dönem sonra`;
-    // Hazır bölüm programı: tek açılır liste, program > dönem; seçince o dönemin bütün dersleri eklenir.
-    const currSel = fs => {
-      const sel = h('select', { class: 'gsel gcurr', onchange: e => {
-        const [prog, no] = e.target.value.split('|'); e.target.value = '';
-        const semx = (DATA.curr?.[prog] ?? []).find(x => String(x[0]) === no);
-        for (const [code, name, cr] of semx?.[1] ?? []) if (!code || !fs.rows.some(x => x.code === code)) fs.rows.push({ code, name: code ? '' : name, credit: cr || credOf(code), grade: 'BB' });
+    // Bölüm programından ekle: bölüm seçilir, dönemler kutucukla işaretlenir, işaretlenen her dönem ayrı bir dönem kartı olarak
+    // sırayla eklenir (ilk kart boşsa ilk dönem ona yazılır). Varsayılan işaret: transkriptteki dönem sayısından sonrası, yani mezuniyete kadar.
+    // Transkriptte ya da önceki kartlarda zaten olan dersler tekrar eklenmez; seçmeliler (kodsuz satırlar) her zaman eklenir.
+    const currBox = () => {
+      const progs = Object.keys(DATA.curr ?? {}).sort((a, b) => a.localeCompare(b, 'tr'));
+      if (!progs.length) return null;
+      if (st.currProg && !DATA.curr[st.currProg]) st.currProg = '';
+      const ps = st.currProg ? DATA.curr[st.currProg] : [];
+      const nos = ps.map(x => x[0]);
+      if (st.currProg && !(Array.isArray(st.currPick) && st.currPick.every(n => nos.includes(n)))) st.currPick = nos.filter(n => n > sems.length);
+      const pick = new Set(st.currPick ?? []);
+      const msg = h('span', { class: 'muted gcmsg' });
+      const addBtn = h('button', { class: 'btn small primary', type: 'button', disabled: !pick.size, onclick: () => {
+        const order = nos.filter(n => pick.has(n)); let skipped = 0, added = 0;
+        const have = new Set([...run.best.keys()].filter(k => !k.startsWith('#')));
+        order.forEach((no, k) => {
+          const fs = k === 0 && st.future.length && !st.future.at(-1).rows.length ? st.future.at(-1) : (st.future.push({ rows: [] }), st.future.at(-1));
+          for (const [code, name, cr] of ps.find(x => x[0] === no)?.[1] ?? []) {
+            if (code && (have.has(code) || st.future.some(f => f.rows.some(x => x.code === code)))) { skipped++; continue; }
+            fs.rows.push({ code, name: code ? '' : name, credit: cr || credOf(code), grade: 'BB' }); added++;
+          }
+        });
+        currNote = `${order.length} dönem, ${added} ders eklendi` + (skipped ? ` · ${skipped} ders transkriptinde ya da önceki dönemlerde olduğu için eklenmedi` : '');
         save(); draw();
-      } }, h('option', { value: '' }, 'Hazır bölüm programı ekle…'),
-        Object.keys(DATA.curr ?? {}).sort((a, b) => a.localeCompare(b, 'tr')).map(prog => h('optgroup', { label: prog },
-          DATA.curr[prog].map(([no, cs]) => h('option', { value: `${prog}|${no}` }, `${no}. dönem · ${cs.length} ders · ${cs.reduce((t, c) => t + c[2], 0)} kredi`)))));
-      return Object.keys(DATA.curr ?? {}).length ? sel : null;
+      } }, 'Seçili dönemleri ekle');
+      const sync = () => { st.currPick = nos.filter(n => pick.has(n)); addBtn.disabled = !pick.size; save(); };
+      return h('article', { class: 'card gcurrbox' },
+        h('div', { class: 'gch' }, h('b', null, 'Bölüm programından ekle'),
+          h('span', { class: 'muted' }, 'Bölümünü seç, eklemek istediğin dönemleri işaretle. Her dönem ayrı bir kart olur, mezuniyete kadar planlayabilirsin.')),
+        h('div', { class: 'gcrow' },
+          h('select', { class: 'gsel gcurr', 'aria-label': 'Bölüm', onchange: e => { st.currProg = e.target.value; st.currPick = null; currNote = ''; save(); draw(); } },
+            h('option', { value: '' }, 'Bölümünü seç…'), progs.map(pg => h('option', { value: pg, selected: pg === st.currProg }, pg))),
+          st.currProg ? h('div', { class: 'gcsems', role: 'group', 'aria-label': 'Dönemler' }, ps.map(([no, cs]) =>
+            h('label', { class: 'gcsem', title: `${cs.length} ders · ${cs.reduce((t, c) => t + c[2], 0)} kredi` },
+              h('input', { type: 'checkbox', checked: pick.has(no), onchange: e => { e.target.checked ? pick.add(no) : pick.delete(no); sync(); } }), `${no}`))) : null,
+          st.currProg ? h('button', { class: 'btn small', type: 'button', onclick: () => {
+            const all = nos.every(n => pick.has(n)); pick.clear(); if (!all) nos.forEach(n => pick.add(n));
+            for (const cb of document.querySelectorAll('.gcsem input')) cb.checked = !all; sync(); } }, 'Tümü') : null,
+          st.currProg ? addBtn : null),
+        currNote ? h('div', { class: 'muted gcmsg' }, currNote) : msg);
     };
     const pullPlan = fs => {
       const got = [];
@@ -2692,6 +2722,7 @@ function renderGpa(view) {
         endGpa != null ? h('div', null, h('b', null, f2(endGpa)), h('span', null, st.future.length > 1 ? 'planın sonunda' : 'bu dönemle')) : null) : null,
       // ---- Bu dönem ve sonraki dönemler
       h('h2', { class: 'sec' }, 'Bu dönem ve sonrası', h('small', null, 'alacağın dersler ve beklediğin notlar')),
+      currBox(),
       (st.future.length ? st.future : [{ rows: [] }]).map((fs, fi) => {
         if (!st.future.length) st.future.push(fs);
         const r = plan[fi] ?? {};
@@ -2705,10 +2736,9 @@ function renderGpa(view) {
             gradeSel(x.grade, g => { x.grade = g; save(); draw(); }, x.open || !x.grade),
             prevHas(fi, x.code) ? h('span', { class: 'muted gnote' }, 'tekrar: eski notun yerine geçer')
               : h('span', { class: 'gnote muted' }, !x.code ? 'seçmeli' : x.open && !(x.grade in GP) ? 'transkriptten · beklediğin notu seç' : ''),
-            h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sil', onclick: () => { fs.rows.splice(i, 1); save(); draw(); } }, '×')))) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders ekle, hazır bölüm programı seç ya da planlayıcıdaki planını getir.'),
+            h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sil', onclick: () => { fs.rows.splice(i, 1); save(); draw(); } }, '×')))) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders ekle, yukarıdan bölüm programını seç ya da planlayıcıdaki planını getir.'),
           h('div', { class: 'gbtns' },
             h('button', { class: 'btn small', type: 'button', onclick: () => { fs.rows.push({ code: '', credit: 0, grade: 'BB' }); save(); draw(); } }, '+ Ders ekle'),
-            currSel(fs),
             fi === 0 ? h('button', { class: 'btn small', type: 'button', onclick: () => pullPlan(fs) }, 'Planımdaki dersleri getir') : null,
             fs.rows.length ? h('button', { class: 'btn small', type: 'button', onclick: () => { fs.rows = []; save(); draw(); } }, 'Temizle') : null),
           r.credits ? h('div', { class: 'gres' },

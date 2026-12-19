@@ -941,6 +941,18 @@
   .gcurr { max-width: 260px; }
   .gaddsem { display: block; width: 100%; margin: 4px 0 18px; padding: 12px; border: 1.5px dashed var(--line2); border-radius: var(--r); background: transparent; color: var(--primary); font: 700 14px var(--sans); cursor: pointer; }
   .gaddsem:hover { border-color: var(--primary); background: var(--primary-soft); }
+  .gcurrbox { display: grid; gap: 10px; margin-bottom: 12px; }
+  .gcurrbox .gch { display: grid; gap: 2px; }
+  .gcurrbox .gch .muted { font-size: 12.5px; }
+  .gcrow { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+  .gcrow .gcurr { width: 320px; max-width: 100%; }
+  @media (max-width: 640px) { .gcrow .gcurr { width: 100%; } }
+  .gcsems { display: flex; flex-wrap: wrap; gap: 6px; }
+  .gcsem { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 8px; border: 1px solid var(--line); border-radius: 999px; font: 700 13px var(--sans); cursor: pointer; user-select: none; }
+  .gcsem:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+  .gcsem input { accent-color: var(--primary); margin: 0; }
+  .gcmsg { font-size: 12.5px; }
+  .gcmsg:empty { display: none; }
   article.gtarget { margin-bottom: 18px; }
   .gnota::placeholder { color: var(--faint); opacity: 1; }
   .gok { color: var(--free); font-size: 12px; font-weight: 700; } .gwarn { color: var(--amber); font-size: 12px; font-weight: 700; }
@@ -1453,6 +1465,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=acf84e47a0"></script>
+<script src="app.js?v=cbab6a7471"></script>
 </body>
 </html>
