@@ -255,15 +255,27 @@ function allCourses() {
 const termTags = terms => TERMS.length > 1 ? terms.map(t => h('span', { class: `termtag tt${String(t).at(-1)}`, title: t }, TERM_NAME(t))) : null;
 // Üst aramada geçmiş dönemlerin hocaları da çıksın: arşiv (veri/hocalar.json) ilk aramada iner, gelince index yeniden kurulur.
 let HOCA_ARCH = null;
+// Aynı şekilde bu yıl açılmayan dersler (veri/dersindex.json: kod -> [ad, en son açıldığı dönem; -1 = 2019-20'den beri açılmadı, sadece katalogda]).
+let COURSE_ARCH = null;
+const courseArchFile = () => veri('dersindex.json');
+const archCourseSub = (ca, b) => { const [n, i] = ca.c[b];
+  return `${titleCase(n)} · ${i >= 0 ? `bu yıl açılmıyor · en son ${termLabel(ca.terms[i])}` : "katalogda var · 2019-20'den beri açılmadı"}`; };
+function loadCourseArch(then) {
+  if (COURSE_ARCH) return;
+  COURSE_ARCH = {}; courseArchFile().then(ca => { if (ca?.c) { COURSE_ARCH = ca; then?.(); } });
+}
 function searchIndex(m) {
-  if (m.index && m.indexArch === !!HOCA_ARCH?.p) return m.index;
-  m.indexArch = !!HOCA_ARCH?.p;
+  const arch = `${!!HOCA_ARCH?.p}${!!COURSE_ARCH?.c}`;
+  if (m.index && m.indexArch === arch) return m.index;
+  m.indexArch = arch;
   const e = [];
   for (const r of m.rooms) e.push({ type: 'Derslik', label: r, sub: ROOM_NAMES[r] ?? BUILDINGS[code(r)]?.[0] ?? campusOf(r), href: `#/derslik/${enc(r)}` });
   m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: DATA.offices[n] ? officeText(DATA.offices[n]) : (m.deptOf.get(i)?.[0] ?? ''), href: `#/hoca/${enc(n)}` }));
   if (HOCA_ARCH?.p) for (const n of Object.keys(HOCA_ARCH.p)) if (!m.pidx.has(n))
     e.push({ type: 'Hoca', label: n, sub: `Bu dönem ders vermiyor · en son ${lastTaught(HOCA_ARCH, n)}`, href: `#/hoca/${enc(n)}`, past: true });
   for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: titleCase(c.title) + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
+  if (COURSE_ARCH?.c) { const ac = allCourses(); for (const b of Object.keys(COURSE_ARCH.c)) if (!ac.has(b))
+    e.push({ type: 'Ders', label: b, sub: archCourseSub(COURSE_ARCH, b), href: `#/ders/${enc(b)}`, past: true }); }
   for (const x of e) { x.f = fold(`${x.label} ${x.sub}`); x.fl = fold(x.label); x.sq = squash(x.label); }
   return m.index = e;
 }
@@ -400,6 +412,7 @@ function closePop() { pop.hidden = true; }
 function renderPop() {
   if (pageSearch) { closePop(); return pageSearch(q.value); }
   if (!HOCA_ARCH && q.value.trim()) { HOCA_ARCH = {}; hocaFile().then(hf => { if (hf?.p) { HOCA_ARCH = hf; if (q.value.trim() && !pageSearch) renderPop(); } }); }
+  if (q.value.trim()) loadCourseArch(() => { if (q.value.trim() && !pageSearch) renderPop(); });
   const groups = state.term ? search(q.value, model()) : [];
   pop.replaceChildren();
   if (!q.value.trim()) return closePop();
@@ -1235,15 +1248,22 @@ function renderCourseIndex(view, m, missing) {
     // Kodu yazılanla başlayanlar önce, sonra kodunda geçenler, sonra adında geçenler; kodlar karakter karakter (101 < 48S).
     const rk = b => !sq ? 0 : squash(b).startsWith(sq) ? 0 : squash(b).includes(sq) ? 1 : 2;
     list.sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en'));
+    // Arama yazılıysa bu yıl açılmayan dersler de (arşiv listesi ilk aramada iner): ayrı başlık altında
+    if (f) loadCourseArch(draw);
+    const arch = f && COURSE_ARCH?.c ? Object.keys(COURSE_ARCH.c).filter(b => !AC.has(b) && (!pre || b.split(' ')[0] === pre)
+      && (squash(b).includes(sq) || f.split(/\s+/).every(t => fold(`${b} ${COURSE_ARCH.c[b][0]}`).includes(t)))).sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en')) : [];
     out.replaceChildren(); add(out,
-      (f || pre) && !list.length ? emptyState('Bu isimde bir ders bulunamadı', 'Dersin kodunu doğru yazdığına emin misin?') : null,
+      (f || pre) && !list.length && !arch.length ? emptyState('Bu isimde bir ders bulunamadı', 'Dersin kodunu doğru yazdığına emin misin?') : null,
       (f || pre) && !list.length ? null : f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
       (f || pre) && list.length ? h('div', { class: 'list' }, list.slice(0, 200).map(b => {
         const terms = AC.get(b).terms, mm = model(terms.includes(state.term) ? state.term : terms[0]);
         const secs = mm.sections.get(b), [t, cr, ex] = mm.t.courses[secs[0]];
         const hasSyl = secs.some(c => mm.t.syl?.[c]);
         return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(t)), termTags(terms), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} section${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
-      })) : null);
+      })) : null,
+      arch.length ? [h('h2', { class: 'sec' }, 'Bu yıl açılmayan dersler', h('small', null, `${arch.length} ders · geçmiş dönemler ve bölüm katalogları`)),
+        h('div', { class: 'list' }, arch.slice(0, 100).map(b => h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b),
+          h('span', { class: 'v' }, titleCase(COURSE_ARCH.c[b][0])), h('span', { class: 'x' }, archCourseSub(COURSE_ARCH, b).split(' · ').slice(1).join(' · ')))))] : null);
     // Yaklaşan finaller (bölüm seçiliyse o bölümün)
     const soon = [...m.sections.keys()].filter(b => !pre || b.startsWith(pre + ' ')).map(b => [b, examInfo(m.t.courses[m.sections.get(b)[0]][2])])
       .filter(([, x]) => x && x.days >= 0 && x.days <= 21).sort((x, y) => x[1].days - y[1].days || collator.compare(x[0], y[0]));

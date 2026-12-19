@@ -742,6 +742,14 @@ def write_history(vdir, terms, titles, desc, current, syl=None):
     ti = {t: i for i, t in enumerate(tl)}  # hocalar.json'da dönemler bu listedeki sırayla (0 = en yeni)
     hoc = {'terms': tl, 'p': {n: [[b] + [ti[t] for t in ts] for b, ts in sorted(v.items())] for n, v in sorted(rev.items())}}
     (vdir / 'hocalar.json').write_text(json.dumps(hoc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    # Aramada bu yıl açılmayan dersler de çıksın: kod -> [ad, en son açıldığı dönemin sırası (-1 = 2019-20'den beri açılmadı, sadece katalogda)]
+    idx = {}
+    for dp, obj in depts.items():
+        for b, e in obj.items():
+            name = e.get('n') or (e.get('d') or [''])[0]
+            if name:
+                idx[b] = [name, ti.get(e['h'][0][0], -1) if e.get('h') else -1]
+    (vdir / 'dersindex.json').write_text(json.dumps({'terms': tl, 'c': dict(sorted(idx.items()))}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     import hashlib
     h = hashlib.sha1()
     for f in sorted(vdir.rglob('*.json')):
