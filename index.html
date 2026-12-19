@@ -371,7 +371,6 @@
     .ref .rdays { grid-template-columns: repeat(6, 1fr); }
     .ref .rrow { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
     .ref .rrow select { width: 100%; }
-    .ref .go { grid-column: 1 / -1; width: 100%; margin-left: 0; }
     .ref .lg { display: none; } .ref .sm { display: inline; }
     /* Haftalık tablo: satırlar gün, sütunlar saat; gün sütunu solda sabit, saatler yana kayar */
     .scroller { overflow-x: auto; margin: 0; padding: 0 0 4px; overscroll-behavior-x: contain; }
@@ -1217,6 +1216,10 @@
   .planner .pmenu button:hover:not(:disabled), .planner .pmenu button:focus-visible { background: var(--primary-soft); }
   .planner .pmenu button.danger { color: var(--hot, #c0392b); }
   .planner .pmenu button:disabled { opacity: .45; cursor: default; }
+  /* Boş derslik: telefonda filtrelerin dibindeki sonuç sayısı (dokununca sonuçlara iner); bilgisayarda sonuçlar zaten görünür */
+  .ref .rjump { display: none; width: 100%; margin-top: 1.25rem; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--free-soft, var(--panel2)); color: var(--text); font: 700 14px var(--sans); cursor: pointer; }
+  @media (max-width: 640px) { .ref .rjump { display: flex; } }
   /* Planlayıcı: "Tüm filtreler" menüsü */
   .planner .left { position: relative; }
   .planner .fmore { position: relative; }
@@ -1444,6 +1447,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=ec6eb1adae"></script>
+<script src="app.js?v=138bfc8ed1"></script>
 </body>
 </html>

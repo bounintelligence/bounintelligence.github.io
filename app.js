@@ -507,9 +507,9 @@ document.addEventListener('keydown', e => {
 // Görünüm: Boş derslik (saate göre)
 // =====================================================================
 function renderFree(view, _arg, qs, m) {
-  // Filtreler bos-derslik.pages.dev ile aynı: GÜN, KAMPÜS, BAŞLANGIÇ, BİTİŞ ve "Boş derslikleri göster".
-  // Tek gün seçilir (başka güne dokununca seçim o güne geçer, saatler korunur).
-  // Seçimler düğmeye basınca uygulanır. Bitiş, başlangıçtan önce seçilirse başlangıç ona çekilir.
+  // Filtreler: GÜN, KAMPÜS, BAŞLANGIÇ, BİTİŞ. Tek gün seçilir (başka güne dokununca seçim o güne geçer, saatler korunur).
+  // Her seçim sonuçları anında günceller (düğme yok, sayfa kaymaz). Bitiş, başlangıçtan önce seçilirse başlangıç ona çekilir.
+  // Telefonda sonuçlar filtrelerin altında kaldığı için filtrelerin dibinde "183 boş derslik ↓" satırı: sayı her seçimde değişir, dokununca sonuçlara iner.
   const now = nowIST();
   const clampSlot = s => SLOTS.includes(s) ? s : s < SLOTS[0] ? SLOTS[0] : s > SLOTS.at(-1) ? SLOTS.at(-1) : SLOTS.find(x => x > s);
   const present = CAMPUS_ORDER.filter(c => m.rooms.some(r => campusOf(r) === c));
@@ -533,18 +533,20 @@ function renderFree(view, _arg, qs, m) {
     present.map(c => h('button', { type: 'button', 'data-v': c, onclick: () => {
       st.k = st.k.includes(c) ? st.k.filter(x => x !== c) : [...st.k, c];
       press(camps, v => st.k.includes(v));
+      show();
     } }, c)));
   const fromSel = h('select', { id: 'from' }, SLOTS.map(s => h('option', { value: s }, start(s))));
   const toSel = h('select', { id: 'to' }, SLOTS.map(s => h('option', { value: s }, end(s))));
-  fromSel.onchange = () => { const c = cur(); c.a = +fromSel.value; if (c.b < c.a) c.b = c.a; drawDays(); };
-  toSel.onchange = () => { const c = cur(); c.b = +toSel.value; if (c.a > c.b) c.a = c.b; drawDays(); };
+  fromSel.onchange = () => { const c = cur(); c.a = +fromSel.value; if (c.b < c.a) c.b = c.a; show(); };
+  toSel.onchange = () => { const c = cur(); c.b = +toSel.value; if (c.a > c.b) c.a = c.b; show(); };
   const selLine = h('div', { class: 'rsel' });
+  const jump = h('button', { class: 'rjump', type: 'button', onclick: () => count.scrollIntoView({ behavior: 'smooth', block: 'start' }) });
 
   // Tek gün: dokunulan gün seçilir, saat aralığı aynı kalır.
   function pickDay(d) {
     const c = cur();
     st.sel = [{ d, a: c.a, b: c.b }]; st.act = d;
-    drawDays();
+    show();
   }
   function drawDays() {
     for (const b of days.children) {
@@ -565,14 +567,13 @@ function renderFree(view, _arg, qs, m) {
     h('span', { class: 'rlegend', style: 'margin-top:1.5rem' }, 'KAMPÜS'), camps,
     h('div', { class: 'rrow' },
       h('div', { class: 'rfield' }, h('label', { class: 'rlegend', for: 'from' }, 'BAŞLANGIÇ'), fromSel),
-      h('div', { class: 'rfield' }, h('label', { class: 'rlegend', for: 'to' }, 'BİTİŞ'), toSel),
-      h('button', { class: 'go', type: 'button', onclick: () => show(true) }, 'Boş derslikleri göster')),
-    selLine);
+      h('div', { class: 'rfield' }, h('label', { class: 'rlegend', for: 'to' }, 'BİTİŞ'), toSel)),
+    selLine, jump);
   const count = h('p', { class: 'count', 'aria-live': 'polite' });
   const results = h('div', { class: 'grid-cards' });
   add(view, card, count, results);
 
-  function show(scroll) {
+  function show() {
     if (!st.k.length) st.k = [...present];
     press(camps, v => st.k.includes(v));
     drawDays();
@@ -614,7 +615,7 @@ function renderFree(view, _arg, qs, m) {
     const p = new URLSearchParams({ s: list.map(x => `${x.d}-${x.a}-${x.b}`).join('_') });
     if (st.k.length !== present.length) p.set('k', st.k.join(','));
     go(`#/bos?${p}`, true);
-    if (scroll) count.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    jump.textContent = `${free.length} boş derslik ↓`;
   }
   show();
 }
