@@ -567,7 +567,34 @@ def scan_history_term(term, workers=4):
 
 
 # Ders kodu bazı bölümlerde karışık harfle yazılıyor ("ChE 110"): harf kısmı büyük-küçük harf duyarsız, sonra büyütülür.
-DESC_HEAD = re.compile(r'^([A-Za-z]{2,5})\s?(\d{2,3}[A-Za-z0-9]?)\s+(.+?)\s*\((\d+\s*\+\s*\d+\s*\+\s*\d+)\)\s*(\d+(?:[.,]\d+)?)?\s*(?:ECTS\s*(\d+(?:[.,]\d+)?))?\s*$')
+# Yazım farkları da kabul edilir: "( 3+0+0 )", "ECTS: 4", "3 / ECTS: 7", "AKTS 8", "0 Pass/Fail ECTS 3".
+_HEAD = (r'([A-Za-z]{2,5})\s?(\d{2,3}[A-Za-z0-9]?)\s+(.+?)\s*\(\s*(\d+\s*\+\s*\d+\s*\+\s*\d+)\s*\)\s*(\d+(?:[.,]\d+)?)?'
+         r'\s*(?:Pass\s*/\s*Fail|P\s*/\s*F|Non-?credit)?\s*(?:/\s*)?(?:(?:ECTS|AKTS)\s*:?\s*(\d+(?:[.,]\d+)?))?'
+         r'(?:\s*(?:Pass\s*/\s*Fail|P\s*/\s*F|Non-?credit))?')
+DESC_HEAD = re.compile('^' + _HEAD + r'\s*$')
+# Bazı sayfalarda başlık satır başında değil, önceki dersin paragrafının içinde ("... English. FLED 316 Varieties of English
+# (3+0+0) 3 ECTS: 4 (İngilizcenin Türleri) Development ..."). Böyle başlıklar ayrı satıra alınır, yoksa açıklama bir önceki
+# derse yapışır ve bu dersin açıklaması kaybolur. Ön koşul cümlesindeki ders adı ("Prerequisite: CMPE 150 ... (3+0+2)") bölünmez.
+_HEAD_INLINE = re.compile(r'(?<![A-Za-z0-9])' + _HEAD.replace('(.+?)', r'([A-ZÇĞİÖŞÜ][^()\n]{1,160}?)', 1))
+
+
+def split_inline_heads(line):
+    out, rest = [], line
+    while True:
+        m = next((m for m in _HEAD_INLINE.finditer(rest)
+                  if (m.start() == 0 or rest[:m.start()].rstrip()[-1:] in '.;:!?)]"”')
+                  and not re.search(r'(?i)(pre-?requisites?|co-?requisites?|ön\s*koşul|önkoşul)\W*$', rest[max(0, m.start() - 40):m.start()].rstrip(' .,;:'))
+                  and m.end() - m.start() < 220), None)
+        if not m:
+            out.append(rest)
+            return [x for x in (y.strip() for y in out) if x]
+        if m.start():
+            out.append(rest[:m.start()])
+        out.append(rest[m.start():m.end()])
+        rest = rest[m.end():].lstrip()
+        tm = re.match(r'\([^()]{2,120}\)', rest)   # başlığın hemen arkasındaki Türkçe ad: "(İngilizcenin Türleri)"
+        if tm:
+            out.append(tm.group(0)); rest = rest[tm.end():].lstrip()
 
 
 def parse_desc(page):
@@ -578,7 +605,8 @@ def parse_desc(page):
     page = re.sub(r'<!--.*?-->', '', page, flags=re.S)
     for m in re.finditer(r'accordion-title[^>]*>\s*(?:COURSES? DESCRIPTIONS?|DERS TANIMLARI)[^<]*</a>.*?<dd[^>]*>(.*?)</dd>', page, re.S | re.I):
         x = re.sub(r'(?i)<br\s*/?>|</p>|</li>|</h\d>|</div>', '\n', m.group(1))
-        lines = [re.sub(r'\s+', ' ', l).strip() for l in H.unescape(re.sub(r'<[^>]+>', '', x)).replace('\xa0', ' ').split('\n')]
+        lines = [p for l in H.unescape(re.sub(r'<[^>]+>', '', x)).replace('\xa0', ' ').split('\n')
+                 for p in (split_inline_heads(re.sub(r'\s+', ' ', l).strip()) or [''])]
         cur = None
         for l in lines:
             hm = DESC_HEAD.match(l)
@@ -587,9 +615,26 @@ def parse_desc(page):
                 continue
             if not cur or not l:
                 continue
-            if not cur[1] and not cur[5] and re.fullmatch(r'\(.+\)', l):
-                cur[1] = l[1:-1].strip()
-                continue
+            if not cur[5]:
+                # Başlığın arkasında ayrı satıra düşmüş ekler: "Pass / Fail", "(Pass/Fail)", "(ECTS 5)", "ECTS 5"
+                while True:
+                    em = re.match(r'(?i)\(?\s*(?:pass\s*/\s*fail|p\s*/\s*f|non-?credit)\s*\)?\s*', l) \
+                        or re.match(r'(?i)\(?\s*/?\s*(?:ects|akts)\s*:?\s*(\d+(?:[.,]\d+)?)\s*\)?\s*', l)
+                    if not em or not em.group(0).strip():
+                        break
+                    if em.lastindex and not cur[4]:
+                        cur[4] = em.group(1)
+                    l = l[em.end():]
+                if not l:
+                    continue
+            # Türkçe ad başlığın altında parantez içinde (içinde bir parantez daha olabilir: "(Akıllı Ulaşım Sistemlerine (AUS) Giriş)");
+            # bazen açıklamayla aynı satırda: "(Psikodilbilimin Temelleri) Introduction ..."
+            tm = re.match(r'\(((?:[^()]|\([^()]*\)){2,160})\)\s*(.*)', l) if not cur[1] and not cur[5] else None
+            if tm:
+                cur[1] = tm.group(1).strip()
+                if not tm.group(2):
+                    continue
+                l = tm.group(2)
             pm = re.match(r'(?i)pre-?requisites?\s*:?\s*(.*)', l)
             if pm:
                 cur[6] = pm.group(1).strip().rstrip('.')
@@ -810,8 +855,8 @@ def parse_curriculum(page):
         for r in rows[1:]:
             if len(r) < 3 or r[0].upper().startswith(('TOPLAM', 'TOTAL')):
                 continue
-            # Kredi toplamı satırı: kodu ve adı yok ya da adı sadece sayı ("17")
-            if not r[0].strip() and (not r[1].strip() or re.fullmatch(r'[\d.,\s]+', r[1])):
+            # Kredi toplamı satırı: kodu ve adı yok ya da adı sadece sayı ("17", "18/19")
+            if not r[0].strip() and (not r[1].strip() or re.fullmatch(r'[\d.,/\s]+', r[1])):   # "17", "18/19"
                 continue
             cr = re.match(r'^(\d+(?:[.,]\d+)?)', r[2] or '')
             code = re.sub(r'\s+', ' ', r[0].replace('*', '')).strip()
@@ -839,6 +884,24 @@ def parse_curriculum(page):
             name = f'{name} ({k}. seçenek)'
         named[name] = sems
     return list(named.items())
+
+
+def clean_curricula(curr, terms):
+    """Müfredattaki iki kaynak hatası: kodu olmayan ve adı sadece kredi toplamı olan satırlar ("18/19") atılır; kredi sütunu
+    olmayan programlarda (bütün dersleri 0, ör. Hukuk) kredi registration'daki dersin kredisinden doldurulur."""
+    cr = {}
+    for t in terms.values():
+        for sec, c in t.get('courses', {}).items():
+            k = sec.split('.')[0]
+            if k not in cr and c[1] and re.fullmatch(r'\d+(?:\.\d+)?', str(c[1])):
+                cr[k] = float(c[1])
+    out = {}
+    for name, sems in curr.items():
+        sems = [[no, [r for r in rows if r[0] or not re.fullmatch(r'[\d.,/\s]+', r[1] or '')]] for no, rows in sems]
+        if all(r[2] == 0 for _, rows in sems for r in rows):
+            sems = [[no, [[r[0], r[1], cr.get(r[0], 0)] for r in rows]] for no, rows in sems]
+        out[name] = sems
+    return out
 
 
 def fetch_curricula(delay=0.6):
@@ -2002,7 +2065,7 @@ def main(argv=None):
         'ring': ring,
         'req': reqs,
         'apply': apply_,
-        'curr': curr,
+        'curr': clean_curricula(curr, fresh),
         'hss': hss,  # registration duyurularındaki HSS ders listeleri (PDF başına kodlar + birleşim)
         'yv': yv,  # veri/yemek.json sürümü (yemekhane saatleri ve menü)
         'hv': hv,  # veri/ dosyalarının sürümü: tarayıcı bu dosyaları ?v=hv ile ister, eski önbellek karışmaz
@@ -2127,6 +2190,34 @@ def selftest():
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><!--<strong>CMPE 200 Old Course (3+0+0) 3 ECTS 5</strong><br />'
                    'Old text.<br />--><strong>CMPE 210 New Course (3+0+2) 4 ECTS 5</strong><br />New text.</p></dd>')
     assert list(d) == ['CMPE 210'] and d['CMPE 210'][5] == 'New text.', d
+    # Müfredat: "18/19" toplam satırı atılır; kredi sütunu olmayan programın kredileri registration'dan gelir.
+    cc = clean_curricula({'Ç': [[2, [['TR 106', 'Research', 3.0], ['', '18/19', 32.0], ['', 'Departmental Elective', 3.0]]]],
+                          'Hukuk': [[1, [['LAW 101', 'Hukuka Giriş', 0], ['', 'Seçmeli', 0]]]]},
+                         {'x': {'courses': {'LAW 101.01': ['INTRO', '4', '', 0]}}})
+    assert cc == {'Ç': [[2, [['TR 106', 'Research', 3.0], ['', 'Departmental Elective', 3.0]]]], 'Hukuk': [[1, [['LAW 101', 'Hukuka Giriş', 4.0], ['', 'Seçmeli', 0]]]]}, cc
+    # Paragraf içinde kalan başlıklar ayrılır; yazım farkları kabul edilir; ön koşuldaki ders adı bölünmez.
+    d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><strong>FLED 315 Old English (3+0+0) 3 ECTS 4</strong><br />'
+                   'Teaching English. FLED 316 Varieties of English (3+0+0) 3 ECTS: 4 (İngilizcenin Türleri) Development of varieties. '
+                   'PRED 350 Teaching Geometry (3+0+0 ) 3 ECTS 8 (Geometri Öğretimi) Teaching undefined terms. '
+                   'EQE 579 Graduate Seminar (0+1+0) 0 Pass/Fail ECTS 3 (Lisansüstü Seminer) Seminars. Prerequisite: CMPE 150 Introduction to Computing (3+0+2).</p></dd>')
+    assert list(d) == ['FLED 315', 'FLED 316', 'PRED 350', 'EQE 579'], list(d)
+    assert d['FLED 315'][5] == 'Teaching English.' and d['FLED 316'][1:5] == ['İngilizcenin Türleri', '3+0+0', '3', '4'], d
+    assert d['FLED 316'][5] == 'Development of varieties.' and d['PRED 350'][2:5] == ['3+0+0', '3', '8'], d
+    assert d['EQE 579'][4] == '3' and d['EQE 579'][5].startswith('Seminars. Prerequisite: CMPE 150') and 'CMPE 150' not in d, d
+    d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><strong>INCT 536 Competition and Strategy (3+0+0) 3 / ECTS: 7</strong><br />'
+                   '(Rekabet ve Strateji) An evaluation.<br /><strong>PRED 107 Children (3+0+0) 3 AKTS 8</strong><br />(Çocuk Fizyolojisi)<br />Current status.</p></dd>')
+    assert d['INCT 536'][1:] == ['Rekabet ve Strateji', '3+0+0', '3', '7', 'An evaluation.', ''], d
+    assert d['PRED 107'][1:] == ['Çocuk Fizyolojisi', '3+0+0', '3', '8', 'Current status.', ''], d
+    d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><strong>INCT 590 Term Project I (0+2+0) 0 ECTS 8 Pass/Fail</strong><br />'
+                   '(Dönem Projesi I) Directed research.<br /><strong>AD 594 Industry Project II (0+2+0) 0</strong><br />(Pass/Fail) ECTS 5 (Endüstri Projesi II) Real-life.<br />'
+                   '<strong>CAU 101 Elementary Laz I (3+0+0) 3</strong><br />(ECTS 5)<br />(Başlangıç Düzeyi Lazca) Sound system.<br />'
+                   '<strong>CE 463 Intro to ITS (3+0+0) 3 ECTS 5</strong><br />(Akıllı Ulaşım Sistemlerine (AUS) Giriş) Sensors.<br />'
+                   '<strong>HIST 690 Thesis (0+0+0) 0 ECTS 60</strong><br />Pass / Fail Research.</p></dd>')
+    assert d['INCT 590'][1:] == ['Dönem Projesi I', '0+2+0', '0', '8', 'Directed research.', ''], d
+    assert d['AD 594'][1:] == ['Endüstri Projesi II', '0+2+0', '0', '5', 'Real-life.', ''], d
+    assert d['CAU 101'][1:] == ['Başlangıç Düzeyi Lazca', '3+0+0', '3', '5', 'Sound system.', ''], d
+    assert d['CE 463'][1] == 'Akıllı Ulaşım Sistemlerine (AUS) Giriş' and d['CE 463'][5] == 'Sensors.', d
+    assert d['HIST 690'][5] == 'Research.', d
     assert split_majors('FELSEFE\nSİYASET BİLİMİ & ULUSLARARASI\nİLİŞKİLER\nREHBERLİK VE PSİKOLOJİK\nDANIŞMANLIK') == \
         ['FELSEFE', 'SİYASET BİLİMİ & ULUSLARARASI İLİŞKİLER', 'REHBERLİK VE PSİKOLOJİK DANIŞMANLIK']
     assert tr_title('İKTİSADİ VE İDARİ BİLİMLER FAKÜLTESİ') == 'İktisadi ve İdari Bilimler Fakültesi'

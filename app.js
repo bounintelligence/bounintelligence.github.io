@@ -1381,7 +1381,7 @@ function renderPlanner(view, _arg, _q, m) {
   const plan = () => st.plans.find(p => p.id === st.active) || st.plans[0];
 
   // ---------- Data ----------
-  let DATA = null, SEC = new Map(), LIST = [];
+  let DATA = null, SEC = new Map(), LIST = [], noHours = false;   // noHours: dönemin hiçbir section'ının saati yok (registration henüz yayımlamadı)
   const F = { q: "", pref: [], level: "", cells: new Set(), mode: "any", useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, elig: "", camps: new Set() };
   const F_DEFAULT = { useEx: false, hideConf: false, hideNoTime: true, onlySyl: false, onlyHss: false, noReq: false, elig: "" };
 
@@ -1409,6 +1409,7 @@ function renderPlanner(view, _arg, _q, m) {
     SEC = new Map(d.sections.map(s => [s.id, s]));
     // Ders kodları sabit üç karakter (101, 48S, 58A): sayı gibi değil karakter karakter sıralanır, yoksa 48S 101'in önüne geçer.
     LIST = d.sections.slice().sort((a, b) => a.code.localeCompare(b.code, "en") || a.sec.localeCompare(b.sec, "tr", {numeric:true}));
+    noHours = LIST.length > 0 && !LIST.some(s => s.meetings.length);
     for (const s of LIST) {
       s._hay = [s.disp, s.id, s.id.replace(" ", ""), s.code, s.name, s.instr, ...(s.extras || []).map(e => e.instr)].join(" ").toLocaleLowerCase("tr");
       const num = s.code.slice(s.prefix.length).trim();
@@ -1573,7 +1574,7 @@ function renderPlanner(view, _arg, _q, m) {
     const qq = F.q.toLocaleLowerCase("tr").replace(/\s+/g, "");
     const rank = s => { const c = s.code.replace(/\s+/g, "").toLocaleLowerCase("tr"); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : 2; };
     return LIST.filter(s => {
-      if (F.hideNoTime && !s.meetings.length) return false;
+      if (F.hideNoTime && !noHours && !s.meetings.length) return false;   // saatler hiç yayımlanmadıysa saatsizler gizlenmez
       if (F.onlySyl && !s.syl) return false;
       if (F.onlyHss && !HSS.has(s.code)) return false;
       if (F.noReq && reqPlain(s.code)) return false;
@@ -1646,7 +1647,12 @@ function renderPlanner(view, _arg, _q, m) {
     const inPlan = new Set(plan().items.map(i => i.id));
     const occ = occupancy(null);
     if (previewId && !res.slice(0, shown).some(s => s.id === previewId)) { previewId = null; renderCal(); }
+    // Saati olmayanlar (tez, proje, çevrim içi) gizliyse kaç tane olduğu da yazılır: seçicideki toplamla liste farkı anlaşılsın
+    let hid = 0;
+    if (F.hideNoTime && !noHours) { F.hideNoTime = false; hid = filtered().length - res.length; F.hideNoTime = true; }
     $("resCount").textContent = `${res.length} section bulundu`;
+    $("resCount").title = hid ? `Saati olmayan ${hid} section (tez, proje, çevrim içi) gizli. Göstermek için Tüm filtreler.` : "";
+    if (hid) $("resCount").append(h("span", { class: "muted" }, ` · ${hid} saatsiz gizli`));
     const html = res.slice(0, shown).map(s => {
       const has = inPlan.has(s.id), cand = st.cands.includes(s.code);
       const conf = has ? new Map() : conflictDetail(s.meetings, s.id, occ);
@@ -1930,6 +1936,7 @@ function renderPlanner(view, _arg, _q, m) {
     drafts = []; draftPrev = draftPin = null; draftMsg = ""; draftsShown = 6;
     const cands = st.cands.filter(c => LIST.some(s => s.code === c));
     if (!cands.length) { draftMsg = "Önce sonuç listesindeki ☆ ile aday ders ekle."; return renderDrafts(); }
+    if (noHours) { draftMsg = "Bu dönemin ders saatleri henüz yayımlanmadı, program oluşturulamaz. Saatler gelince tekrar dene."; return renderDrafts(); }
     const keepItems = DOPT.keep ? plan().items.filter(i => SEC.has(i.id) && !cands.includes(SEC.get(i.id).code)) : [];
     const fixedMs = keepItems.flatMap(it => itemMeetings(it));
     const fixedCells = fixedMs.map(m => ({ d: m.d, s: m.s, camps: campsOf([m.r]) }));
@@ -2245,17 +2252,36 @@ function renderPlanner(view, _arg, _q, m) {
     };
     $("focus").onclick = () => setFocus(!isFocus());
     syncFocusButtons();
-    $("planMenu").onclick = () => {
-      const c = prompt(`"${plan().name}" için işlem yaz:\n1 = Kopyasını oluştur\n2 = Yeniden adlandır\n3 = Sil`, "1");
-      if (c === "1") { const p = plan(); const id = "p" + Date.now(); st.plans.push({ id, name: p.name + " (kopya)", items: JSON.parse(JSON.stringify(p.items)) }); st.active = id; }
-      else if (c === "2") { const n = prompt("Yeni ad:", plan().name); if (n) plan().name = n; }
-      else if (c === "3") {
-        if (st.plans.length === 1) { toast("Son plan silinemez. İçini boşaltmak için Planı boşalt'ı kullan.", true); return; }
-        if (!confirm(`"${plan().name}" silinsin mi?`)) return;
+    // Plan işlemleri: düğmenin altında açılan küçük menü (kopyala, yeniden adlandır, sil). Dışarı tıklayınca ya da Esc ile kapanır.
+    const pmenu = h("div", { class: "pmenu", role: "menu", hidden: true },
+      h("button", { type: "button", role: "menuitem", "data-pm": "copy" }, "Kopyasını oluştur"),
+      h("button", { type: "button", role: "menuitem", "data-pm": "rename" }, "Yeniden adlandır"),
+      h("button", { type: "button", role: "menuitem", "data-pm": "delete", class: "danger" }, "Planı sil"));
+    $("planMenu").after(pmenu);
+    const closeMenu = () => { pmenu.hidden = true; $("planMenu").setAttribute("aria-expanded", "false"); };
+    $("planMenu").setAttribute("aria-haspopup", "menu"); $("planMenu").setAttribute("aria-expanded", "false");
+    $("planMenu").onclick = e => {
+      e.stopPropagation();
+      if (!pmenu.hidden) return closeMenu();
+      pmenu.querySelector('[data-pm="delete"]').disabled = st.plans.length === 1;
+      pmenu.querySelector('[data-pm="delete"]').title = st.plans.length === 1 ? "Son plan silinemez. İçini boşaltmak için Planı boşalt'ı kullan." : "";
+      const b = $("planMenu"); pmenu.style.left = Math.max(8, Math.min(b.offsetLeft, b.offsetParent.clientWidth - 216)) + "px"; pmenu.style.top = (b.offsetTop + b.offsetHeight + 6) + "px";
+      pmenu.hidden = false; b.setAttribute("aria-expanded", "true"); pmenu.querySelector("button").focus();
+    };
+    pmenu.onclick = e => {
+      const b = e.target.closest("[data-pm]"); if (!b || b.disabled) return;
+      closeMenu();
+      const c = b.dataset.pm;
+      if (c === "copy") { const p = plan(); const id = "p" + Date.now(); st.plans.push({ id, name: p.name + " (kopya)", items: JSON.parse(JSON.stringify(p.items)) }); st.active = id; }
+      else if (c === "rename") { const n = prompt("Planın yeni adı:", plan().name); if (!n || !n.trim()) return; plan().name = n.trim(); }
+      else if (c === "delete") {
+        if (!confirm(`"${plan().name}" silinsin mi? Bu geri alınamaz.`)) return;
         st.plans = st.plans.filter(p => p.id !== st.active); st.active = st.plans[0].id;
-      } else return;
+      }
       save(); renderAll();
     };
+    document.addEventListener("click", e => { if (!pmenu.hidden && !pmenu.contains(e.target)) closeMenu(); });
+    root.addEventListener("keydown", e => { if (e.key === "Escape" && !pmenu.hidden) { closeMenu(); $("planMenu").focus(); } });
   }
 
   // Bölümüm seçicisi ve açıklaması (kontenjan dosyası gelince dolar)
@@ -2279,6 +2305,7 @@ function renderPlanner(view, _arg, _q, m) {
   {
     const note = $("termnote"), parts = [];
     if (isPast) parts.push(`Geçmiş dönem: o dönemin ders saatleri, derslikleri ve hocaları. Kontenjan linki yok.`);
+    if (noHours) parts.push(`Bu dönemin ders saatleri registration'da henüz yayımlanmadı. Section'lar ve hocaları listede, saatler yayımlanınca bot ekliyor. Takvim ve program oluşturma botu o zamana kadar boş kalır.`);
     if (term.endsWith('-3')) {
       const sp = summerSpan(), len = sp ? ` Takvime göre ${sp[0].slice(0, 4)} yaz okulu ${fmtRange(sp[0], sp[1])} arası, yaklaşık ${Math.round((isoDiff(sp[1], sp[0]) + 1) / 7)} hafta.` : '';
       parts.push(`Yaz okulu kısa sürdüğü için dersler haftada normal dönemin yaklaşık iki katı saat yapılır.${len} Haftalık plan ve sınavlar dersin syllabus'unda.`);
