@@ -630,9 +630,10 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .scorecalc h2 { font-size: 1.35rem; margin: 0 0 6px; }
 .scorecalc .lead { color: var(--muted); font-size: 14px; margin: 0 0 16px; max-width: 70ch; }
 .sc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: grid; gap: 16px; }
-.sc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
-.sc-f { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.sc-f input { font: 600 15px var(--f-body); padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); width: 100%; }
+.sc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; align-items: start; }
+@media (max-width: 600px) { .sc-grid { grid-template-columns: 1fr; } }
+.sc-f { display: grid; gap: 5px; align-content: start; font-size: 13px; font-weight: 600; color: var(--muted); }
+.sc-f input { box-sizing: border-box; height: 42px; font: 600 15px var(--f-body); padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); width: 100%; }
 .sc-f small { font-weight: 500; }
 .sc-seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .sc-seg button { font: 700 13px var(--f-body); padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
@@ -651,22 +652,16 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .scorecalc details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .scorecalc .note a { color: inherit; }
 </style>
-<h2 id="scTitle">Başvuru puanı hesaplayıcı</h2>
-<p class="lead">Erasmus ve Exchange yerleştirmesinde sıralama üniversite puanıyla yapılır: akademik başarı yüzde 50, dil seviyesi yüzde 50, üstüne ek puanlar ve kesintiler. Dil puanı ve ek puan/kesinti tablosu resmi; akademik kısmın iç hesabı resmi olarak yayımlanmadığı için tahmindir.</p>
+<h2 id="scTitle" style="margin-bottom:14px">Başvuru puanı hesaplayıcı</h2>
 <div class="sc-card">
   <div><div class="sc-lbl">Program</div><div class="sc-seg" id="scProg"><button type="button" data-v="erasmus" aria-pressed="true">Erasmus</button><button type="button" data-v="exchange" aria-pressed="false">Exchange</button></div></div>
   <div class="sc-grid">
     <label class="sc-f">Not ortalaman (GNO)<input id="scG" type="number" min="2.5" max="4" step="0.01" placeholder="3.45" inputmode="decimal"></label>
-    <label class="sc-f">Başvuranlar arasındaki en yüksek GNO<input id="scMax" type="number" min="2.5" max="4" step="0.01" value="4.00" inputmode="decimal"><small>Sonuçlar açıklanmadan bilinmez; 4.00 temkinli tahmin</small></label>
+    <label class="sc-f">Başvuranlar arasındaki en yüksek GNO<input id="scMax" type="number" min="2.5" max="4" step="0.01" value="4.00" inputmode="decimal"></label>
+    <label class="sc-f">Bölüm GNO ortalaması (tahmini)<input id="scAvg" type="number" step="0.01" value="3.10" inputmode="decimal"></label>
+    <label class="sc-f">Bölüm standart sapması (tahmini)<input id="scSd" type="number" step="0.01" value="0.35" inputmode="decimal"></label>
   </div>
   <div><div class="sc-lbl">Dil (BUEPT; IELTS/TOEFL denkliği)</div><div class="sc-seg" id="scLang"><button type="button" data-v="100" aria-pressed="false">A · 100</button><button type="button" data-v="96" aria-pressed="false">B · 96</button><button type="button" data-v="92" aria-pressed="true">C / C+ · 92</button></div></div>
-  <details><summary>Bölüm ortalaması (tahmini değerler)</summary>
-    <div class="sc-grid" style="margin-top:10px">
-      <label class="sc-f">Bölüm GNO ortalaması<input id="scAvg" type="number" step="0.01" value="3.10" inputmode="decimal"></label>
-      <label class="sc-f">Standart sapma<input id="scSd" type="number" step="0.01" value="0.35" inputmode="decimal"></label>
-    </div>
-    <p class="note">Bölümünün gerçek değerlerini biliyorsan değiştir; akademik puanın 12,5'lik kısmını bu iki sayı belirliyor.</p>
-  </details>
   <div><div class="sc-lbl">Ek puanlar ve kesintiler</div><div class="sc-checks" id="scAdj"></div></div>
   <div class="sc-warn" id="scWarn" hidden></div>
   <div class="sc-res">
@@ -676,6 +671,8 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
     <div class="tot"><span>Toplam puan</span><b id="scT">–</b></div>
   </div>
 </div>
+<p class="note">Erasmus ve Exchange yerleştirmesinde sıralama üniversite puanıyla yapılır: akademik başarı yüzde 50, dil seviyesi yüzde 50, üstüne ek puanlar ve kesintiler. Dil puanı ve ek puan/kesinti tablosu resmi; akademik kısmın iç hesabı resmi olarak yayımlanmadığı için tahmindir.</p>
+<p class="note">Başvuranlar arasındaki en yüksek GNO sonuçlar açıklanmadan bilinmez; 4,00 temkinli bir tahmin. Bölüm ortalaması ve standart sapma da tahmini: bölümünün gerçek değerlerini biliyorsan değiştir, akademik puanın 12,5'lik kısmını bu iki sayı belirliyor.</p>
 <p class="note">Hesap: akademik = (GNO − 2,50) / (en yüksek GNO − 2,50) × 37,5 + bölüm içi z-puanının (−2 ile 2,5 arası) 0–12,5'e ölçeklenmiş hâli; dil = dil puanı × 0,5. Akademik kısmın bu bölünmesi resmi olarak yayımlanmadı (Uluslararası İlişkiler Ofisi'nin eski "Puan Hesaplama Yöntemi" sayfası kaldırıldı); bilgilendirme toplantılarında anlatılan ve <a href="https://exchange.boun101.com/" target="_blank" rel="noopener">boun101</a>'in kullandığı yöntem. Yüzde 50 / 50 ağırlık, dil puanları (A = 100, B = 96, C = 92) ve ek puan/kesinti tablosu Uluslararası İlişkiler Ofisi'nin <a href="https://web.archive.org/web/20250520220249/https://intl.bogazici.edu.tr/sites/intl.bogazici.edu.tr/files/erasmus_staj_basvuru_ilani_2024_-_ka131_0.pdf" target="_blank" rel="noopener">Erasmus ilanından</a>; Exchange kesintileri <a href="https://intl.bogazici.edu.tr/en/announcements/call-for-online-applications-for-20272028-exc/9839" target="_blank" rel="noopener">2027–28 Exchange duyurusundan</a>. Gerçek puan ancak sonuçlarda belli olur.</p>
 </section></div>
 <script>
