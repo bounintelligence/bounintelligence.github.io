@@ -1195,14 +1195,38 @@ function renderCourse(view, arg, _q, m) {
     (() => {
       const fr = finalsFor(b);
       return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${DATA.finals.term} final programı`)),
-        // Satır: kod.section · hocanın adı soyadı, sonra tarih, saat ve derslik ("IR 101.01 · Fatih Erdoğan · 21 Ara Pzt 15:00–18:00 · BM B4")
-        h('article', { class: 'card section fade' }, h('div', { class: 'flist' }, fr.map(([d, a, e, , who, raw, rooms, tag]) => {
-          const w = finalWho(b, who);
-          return [h('b', { class: 'fcode' }, w.secs.length ? `${b}.${w.secs.join(', ')}` : b),
-            h('div', null, w.name ? [h('span', { class: 'fname', title: w.both ? 'Final programında sadece soyadı yazıyor; bu derste aynı soyadlı birden çok hoca var' : null }, w.name), ' · '] : null, `${fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' })} ${a}–${e} · `,
-              rooms?.length ? rooms.map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (raw || 'derslik açıklanmadı'),
-              tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)];
-        })),
+        // Her section tek satır: kod.section · hoca · final (tarih saat · derslik) · mazeret. Final programında sadece soyadı olduğu için
+        // aynı soyadlı iki hocanın satırları ayrılamaz (AD 213: iki Erdoğan, iki ayrı salon): o section'larda iki derslik "ya da" ile yazılır.
+        h('article', { class: 'card section fade' }, h('div', { class: 'flist' }, (() => {
+          const bySec = new Map(), loose = [];
+          for (const r of fr) {
+            const w = finalWho(b, r[4]);
+            if (!w.secs.length) { loose.push([r, w]); continue; }
+            for (const sc of w.secs) { if (!bySec.has(sc)) bySec.set(sc, { w, rows: [] }); bySec.get(sc).rows.push(r); }
+          }
+          const when = r => `${fmtISO(r[0], { day: 'numeric', month: 'short', weekday: 'short' })} ${r[1]}–${r[2]}`;
+          // Çok derslikli satırlarda ("TÜM NEW HALL" = 21 oda) registration'daki kısa yazım gösterilir, odalar üstüne gelince görünür
+          const place = r => r[6]?.length > 6 && r[5] ? h('span', { title: r[6].join(', ') }, titleCase(r[5]))
+            : r[6]?.length ? r[6].map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (r[5] || 'derslik açıklanmadı');
+          // Aynı türdeki satırlar (final ya da mazeret): aynı saatteyse derslikler "ya da" ile birleşir, farklı saatteyse saatler de yazılır
+          const part = rows => {
+            if (!rows.length) return null;
+            const sameTime = rows.every(r => when(r) === when(rows[0]));
+            return sameTime ? [when(rows[0]), ' · ', rows.map((r, i) => [i ? h('span', { class: 'muted' }, ' ya da ') : null, place(r)])]
+              : rows.map((r, i) => [i ? h('span', { class: 'muted' }, ' ya da ') : null, when(r), ' · ', place(r)]);
+          };
+          const line = (code, w, rows) => {
+            const fin = rows.filter(r => !r[7]), mz = rows.filter(r => r[7]);
+            return [h('b', { class: 'fcode' }, code),
+              h('div', null, w.name ? [h('span', { class: 'fname', title: w.both ? 'Final programında sadece soyadı yazıyor; bu derste aynı soyadlı birden çok hoca var, salonları ayırt edilemiyor' : null }, w.name), ' · '] : null,
+                part(fin) ?? h('span', { class: 'muted' }, 'final programında yok'),
+                mz.length ? [h('span', { class: 'muted' }, ' · Mazeret: '), part(mz)] : null)];
+          };
+          const order = [...bySec.keys()].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
+          return [...order.map(sc => { const { w, rows } = bySec.get(sc);
+              return line(`${b}.${sc}`, { ...w, name: w.both ? personName(DATA.terms[DATA.finals.term].people[DATA.terms[DATA.finals.term].courses[`${b}.${sc}`][3]]) : w.name, both: w.both }, rows); }),
+            ...loose.map(([r, w]) => line(b, w, [r]))];
+        })()),
           h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
     })(),
     (() => { const l = notesFor(b); return l.length ? [h('h2', { class: 'sec' }, 'Çıkmış sorular ve ders notları', h('small', null, `${l.length} dosya · ${noteSrcCount(l)}`)), noteLinks(l),
