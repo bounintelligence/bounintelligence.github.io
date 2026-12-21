@@ -1864,9 +1864,11 @@ EXCHANGE_BRIDGE = ('<scr' + 'ipt>\n(function () {\n'
     "  document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href^=\"#\"]'); if (!a || e.defaultPrevented) return; e.preventDefault(); var t = a.getAttribute('href'); if (t === '#') t = ''; if (location.hash !== t) location.hash = t; });\n"
     '})();\n</scr' + 'ipt>\n')
 EXCHANGE_SCORE = """
-<div class="wrap"><section class="scorecalc" aria-labelledby="scTitle">
+<div id="viewScore" hidden><section class="scorecalc" aria-labelledby="scTitle">
 <style>
-.scorecalc { margin-top: 48px; }
+.scorecalc { margin-top: 0; }
+/* Telefonda dört sekme tek satırda, yana kayar (alt alta üç satıra bölünmesin) */
+@media (max-width: 600px) { nav.tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } nav.tabs::-webkit-scrollbar { display: none; } nav.tabs a { flex: none; white-space: nowrap; } }
 .scorecalc h2 { font-size: 1.35rem; margin: 0 0 6px; }
 .scorecalc .lead { color: var(--muted); font-size: 14px; margin: 0 0 16px; max-width: 70ch; }
 .sc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: grid; gap: 16px; }
@@ -1920,6 +1922,22 @@ EXCHANGE_SCORE = """
 </section></div>
 <script>
 (function () {
+  // "Puan hesaplama" sekmesi: rehberin sekmelerine eklenir, #puan adresinde diğer görünümler gizlenir.
+  // Rehberin kendi yönlendirmesi #puan'ı tanımaz (okul listesini açar), o yüzden ondan sonra çalışır.
+  var nav = document.querySelector('nav.tabs');
+  if (nav && !document.getElementById('tabScore')) nav.insertAdjacentHTML('beforeend', '<a href="#puan" id="tabScore">Puan hesaplama</a>');
+  function showScore() {
+    var on = location.hash === '#puan', v = document.getElementById('viewScore');
+    if (v) v.hidden = !on;
+    var t = document.getElementById('tabScore'); if (t) t.setAttribute('aria-current', on ? 'page' : 'false');
+    if (on && t && t.parentNode) t.parentNode.scrollLeft = t.offsetLeft - 16;   // telefonda kayan sekme satırında görünür kalsın
+    if (!on) return;
+    ['viewList', 'viewBiz', 'viewEras'].forEach(function (id) { var e = document.getElementById(id); if (e) e.hidden = true; });
+    ['tabList', 'tabBiz', 'tabEras'].forEach(function (id) { var e = document.getElementById(id); if (e) e.setAttribute('aria-current', 'false'); });
+    window.scrollTo(0, 0);
+  }
+  addEventListener('hashchange', function () { setTimeout(showScore, 0); });
+  setTimeout(showScore, 0); addEventListener('load', showScore);
   var ADJ = {
     erasmus: [[15, 'Şehit ya da gazi çocuğuyum'], [10, 'Engelli öğrenciyim (engellilik raporu ile)'], [10, '2828 / 5395 sayılı kanunlar kapsamında koruma, bakım ya da barınma kararım var'],
       [10, 'Ben ya da 1. derece yakınım AFAD\\'dan afetzede yardımı aldık'], [-10, 'Daha önce Erasmus öğrenim hareketliliğine katıldım'], [-10, 'Vatandaşı olduğum ülkeye gidiyorum'],
