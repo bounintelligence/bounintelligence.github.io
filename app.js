@@ -270,7 +270,7 @@ function searchIndex(m) {
   m.indexArch = arch;
   const e = [];
   for (const r of m.rooms) e.push({ type: 'Derslik', label: r, sub: ROOM_NAMES[r] ?? BUILDINGS[code(r)]?.[0] ?? campusOf(r), href: `#/derslik/${enc(r)}` });
-  m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: DATA.offices[n] ? officeText(DATA.offices[n]) : (m.deptOf.get(i)?.[0] ?? ''), href: `#/hoca/${enc(n)}` }));
+  m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: (m.taught.get(i) ?? []).slice(0, 3).join(', ') || (DATA.offices[n] ? officeText(DATA.offices[n]) : (m.deptOf.get(i)?.[0] ?? '')), href: `#/hoca/${enc(n)}` }));
   if (HOCA_ARCH?.p) for (const n of Object.keys(HOCA_ARCH.p)) if (!m.pidx.has(n))
     e.push({ type: 'Hoca', label: n, sub: `Bu dönem ders vermiyor · en son ${lastTaught(HOCA_ARCH, n)}`, href: `#/hoca/${enc(n)}`, past: true });
   for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: titleCase(c.title) + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
