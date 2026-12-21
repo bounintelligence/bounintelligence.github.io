@@ -1845,10 +1845,11 @@ function renderPlanner(view, _arg, _q, m) {
       for (const b of bs) {
         const [bg, fg] = colorOf(b.id);
         const el = document.createElement("div");
-        el.className = "blk" + (b.conf ? " conf" : "") + (b.hop.length ? " hop" : "") + (b.prev && !draftPrev ? " prev" : "") + (draftPrev ? " draft" : "");
+        el.className = "blk" + (b.conf ? " conf" : "") + (b.hop.length ? " hop" : "") + (b.prev && !draftPrev ? " prev" : "") + (draftPrev ? " drf" : "");
         const w = 100 / b.cols;
         el.title = `${b.sec.disp}${b.part ? " " + b.part : ""}  ${b.sec.name}\n${DAYNAME[b.d]} ${tStart(b.start)}–${tEnd(b.end)}${b.rooms.length ? "  " + b.rooms.join(", ") : ""}\n${b.ins || b.sec.instr}${b.camps.length ? "\nKampüs: " + b.camps.join(", ") : ""}${b.conf ? "\nÇAKIŞIYOR" : ""}${b.hop.map(x => "\nKAMPÜS GEÇİŞİ: " + hopText(x) + " (" + hopNote(x) + ")").join("")}${b.prev ? "" : "\n(Takvimde saat seçmek için tıklayabilirsin)"}`;
-        el.style.cssText = `top:${(b.start - 1) * row + 2}px;height:${(b.end - b.start + 1) * row - 4}px;left:calc(${b.col * w}% + 2px);width:calc(${w}% - 4px);background:${bg};border-left-color:${fg};color:#1b2430`;
+        // Kutu saat çizgisinin hemen altından başlar, bir sonraki saat çizgisinde biter (aradaki tek boşluk 1px çizgi).
+        el.style.cssText = `top:${(b.start - 1) * row + 1}px;height:${(b.end - b.start + 1) * row - 1}px;left:calc(${b.col * w}% + 2px);width:calc(${w}% - 4px);background:${bg};border-left-color:${fg};color:#1b2430`;
         // Her kutuda (tek saatlik derslerde de) derslik ve kampüsün tam adı: "NH 301 · Kuzey"
         // Saat takvimin solunda yazdığı için kutuda tekrar edilmez; derslik ve kampüs ayrı satırlarda.
         el.innerHTML = `<b style="color:${b.prev && !draftPrev ? "inherit" : fg}">${esc(b.sec.disp)}${b.part ? " " + esc(b.part) : ""}</b>` +
