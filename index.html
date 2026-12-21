@@ -700,6 +700,9 @@
   /* BOUN Intelligence ile birlikte yaşamak için düzeltmeler + ekler (aday yıldızı, taslaklar, final uyarısı) */
   .planner .inp { height: auto; box-shadow: none; }
   .planner select.inp { padding-right: 28px; }
+  /* Kapalı seçici (ör. geçmiş dönemde Bölümüm) soluk görünsün, tıklanamadığı anlaşılsın */
+  .planner .inp:disabled { opacity: .45; cursor: not-allowed; background: var(--panel2); }
+  .planner .fgroup:has(> select.inp:disabled) > .flbl { opacity: .55; }
   .planner .btn { height: auto; border-radius: 7px; box-shadow: none; display: inline-block; }
   .planner .seg { padding: 0; gap: 0; border-radius: 7px; }
   .planner .seg button { border-radius: 0; }
