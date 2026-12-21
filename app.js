@@ -914,7 +914,7 @@ function renderTeacherIndex(view, m, missing) {
   add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${termLong(m.term)} · ${m.t.people.length} hoca`), h('h1', { class: 'title' }, 'Hocalar'),
     h('div', { class: 'meta' }, input, dept), out);
   const card = n => {
-    const i = m.pidx.get(n), sub = DATA.offices[n] ? officeText(DATA.offices[n]) : (m.taught.get(i) ?? []).slice(0, 3).join(', ');
+    const i = m.pidx.get(n), sub = (m.taught.get(i) ?? []).slice(0, 3).join(', ') || (DATA.offices[n] ? officeText(DATA.offices[n]) : '');
     return h('a', { href: `#/hoca/${enc(n)}` }, n, h('small', null, sub || '—'));
   };
   // Aramada bu dönem ders vermeyen hocalar da çıkar (2019–20'den beri arşiv: veri/hocalar.json).
