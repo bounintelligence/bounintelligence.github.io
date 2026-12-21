@@ -1863,6 +1863,108 @@ EXCHANGE_BRIDGE = ('<scr' + 'ipt>\n(function () {\n'
     # bu yüzden # ile başlayan linkleri çerçevenin kendi adres işaretine çeviriyoruz (rehberin kendi tıklama işleyicileri önce çalışır).
     "  document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href^=\"#\"]'); if (!a || e.defaultPrevented) return; e.preventDefault(); var t = a.getAttribute('href'); if (t === '#') t = ''; if (location.hash !== t) location.hash = t; });\n"
     '})();\n</scr' + 'ipt>\n')
+EXCHANGE_SCORE = """
+<div class="wrap"><section class="scorecalc" aria-labelledby="scTitle">
+<style>
+.scorecalc { margin-top: 48px; }
+.scorecalc h2 { font-size: 1.35rem; margin: 0 0 6px; }
+.scorecalc .lead { color: var(--muted); font-size: 14px; margin: 0 0 16px; max-width: 70ch; }
+.sc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: grid; gap: 16px; }
+.sc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.sc-f { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.sc-f input { font: 600 15px var(--f-body); padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); width: 100%; }
+.sc-f small { font-weight: 500; }
+.sc-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-seg button { font: 700 13px var(--f-body); padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.sc-seg button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.sc-lbl { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.sc-checks { display: grid; gap: 6px; font-size: 14px; }
+.sc-checks label { display: flex; gap: 8px; align-items: flex-start; }
+.sc-checks b { font-variant-numeric: tabular-nums; min-width: 34px; display: inline-block; }
+.sc-res { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.sc-res div { background: var(--sunk); border-radius: 8px; padding: 10px 12px; }
+.sc-res span { display: block; font-size: 12px; color: var(--muted); font-weight: 600; }
+.sc-res b { font: 700 1.3rem var(--f-mono); }
+.sc-res .tot { background: var(--accent); color: var(--accent-ink); }
+.sc-res .tot span { color: inherit; opacity: .85; }
+.sc-warn { color: var(--down); font-size: 13px; font-weight: 600; }
+.scorecalc details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.scorecalc .note a { color: inherit; }
+</style>
+<h2 id="scTitle">Başvuru puanı hesaplayıcı</h2>
+<p class="lead">Erasmus ve Exchange yerleştirmesinde sıralama üniversite puanıyla yapılır: akademik başarı yüzde 50, dil seviyesi yüzde 50, üstüne ek puanlar ve kesintiler. Dil puanı ve ek puan/kesinti tablosu resmi; akademik kısmın iç hesabı resmi olarak yayımlanmadığı için tahmindir.</p>
+<div class="sc-card">
+  <div><div class="sc-lbl">Program</div><div class="sc-seg" id="scProg"><button type="button" data-v="erasmus" aria-pressed="true">Erasmus</button><button type="button" data-v="exchange" aria-pressed="false">Exchange</button></div></div>
+  <div class="sc-grid">
+    <label class="sc-f">Not ortalaman (GNO)<input id="scG" type="number" min="2.5" max="4" step="0.01" placeholder="3.45" inputmode="decimal"></label>
+    <label class="sc-f">Başvuranlar arasındaki en yüksek GNO<input id="scMax" type="number" min="2.5" max="4" step="0.01" value="4.00" inputmode="decimal"><small>Sonuçlar açıklanmadan bilinmez; 4.00 temkinli tahmin</small></label>
+  </div>
+  <div><div class="sc-lbl">Dil (BUEPT; IELTS/TOEFL denkliği)</div><div class="sc-seg" id="scLang"><button type="button" data-v="100" aria-pressed="false">A · 100</button><button type="button" data-v="96" aria-pressed="false">B · 96</button><button type="button" data-v="92" aria-pressed="true">C / C+ · 92</button></div></div>
+  <details><summary>Bölüm ortalaması (tahmini değerler)</summary>
+    <div class="sc-grid" style="margin-top:10px">
+      <label class="sc-f">Bölüm GNO ortalaması<input id="scAvg" type="number" step="0.01" value="3.10" inputmode="decimal"></label>
+      <label class="sc-f">Standart sapma<input id="scSd" type="number" step="0.01" value="0.35" inputmode="decimal"></label>
+    </div>
+    <p class="note">Bölümünün gerçek değerlerini biliyorsan değiştir; akademik puanın 12,5'lik kısmını bu iki sayı belirliyor.</p>
+  </details>
+  <div><div class="sc-lbl">Ek puanlar ve kesintiler</div><div class="sc-checks" id="scAdj"></div></div>
+  <div class="sc-warn" id="scWarn" hidden></div>
+  <div class="sc-res">
+    <div><span>Akademik (50)</span><b id="scA">–</b></div>
+    <div><span>Dil (50)</span><b id="scL">–</b></div>
+    <div><span>Ek / kesinti</span><b id="scX">0</b></div>
+    <div class="tot"><span>Toplam puan</span><b id="scT">–</b></div>
+  </div>
+</div>
+<p class="note">Hesap: akademik = (GNO − 2,50) / (en yüksek GNO − 2,50) × 37,5 + bölüm içi z-puanının (−2 ile 2,5 arası) 0–12,5'e ölçeklenmiş hâli; dil = dil puanı × 0,5. Akademik kısmın bu bölünmesi resmi olarak yayımlanmadı (Uluslararası İlişkiler Ofisi'nin eski "Puan Hesaplama Yöntemi" sayfası kaldırıldı); bilgilendirme toplantılarında anlatılan ve <a href="https://exchange.boun101.com/" target="_blank" rel="noopener">boun101</a>'in kullandığı yöntem. Yüzde 50 / 50 ağırlık, dil puanları (A = 100, B = 96, C = 92) ve ek puan/kesinti tablosu Uluslararası İlişkiler Ofisi'nin <a href="https://web.archive.org/web/20250520220249/https://intl.bogazici.edu.tr/sites/intl.bogazici.edu.tr/files/erasmus_staj_basvuru_ilani_2024_-_ka131_0.pdf" target="_blank" rel="noopener">Erasmus ilanından</a>; Exchange kesintileri <a href="https://intl.bogazici.edu.tr/en/announcements/call-for-online-applications-for-20272028-exc/9839" target="_blank" rel="noopener">2027–28 Exchange duyurusundan</a>. Gerçek puan ancak sonuçlarda belli olur.</p>
+</section></div>
+<script>
+(function () {
+  var ADJ = {
+    erasmus: [[15, 'Şehit ya da gazi çocuğuyum'], [10, 'Engelli öğrenciyim (engellilik raporu ile)'], [10, '2828 / 5395 sayılı kanunlar kapsamında koruma, bakım ya da barınma kararım var'],
+      [10, 'Ben ya da 1. derece yakınım AFAD\\'dan afetzede yardımı aldık'], [-10, 'Daha önce Erasmus öğrenim hareketliliğine katıldım'], [-10, 'Vatandaşı olduğum ülkeye gidiyorum'],
+      [-10, 'Daha önce seçildim, süresinde feragat etmeden katılmadım'], [-5, 'Seçildiğim önceki başvuruda toplantılara mazeretsiz katılmadım']],
+    exchange: [[-10, 'Daha önce bir Exchange programına katıldım'], [-10, 'Önceki başvuruda taahhütnameyi imzaladıktan sonra vazgeçtim']]
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var st = { prog: 'erasmus', lang: 92 };
+  function seg(box, key) {
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      st[key] = key === 'lang' ? +b.dataset.v : b.dataset.v;
+      [].forEach.call(box.children, function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      if (key === 'prog') drawAdj();
+      calc();
+    });
+  }
+  function drawAdj() {
+    $('scAdj').innerHTML = ADJ[st.prog].map(function (a, i) {
+      return '<label><input type="checkbox" data-p="' + a[0] + '"><span><b>' + (a[0] > 0 ? '+' : '') + a[0] + '</b> ' + a[1] + '</span></label>';
+    }).join('');
+  }
+  function num(id) { var v = parseFloat(String($(id).value).replace(',', '.')); return isNaN(v) ? null : v; }
+  function calc() {
+    var g = num('scG'), mx = num('scMax'), avg = num('scAvg'), sd = num('scSd'), w = $('scWarn');
+    var x = [].reduce.call($('scAdj').querySelectorAll('input:checked'), function (t, c) { return t + +c.dataset.p; }, 0);
+    var L = st.lang * 0.5;
+    $('scL').textContent = L.toFixed(2); $('scX').textContent = (x > 0 ? '+' : '') + x;
+    w.hidden = true;
+    if (g == null) { $('scA').textContent = '–'; $('scT').textContent = '–'; return; }
+    var msg = g < 2.5 || g > 4 ? 'GNO 2,50 ile 4,00 arasında olmalı (lisans için başvuru alt sınırı 2,50).' : mx == null || mx <= 2.5 || mx > 4 ? 'En yüksek GNO 2,50 ile 4,00 arasında olmalı.' : g > mx ? 'GNO, en yüksek GNO\\'dan büyük olamaz.' : '';
+    if (msg) { w.textContent = msg; w.hidden = false; $('scA').textContent = '–'; $('scT').textContent = '–'; return; }
+    var p1 = (g - 2.5) / (mx - 2.5) * 37.5, p2 = 0;
+    if (avg != null && sd > 0) { var z = (g - avg) / sd; p2 = Math.max(0, Math.min(1, (z + 2) / 4.5)) * 12.5; }
+    var A = p1 + p2;
+    $('scA').textContent = A.toFixed(2); $('scT').textContent = (A + L + x).toFixed(2);
+  }
+  seg($('scProg'), 'prog'); seg($('scLang'), 'lang'); drawAdj();
+  ['scG', 'scMax', 'scAvg', 'scSd'].forEach(function (id) { $(id).addEventListener('input', calc); });
+  $('scAdj').addEventListener('change', calc);
+  calc();
+})();
+</script>
+"""
+
 X_META = re.compile(r'<meta name="bi-exchange" content="veri/exchange\.html\?v=[0-9a-f]*">')
 
 
@@ -1873,6 +1975,9 @@ def embed_exchange(page, path, out):
     x = re.sub(r'<link rel="stylesheet" href="https://fonts.googleapis.com/css2\?family=Bricolage[^"]*">',
                '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">', x)
     x = x.replace('</style>', EXCHANGE_SKIN + '</style>', 1)
+    # Puan hesaplayıcı sayfanın en altına (Kaynaklar'dan önce); rehber yeni dosyayla güncellense de tekrar eklenir
+    i = x.rfind('</main>')
+    x = x[:i] + EXCHANGE_SCORE + x[i:] if i >= 0 and 'id="scTitle"' not in x else x
     x = x.replace('</body>', EXCHANGE_BRIDGE + '</body>', 1) if '</body>' in x else x.replace('</html>', EXCHANGE_BRIDGE + '</html>', 1)
     import hashlib
     Path(out).write_text(x, encoding='utf-8')
