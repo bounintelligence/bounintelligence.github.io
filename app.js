@@ -1195,10 +1195,14 @@ function renderCourse(view, arg, _q, m) {
     (() => {
       const fr = finalsFor(b);
       return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${DATA.finals.term} final programı`)),
-        h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, fr.map(([d, a, e, , who, raw, rooms, tag]) => [
-          h('dt', null, fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' })),
-          h('dd', null, `${a}–${e} · `, rooms?.length ? rooms.map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (raw || 'derslik açıklanmadı'),
-            who ? ` · ${who}` : '', tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)])),
+        // Satır: kod.section · hocanın adı soyadı, sonra tarih, saat ve derslik ("IR 101.01 · Fatih Erdoğan · 21 Ara Pzt 15:00–18:00 · BM B4")
+        h('article', { class: 'card section fade' }, h('div', { class: 'flist' }, fr.map(([d, a, e, , who, raw, rooms, tag]) => {
+          const w = finalWho(b, who);
+          return [h('b', { class: 'fcode' }, w.secs.length ? `${b}.${w.secs.join(', ')}` : b),
+            h('div', null, w.name ? [h('span', { class: 'fname', title: w.both ? 'Final programında sadece soyadı yazıyor; bu derste aynı soyadlı birden çok hoca var' : null }, w.name), ' · '] : null, `${fmtISO(d, { day: 'numeric', month: 'short', weekday: 'short' })} ${a}–${e} · `,
+              rooms?.length ? rooms.map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (raw || 'derslik açıklanmadı'),
+              tag ? h('span', { class: 'muted' }, ` · ${tag}`) : null)];
+        })),
           h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
     })(),
     (() => { const l = notesFor(b); return l.length ? [h('h2', { class: 'sec' }, 'Çıkmış sorular ve ders notları', h('small', null, `${l.length} dosya · ${noteSrcCount(l)}`)), noteLinks(l),
@@ -2462,6 +2466,19 @@ const finalAt = (date, r, s) => finalsOn(date).get(r)?.find(x => 8 + s < x.b && 
 const finalsFor = code => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ...(DATA.finals?.ex ?? []).map(x => [...x, 'E / mazeret'])]
   .filter(x => squash(x[3]) === squash(code)).sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));
 
+// Final satırındaki hoca sadece soyadı ve öğrenci sayısı ("ERDOĞAN (54)"): sayı atılır, section ve hocanın tam adı final döneminin
+// ders programından bulunur (dersin section'ları arasında hocasının soyadı tutanlar). Bulunamazsa soyadı yazılır.
+const finalWho = (code, who) => {
+  const sur = (who || '').replace(/\s*\(\d+\)\s*$/, '').trim(), t = DATA.terms[DATA.finals?.term];
+  const secs = [], names = new Set();
+  if (t && sur) for (const [c, v] of Object.entries(t.courses)) {
+    if (c.split('.')[0] !== code) continue;
+    const n = v[3] >= 0 ? t.people[v[3]] : '';
+    if (n && fold(n.split(/[\s.]+/).pop()) === fold(sur)) { secs.push(c.split('.')[1]); names.add(n); }
+  }
+  // Aynı soyadlı iki hoca varsa (AD 213: Seda Erdoğan, Aysa İpek Erdoğan) final programından hangisi olduğu anlaşılmaz: ikisi de yazılır
+  return { secs: secs.sort(), name: names.size ? [...names].map(personName).join(' / ') : sur ? titleCase(sur) : '', both: names.size > 1 };
+};
 // Bir dersliğin final programı (final + E/mazeret), tarih ve saat sırasıyla: [tarih, başlangıç, bitiş, ders, hoca, ham, [derslikler], etiket]
 const finalsInRoom = room => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ...(DATA.finals?.ex ?? []).map(x => [...x, 'E / mazeret'])]
   .filter(x => (x[6] ?? []).includes(room)).sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));

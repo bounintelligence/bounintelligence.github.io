@@ -300,6 +300,11 @@
   .meet dt { color: var(--muted); font-weight: 650; }
   .meet dd { margin: 0; }
   .meet dd a { text-decoration: none; border-bottom: 1px dashed var(--line2); }
+  .flist { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 13.5px; align-items: baseline; }
+  .flist .fcode { font-weight: 800; white-space: nowrap; }
+  .flist .fname { font-weight: 650; }
+  .flist a { text-decoration: none; border-bottom: 1px dashed var(--line2); }
+  @media (max-width: 640px) { .flist { grid-template-columns: 1fr; gap: 2px; } .flist > div { margin-bottom: 6px; } }
   .stats { display: flex; gap: 26px; flex-wrap: wrap; margin-top: 16px; }
   .stats div b { display: block; font-size: 26px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
   .stats div span { color: var(--muted); font-size: 12.5px; }
@@ -1468,6 +1473,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=54ff0bdca2"></script>
+<script src="app.js?v=3ffea3fd90"></script>
 </body>
 </html>
