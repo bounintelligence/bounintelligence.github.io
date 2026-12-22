@@ -752,6 +752,8 @@
   .planner .blk.drf { outline: 1.5px dashed var(--primary); outline-offset: -1px; }
   /* Takvim kutuları köşeli */
   .planner .blk, .planner .blk.conf::after { border-radius: 0; }
+  /* Gün ayraçları saat çizgilerinden belirgin: çakışmada bir gün ikiye bölününce hangi kutunun hangi günde olduğu karışmasın */
+  .planner .dh, .planner .day { border-left: 2px solid color-mix(in srgb, var(--text) 32%, var(--panel)); }
   .planner .toast.err { color: #fff; }
   /* Sütunlar planlayıcının kendi genişliğine göre: üçü sığdıkça yan yana (orijinal düzen) */
   .planner { container: planner / inline-size; }
