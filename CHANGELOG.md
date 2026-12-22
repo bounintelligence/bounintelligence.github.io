@@ -37,7 +37,6 @@ A large bug fix release. The whole site and the scraper were reviewed line by li
 - When a site blocks the scraper, long scans stop at once.
 - Every long scan has a time limit, so one slow site can't cancel the whole day's update.
 - More instructor offices are read from Word syllabi, and offices stay when a semester ends.
-- All code comments are now in English.
 
 ## v1.2 (13 December 2026)
 
