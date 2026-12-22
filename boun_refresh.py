@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""BOUN Intelligence: veri yenileyici.
+"""BOUN Intelligence: the scraper that refreshes the site's data.
 
-Deponun kökündeki bu dosyayı GitHub Actions her gün çalıştırır (.github/workflows/refresh.yml).
-Python 3.8+ standart kütüphanesi yeter; sadece ÇAP/yan dal/yatay geçiş kontenjan PDF'lerini okumak
-için pdfplumber gerekir (pip install pdfplumber). Yoksa o tablolar eski hâliyle kalır, gerisi çalışır.
+GitHub Actions runs this file, which is in the root of the repository, every day (.github/workflows/refresh.yml).
+The Python 3.8+ standard library is enough; pdfplumber (pip install pdfplumber) is only needed to read the quota PDFs for
+double majors (ÇAP), minors and internal transfers. Without it those tables stay as they were and the rest still works.
 
-  python3 boun_refresh.py index.html                      # BUIS'te kayda açık dönem + içinde bulunulan dönemi çek, HTML'i güncelle
-  python3 boun_refresh.py index.html --term 2027/2028-1   # belirli dönem(ler); --term birden çok kez verilebilir
-  python3 boun_refresh.py index.html --keep               # dosyadaki diğer dönemleri silme
-  python3 boun_refresh.py index.html --offices            # + hoca ofislerini personel profillerinden tara (~20 dk)
-  python3 boun_refresh.py index.html --syllabus           # + şubelerin syllabus linklerini tara (birkaç dakika)
-  python3 boun_refresh.py index.html --notes-all          # Bounot notlarının hepsini baştan oku (normalde sadece yeniler okunur)
-  python3 boun_refresh.py index.html --no-notes           # Bounot'a hiç bakma
-  python3 boun_refresh.py index.html --only-news          # sadece resmi duyuruları yenile (hızlı; iki saatte bir çalışır)
-  python3 boun_refresh.py index.html --burehber oda.json  # elle eşlenmiş {"AD SOYAD": "BM 38"} ofis listesini içe al
-  python3 boun_refresh.py index.html --exchange "Exchange 28-29.html"  # yeni yılın Exchange rehberini göm
-  python3 boun_refresh.py --test                          # ağ kullanmadan ayrıştırıcı testleri
+  python3 boun_refresh.py index.html                      # fetch the semester open for registration in BUIS + the current one, update the HTML
+  python3 boun_refresh.py index.html --term 2027/2028-1   # specific semester(s); --term can be given more than once
+  python3 boun_refresh.py index.html --keep               # do not delete the other semesters in the file
+  python3 boun_refresh.py index.html --offices            # + scan the staff profiles for instructor offices (~20 min)
+  python3 boun_refresh.py index.html --syllabus           # + scan the sections' syllabus links (a few minutes)
+  python3 boun_refresh.py index.html --notes-all          # re-read every Bounot note (normally only new ones are read)
+  python3 boun_refresh.py index.html --no-notes           # do not look at Bounot at all
+  python3 boun_refresh.py index.html --only-news          # refresh only the official announcements (fast; runs every two hours)
+  python3 boun_refresh.py index.html --burehber oda.json  # import a hand-matched {"AD SOYAD": "BM 38"} (full name: room) office list
+  python3 boun_refresh.py index.html --exchange "Exchange 28-29.html"  # embed the new year's Exchange guide
+  python3 boun_refresh.py --test                          # parser tests, no network needed
 
-Dönem listesi: https://registration.bogazici.edu.tr/buis/general/schedule.aspx (seçili = kayda açık dönem).
-Aynı tablonun eski ve herkese açık sürümü: https://registration.boun.edu.tr/scripts/schdepsel.asp (dönem POST edilir) ->
-her bölüm için sch.asp?donem=...&kisaadi=CMPE&bolum=COMPUTER+ENGINEERING sayfası.
-Ayrıştırma mantığı github.com/verusferro/bos-derslik build.py'den uyarlanmıştır.
-Çıkmış sorular ve ders notları: bounot.com sitemap'indeki herkese açık not sayfaları (robots.txt izin veriyor,
-istekler arası 1,2 sn). Dosyalar indirilmez; sadece başlık, ders kodu, hoca ve link saklanır.
+Semester list: https://registration.bogazici.edu.tr/buis/general/schedule.aspx (selected = open for registration).
+Older, public version of the same table: https://registration.boun.edu.tr/scripts/schdepsel.asp (the semester is POSTed) ->
+one sch.asp?donem=...&kisaadi=CMPE&bolum=COMPUTER+ENGINEERING page per department.
+The parsing logic is adapted from build.py in github.com/verusferro/bos-derslik.
+Past exams and lecture notes: the public note pages in bounot.com's sitemap (robots.txt allows it,
+1.2 s between requests). Files are not downloaded; only the title, course code, instructor and link are stored.
 """
 import argparse
 import datetime as dt
@@ -46,14 +46,14 @@ OPEN = '<scr' + 'ipt id="bi-data" type="application/json">'
 CLOSE = '</scr' + 'ipt>'
 
 
-# ---------------------------------------------------------------- ağ
+# ---------------------------------------------------------------- network
 
 def get(url, data=None, tries=3):
     body = data and urllib.parse.urlencode(data).encode()
     for attempt in range(tries):
         try:
             with urllib.request.urlopen(url, data=body, timeout=60) as r:
-                return r.read().decode('iso8859-9')  # registration sitesi Türkçe Latin-5 döner
+                return r.read().decode('iso8859-9')  # the registration site returns Turkish Latin-5 text
         except Exception:
             if attempt == tries - 1:
                 raise
@@ -89,9 +89,10 @@ def get_utf8(url, tries=3):
 
 
 def parse_note(page):
-    """Bounot not sayfası -> [başlık, ders kodu, hoca, yükleme tarihi] (hoca yoksa '').
-    Başlıkta da "Ders" geçebildiği için ders kodu "Bölüm"den hemen önceki tek kelime olarak alınır."""
-    t = re.sub(r'<(script|style)\b.*?</\1\s*>', '', page, flags=re.S | re.I)  # (etiket adı tek yerde: betik HTML'e gömülü)
+    """Bounot note page -> [title, course code, instructor, upload date] ('' if there is no instructor).
+    "Ders" (course) can appear in the title too, so the course code is taken as the single word right before
+    "Bölüm" (department)."""
+    t = re.sub(r'<(script|style)\b.*?</\1\s*>', '', page, flags=re.S | re.I)  # (tag name in one place: the script is embedded in the HTML)
     t = re.sub(r'\s+', ' ', H.unescape(re.sub(r'<[^>]+>', ' ', t)))
     a = t.find('Not Başlığı ')
     t = t[a:t.find('Dosya İçeriği', a)] if a >= 0 else ''
@@ -103,7 +104,8 @@ def parse_note(page):
 
 
 def fetch_notes(old, full=False, delay=1.2):
-    """{yol: [başlık, ders, hoca, tarih]}; yol = 'note/337/math111-...'. Sadece sitemap'te yeni görünenler okunur."""
+    """{path: [title, course, instructor, date]}; path = 'note/337/math111-...'. Only notes that are new in the sitemap
+    are read."""
     paths = [u.split('bounot.com/', 1)[1] for u in re.findall(r'<loc>([^<]+)</loc>', get_utf8(BOUNOT + 'sitemap.xml')) if '/note/' in u]
     out, new = {}, 0
     for p in paths:
@@ -121,11 +123,12 @@ def fetch_notes(old, full=False, delay=1.2):
     return out, new
 
 
-# ---------------------------------------------------------------- akademik takvim ve resmi duyurular
+# ---------------------------------------------------------------- academic calendar and official announcements
 
 TAKVIM = 'https://akademiktakvim.bogazici.edu.tr/'
 AYLAR = ['ocak', 'şubat', 'mart', 'nisan', 'mayıs', 'haziran', 'temmuz', 'ağustos', 'eylül', 'ekim', 'kasım', 'aralık']
-# Duyurular: üniversitenin içerik sisteminde her birimin /announcements listesi aynı yapıda. Sadece başlık, tarih ve link alınır.
+# Announcements: in the university's content system, every office's /announcements list has the same structure. Only the
+# title, date and link are taken.
 NEWS_SOURCES = [
     ('genel', 'Boğaziçi', 'https://bogazici.edu.tr/tr/announcements'),
     ('oidb', 'Öğrenci İşleri', 'https://oidb.bogazici.edu.tr/tr/announcements'),
@@ -144,8 +147,8 @@ FINALS = 'https://registration.bogazici.edu.tr/buis/general/coursefinalprogram.a
 
 
 def parse_finals(page):
-    """Final programı sayfası -> (dönem, [[tarih, başlangıç, bitiş, ders, hoca (kişi), derslik yazısı], ...]).
-    Slot saatleri güne göre değişebiliyor (ör. cuma), bu yüzden her satır kendi saatini taşır."""
+    """Final exam schedule page -> (semester, [[date, start, end, course, instructor (students), room text], ...]).
+    Slot times can change from day to day (e.g. Friday), so every row carries its own times."""
     term = re.search(r'<small>(\d{4}/\d{4}-\d)</small>', page)
     rows, day, slot = [], None, None
     for m in re.finditer(r'<h2>\s*(\d{2})/(\d{2})/(\d{4})[^<]*</h2>|<h2 class="box_head">\s*SLOT (\d+) \((\d\d:\d\d)-(\d\d:\d\d)\)'
@@ -160,8 +163,9 @@ def parse_finals(page):
 
 
 def final_rooms(raw, rooms):
-    """'EF106,116,206' / 'BMA2,A3' / 'M1170,1171' / 'TÜM NEW HALL' -> bizim derslik adlarımız (eşleşmeyenler atlanır).
-    Listede ilk derslikten sonrakiler bina adı olmadan yazılıyor; bina ilk eşleşen derslikten alınır."""
+    """'EF106,116,206' / 'BMA2,A3' / 'M1170,1171' / 'TÜM NEW HALL' -> our room names (those that do not match are skipped).
+    In the list, the rooms after the first one are written without the building; the building is taken from the first
+    room that matches."""
     key = lambda r: re.sub(r'(?<=[A-Z])0+(?=\d)', '', re.sub(r'[^A-Z0-9]', '', r.upper().replace('İ', 'I')))
     by = {}
     for r in rooms:
@@ -183,7 +187,7 @@ def final_rooms(raw, rooms):
 
 
 def fetch_finals(rooms):
-    """Final ve E/mazeret sınav programı (tek sayfa + tek sayfa). Her satıra eşleşen derslikler eklenir."""
+    """Final and E/mazeret (make-up) exam schedule (one page + one page). The matching rooms are added to each row."""
     out = {}
     for k, url in (('rows', FINALS), ('ex', FINALS + '?p=ex')):
         term, rows = parse_finals(get_utf8(url))
@@ -203,8 +207,9 @@ def _code(c):
 
 
 def parse_requisites(page):
-    """Registration ön koşul sayfası -> {'CMPE 250': {'p': [satır, ...], 'g': [GNO, son sınıf, 3. sınıf, onay VE, onay VEYA], 'c': [eş koşul]}}.
-    Ön koşul satırları registration'da yazıldığı gibi tutulur (ders kodları boşluklu, ';' ayraç)."""
+    """Registration prerequisite page -> {'CMPE 250': {'p': [row, ...],
+    'g': [GPA, final year, 3rd year, consent AND, consent OR], 'c': [corequisite]}}.
+    Prerequisite rows are kept as written in registration (course codes with a space, ';' as separator)."""
     rows = lambda sec: [[re.sub(r'\s+', ' ', H.unescape(re.sub(r'<[^>]+>', ' ', td))).strip() for td in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
                         for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', sec, re.S)]
     secs = {re.sub(r'<[^>]+>', '', x.split('</big>')[0]).strip().lower(): x for x in re.split(r'<strong><big>', page)[1:]}
@@ -227,7 +232,7 @@ def parse_requisites(page):
 
 
 def fetch_requisites():
-    """Bütün ön koşul / eş koşul tablosu tek istekte (boş ders sorgusu tüm listeyi döndürüyor)."""
+    """The whole prerequisite / corequisite table in one request (an empty course query returns the full list)."""
     body = urllib.parse.urlencode({'abbr': '', 'code': ''}).encode()
     req = urllib.request.Request(REQS, data=body, headers={'User-Agent': 'Mozilla/5.0 (compatible; BOUN Intelligence)'})
     with urllib.request.urlopen(req, timeout=90) as r:
@@ -239,8 +244,8 @@ AYLAR_URL = ['Aralik', 'Kasim', 'Ekim', 'Eylul', 'Agustos', 'Temmuz', 'Haziran',
 
 
 def parse_transfer(page):
-    """adaylar.bogazici.edu.tr arşivindeki kurum içi yatay geçiş sayfası -> (başlık, [{f: fakülte, p: program, u: program sayfası,
-    k2, k3: 2. ve 3. sınıf kontenjanı (None = açılmadı), gno, tno, diger, iletisim}])."""
+    """Internal transfer page in the adaylar.bogazici.edu.tr archive -> (title, [{f: faculty, p: program, u: program page,
+    k2, k3: 2nd and 3rd year quota (None = not opened), gno, tno, diger, iletisim}])."""
     t = re.search(r'<div class="programkontenjan">\s*<h2>(.*?)</h2>', page, re.S)
     out, fac = [], ''
     marks = [(m.start(), m.group(1)) for m in re.finditer(r'<li data-id="[^"]*"><a>(.*?)</a>', page)]
@@ -266,7 +271,7 @@ def parse_transfer(page):
 
 
 def fetch_transfer(today=None):
-    """En son yayımlanmış kurum içi yatay geçiş arşiv sayfası (ay ay geriye doğru denenir; yoksa boş)."""
+    """The most recently published internal transfer archive page (tried month by month, going back; empty if there is none)."""
     y = (today or dt.date.today()).year
     for yy in (y + 1, y, y - 1):
         for m in AYLAR_URL:
@@ -284,8 +289,9 @@ def fetch_transfer(today=None):
 
 
 def fetch_apply_news(prev=(), delay=0.8):
-    """ÇAP, yan dal ve yatay geçiş duyuruları (bogazici.edu.tr): başlık, tarih, link, PDF ekleri ve başvuru tarihi cümlesi.
-    Daha önce okunmuş duyurunun sayfası yeniden açılmaz (prev'deki ekler ve tarih kullanılır)."""
+    """ÇAP, minor and internal transfer announcements (bogazici.edu.tr): title, date, link, PDF attachments and the
+    sentence with the application dates. The page of an announcement that was read before is not opened again (the
+    attachments and dates in prev are used)."""
     known = {x[2]: x for x in prev}
     seen, out = set(), []
     for q in ('Çift Ana Dal', 'Yan Dal', 'Yatay Geçiş'):
@@ -311,7 +317,7 @@ def fetch_apply_news(prev=(), delay=0.8):
             body = page[page.find('inner-page__content-description'):]
             body = body[:body.find('Güncel Duyurular')] if 'Güncel Duyurular' in body else body[:30000]
             for href, txt in re.findall(r'<a [^>]*href="([^"]+\.(?:pdf|xlsx?|docx?))"[^>]*>(.*?)</a>', body, re.S | re.I):
-                if href.startswith('http') and href not in [x[1] for x in pdfs]:  # göreli/bozuk linkleri atla
+                if href.startswith('http') and href not in [x[1] for x in pdfs]:  # skip relative/broken links
                     pdfs.append([_clean(txt) or 'Dosya', href])
             ay = r'(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)'
             m = re.search(rf'(\d{{1,2}}(?:\s+{ay})?(?:\s+\d{{4}})?\s*[-–]\s*\d{{1,2}}\s+{ay}\s+\d{{4}})\s+tarihleri arasında', _clean(body))
@@ -336,7 +342,7 @@ _TAIL = ('İLİŞKİLER', 'DANIŞMANLIK', 'EDEBİYATLARI', 'MÜHENDİSLİĞİ', 
 
 
 def split_majors(cell):
-    """Hücrede alt alta yazılmış bölüm adları -> liste; satır sonuna taşmış adları birleştirir."""
+    """Major names written one below the other in a cell -> list; joins names that wrapped to the next line."""
     out = []
     for line in (l.strip() for l in (cell or '').split('\n')):
         if not line:
@@ -349,23 +355,23 @@ def split_majors(cell):
 
 
 def tr_title(x):
-    """'İKTİSADİ VE İDARİ BİLİMLER FAKÜLTESİ' -> 'İktisadi ve İdari Bilimler Fakültesi' (Türkçe I/İ kuralıyla)."""
+    """'İKTİSADİ VE İDARİ BİLİMLER FAKÜLTESİ' -> 'İktisadi ve İdari Bilimler Fakültesi' (with the Turkish I/İ rule)."""
     low = x.replace('I', 'ı').replace('İ', 'i').lower()
     words = [w if w in ('ve', 'ile') else (w[:1].replace('i', 'İ').upper() + w[1:]) for w in low.split()]
     return ' '.join(words)
 
 
 def parse_quota_pdf(data):
-    """Kontenjan ve başvuru koşulları PDF'i -> ('cap'|'yandal', satırlar) ya da ('yatay', satırlar).
-    ÇAP/yan dal: [fakülte, program, ana dal, kontenjan, gno, açıklama, iletişim]
-    Yatay:       [fakülte, program, başvuran, 2. sınıf, 3. sınıf, gno, yks, kredi, tno, diğer, belgeler, iletişim]"""
+    """Quota and application requirements PDF -> ('cap'|'yandal', rows) or ('yatay', rows).
+    ÇAP/minor: [faculty, program, major, quota, gno, explanation, contact]
+    Transfer:  [faculty, program, applying program, 2nd year, 3rd year, gno, yks, credits, tno, other, documents, contact]"""
     import pdfplumber
     rows, kind, fak, prog = [], None, '', ''
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for page in pdf.pages:
             lines = [l.strip() for l in (page.extract_text() or '').split('\n') if l.strip()]
             f = next((l for l in lines[:4] if re.search(r'FAKÜLTESİ|YÜKSEKOKULU', l) and 'KONTENJAN' not in l), '')
-            if f:  # devam sayfalarında fakülte başlığı yok: öncekini sürdür
+            if f:  # continuation pages have no faculty title: carry on with the previous one
                 fak, prog = tr_title(_c(f)), ''
             for t in page.extract_tables():
                 cells = [[_c(c) for c in r] for r in t]
@@ -377,7 +383,7 @@ def parse_quota_pdf(data):
                         v = [x for x in r if x]
                         if not v or 'Ana Dal Programı' in v:
                             continue
-                        # sütunlar: program, ana dal, kontenjan, gno, açıklama, iletişim (boş program bir üsttekinin devamı)
+                        # columns: program, major, quota, gno, explanation, contact (an empty program continues the one above)
                         nz = [(i, x) for i, x in enumerate(r) if x]
                         cols = sorted({i for i, _ in nz})
                         if len(r) >= 16:
@@ -412,16 +418,16 @@ def parse_quota_pdf(data):
     return kind, rows
 
 
-# ---------------------------------------------------------------- HSS ders listesi
-# Registration giriş sayfasındaki "Announcements" kutusunda her dönem HSS PDF'leri yayımlanıyor
-# ("HSS 2026 FALL COURSE LIST", "HSS COURSE FULL LIST"). Her PDF bir kez okunur; tablo satırının ilk
-# satırlarındaki ilk ders kodu o satırın dersidir (kod bazen boşluksuz yazılıyor: "FILM302").
+# ---------------------------------------------------------------- HSS course list
+# Every semester, HSS PDFs are published in the "Announcements" box on registration's login page
+# ("HSS 2026 FALL COURSE LIST", "HSS COURSE FULL LIST"). Each PDF is read once; the first course code in the first
+# lines of a table row is that row's course (the code is sometimes written without a space: "FILM302").
 BUIS_LOGIN = 'https://registration.bogazici.edu.tr/buis/Login.aspx'
 HSS_CODE = re.compile(r'(?<![A-Z])([A-Z]{2,5}) ?(\d{3}|\d{2}[A-Z])(?![A-Za-z0-9])')
 
 
 def hss_code(cell):
-    """HSS tablosunun bir hücresi -> 'FILM 302' ya da None (bölüm adı iki satıra bölünmüş satırlarda kod yok)."""
+    """A cell of the HSS table -> 'FILM 302' or None (rows where the department name is split over two lines have no code)."""
     for line in (cell or '').split('\n')[:3]:
         m = HSS_CODE.search(line)
         if m:
@@ -444,8 +450,8 @@ def parse_hss_pdf(data):
 
 
 def fetch_hss(prev=None):
-    """{'files': {pdf: [başlık, [kodlar]]}, 'codes': [hepsinin birleşimi]}. Okunmuş PDF yeniden indirilmez;
-    liste kaybolursa ya da okunamazsa eski veri korunur."""
+    """{'files': {pdf: [title, [codes]]}, 'codes': [union of all]}. A PDF that was already read is not downloaded again;
+    if the list disappears or cannot be read, the old data is kept."""
     prev = prev or {}
     page = get_utf8(BUIS_LOGIN)
     a = page.find('id="duyhaber"')
@@ -477,9 +483,10 @@ QUOTA_KINDS = {'cap': r'çift ana dal|\bçap\b', 'yandal': r'yan dal', 'yatay': 
 
 
 def fetch_quotas(news, prev=None):
-    """Duyurulardaki en yeni 'Kontenjan ve Başvuru Koşulları' PDF'lerini metne çevirip tabloya döker.
-    Tür başına: {'src': [tarih, duyuru, duyuru linki, pdf linki, başvuru tarihi], 'rows': [...]}.
-    Aynı PDF daha önce okunduysa yeniden indirilmez; okunamazsa eski tablo korunur."""
+    """Turns the newest 'Kontenjan ve Başvuru Koşulları' (quotas and application requirements) PDFs in the announcements
+    into text and then into tables.
+    Per kind: {'src': [date, announcement, announcement link, pdf link, application date], 'rows': [...]}.
+    A PDF that was read before is not downloaded again; if a PDF cannot be read, the old table is kept."""
     prev = prev or {}
     out = {}
     for kind, pat in QUOTA_KINDS.items():
@@ -513,10 +520,10 @@ def fetch_quotas(news, prev=None):
 
 
 # ---------------------------------------------------------------------
-# Ders geçmişi (2019/20'den bu yana hangi dönem kim verdi) ve ders açıklamaları.
-# index.html'e gömülmez: veri/dersler/<BÖLÜM>.json (ders sayfası açılınca sadece o bölüm iner)
-# ve veri/hocalar.json (hoca -> verdiği dersler ve dönemleri). Geçmiş dönemler bir kez taranır;
-# pazartesi çalışmasında güncel dönemler yeniden taranır, eksik dönem varsa eklenir, açıklamalar tazelenir.
+# Course history (who taught it in which semester since 2019/20) and course descriptions.
+# Not embedded in index.html: veri/dersler/<DEPT>.json (opening a course page downloads only that department)
+# and veri/hocalar.json (instructor -> courses taught and their semesters). Past semesters are scanned once;
+# the Monday run rescans the current semesters, adds any missing semester and refreshes the descriptions.
 # ---------------------------------------------------------------------
 HIST_FROM = 2019
 short_term = lambda t: f'{t[2:4]}/{t[7:9]}-{t[-1]}'          # 2019/2020-1 -> 19/20-1
@@ -524,7 +531,8 @@ long_term = lambda t: f'20{t[:2]}/20{t[3:5]}-{t[-1]}'
 
 
 def parse_hist(page):
-    """Bölüm sayfası -> {ders.şube: [ad, hoca]}. Sütunlar başlıktan bulunur (eski dönemlerde Quota sütunu yok)."""
+    """Department page -> {course.section: [name, instructor]}. Columns are found from the header (older semesters have no
+    Quota column)."""
     m = re.search(r'<tr[^>]*>((?:(?!</tr>).)*Code\.Sec(?:(?!</tr>).)*)</tr>', page, re.S)
     if not m:
         return {}
@@ -559,22 +567,23 @@ def scan_history_term(term, workers=4):
     with ThreadPoolExecutor(workers) as ex:
         pages = list(ex.map(one, deps))
     if any(p is None for p in pages):
-        return None  # yarım dönem yazılmaz
+        return None  # a half-finished semester is not written
     res = {}
     for p in pages:
         res.update(p)
     return res
 
 
-# Ders kodu bazı bölümlerde karışık harfle yazılıyor ("ChE 110"): harf kısmı büyük-küçük harf duyarsız, sonra büyütülür.
-# Yazım farkları da kabul edilir: "( 3+0+0 )", "ECTS: 4", "3 / ECTS: 7", "AKTS 8", "0 Pass/Fail ECTS 3".
+# Some departments write course codes in mixed case ("ChE 110"): the letter part is case-insensitive and upper-cased later.
+# Spelling differences are accepted too: "( 3+0+0 )", "ECTS: 4", "3 / ECTS: 7", "AKTS 8", "0 Pass/Fail ECTS 3".
 _HEAD = (r'([A-Za-z]{2,5})\s?(\d{2,3}[A-Za-z0-9]?)\s+(.+?)\s*\(\s*(\d+\s*\+\s*\d+\s*\+\s*\d+)\s*\)\s*(\d+(?:[.,]\d+)?)?'
          r'\s*(?:Pass\s*/\s*Fail|P\s*/\s*F|Non-?credit)?\s*(?:/\s*)?(?:(?:ECTS|AKTS)\s*:?\s*(\d+(?:[.,]\d+)?))?'
          r'(?:\s*(?:Pass\s*/\s*Fail|P\s*/\s*F|Non-?credit))?')
 DESC_HEAD = re.compile('^' + _HEAD + r'\s*$')
-# Bazı sayfalarda başlık satır başında değil, önceki dersin paragrafının içinde ("... English. FLED 316 Varieties of English
-# (3+0+0) 3 ECTS: 4 (İngilizcenin Türleri) Development ..."). Böyle başlıklar ayrı satıra alınır, yoksa açıklama bir önceki
-# derse yapışır ve bu dersin açıklaması kaybolur. Ön koşul cümlesindeki ders adı ("Prerequisite: CMPE 150 ... (3+0+2)") bölünmez.
+# On some pages a heading is not at the start of a line but inside the previous course's paragraph ("... English. FLED 316
+# Varieties of English (3+0+0) 3 ECTS: 4 (İngilizcenin Türleri) Development ..."). Such headings are moved to their own line,
+# otherwise the description sticks to the previous course and this course loses its own. A course name in a prerequisite
+# sentence ("Prerequisite: CMPE 150 ... (3+0+2)") is not split off.
 _HEAD_INLINE = re.compile(r'(?<![A-Za-z0-9])' + _HEAD.replace('(.+?)', r'([A-ZÇĞİÖŞÜ][^()\n]{1,160}?)', 1))
 
 
@@ -592,16 +601,18 @@ def split_inline_heads(line):
             out.append(rest[:m.start()])
         out.append(rest[m.start():m.end()])
         rest = rest[m.end():].lstrip()
-        tm = re.match(r'\([^()]{2,120}\)', rest)   # başlığın hemen arkasındaki Türkçe ad: "(İngilizcenin Türleri)"
+        tm = re.match(r'\([^()]{2,120}\)', rest)   # the Turkish name right after the heading: "(İngilizcenin Türleri)"
         if tm:
             out.append(tm.group(0)); rest = rest[tm.end():].lstrip()
 
 
 def parse_desc(page):
-    """Program sayfasındaki COURSE DESCRIPTIONS bölümü -> {kod: [İngilizce ad, Türkçe ad, saat, kredi, AKTS, açıklama, ön koşul]}."""
+    """COURSE DESCRIPTIONS section of a program page ->
+    {code: [English name, Turkish name, hours, credits, ECTS, description, prerequisite]}."""
     out = {}
-    # Kaldırılan dersler sayfada HTML yorumu içinde duruyor (<!--<strong>CMPE 200 ...--><strong>CMPE 210 ...);
-    # yorum atılmazsa arkasındaki dersin başlığı yorumun içinde kalır ve açıklaması bir öncekine yapışır.
+    # Removed courses are still in the page inside an HTML comment (<!--<strong>CMPE 200 ...--><strong>CMPE 210 ...);
+    # if the comment is not dropped, the heading of the next course stays inside it and that course's description sticks to the
+    # previous one.
     page = re.sub(r'<!--.*?-->', '', page, flags=re.S)
     for m in re.finditer(r'accordion-title[^>]*>\s*(?:COURSES? DESCRIPTIONS?|DERS TANIMLARI)[^<]*</a>.*?<dd[^>]*>(.*?)</dd>', page, re.S | re.I):
         x = re.sub(r'(?i)<br\s*/?>|</p>|</li>|</h\d>|</div>', '\n', m.group(1))
@@ -616,7 +627,7 @@ def parse_desc(page):
             if not cur or not l:
                 continue
             if not cur[5]:
-                # Başlığın arkasında ayrı satıra düşmüş ekler: "Pass / Fail", "(Pass/Fail)", "(ECTS 5)", "ECTS 5"
+                # Extras after the heading that ended up on their own line: "Pass / Fail", "(Pass/Fail)", "(ECTS 5)", "ECTS 5"
                 while True:
                     em = re.match(r'(?i)\(?\s*(?:pass\s*/\s*fail|p\s*/\s*f|non-?credit)\s*\)?\s*', l) \
                         or re.match(r'(?i)\(?\s*/?\s*(?:ects|akts)\s*:?\s*(\d+(?:[.,]\d+)?)\s*\)?\s*', l)
@@ -627,8 +638,9 @@ def parse_desc(page):
                     l = l[em.end():]
                 if not l:
                     continue
-            # Türkçe ad başlığın altında parantez içinde (içinde bir parantez daha olabilir: "(Akıllı Ulaşım Sistemlerine (AUS) Giriş)");
-            # bazen açıklamayla aynı satırda: "(Psikodilbilimin Temelleri) Introduction ..."
+            # The Turkish name is in parentheses below the heading (it can contain another pair of parentheses:
+            # "(Akıllı Ulaşım Sistemlerine (AUS) Giriş)"); sometimes it is on the same line as the description:
+            # "(Psikodilbilimin Temelleri) Introduction ..."
             tm = re.match(r'\(((?:[^()]|\([^()]*\)){2,160})\)\s*(.*)', l) if not cur[1] and not cur[5] else None
             if tm:
                 cur[1] = tm.group(1).strip()
@@ -644,7 +656,7 @@ def parse_desc(page):
 
 
 def fetch_descriptions(delay=0.6):
-    """Bütün lisans ve lisansüstü program sayfalarından ders açıklamaları (~110 sayfa)."""
+    """Course descriptions from all undergraduate and graduate program pages (~110 pages)."""
     out = {}
     for kind, idx_url in [('lisans', PROGRAMS), ('lisansustu', 'https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302')]:
         ids = sorted(set(re.findall(rf'/tr/pages/{kind}-programlari/(\d+)', get_utf8(idx_url))), key=int)
@@ -670,9 +682,10 @@ def _given(n):
 
 
 def canon_names(names, current):
-    """Aynı kişinin farklı yazımlarını birleştirir: soyadı aynı ve adlar diğer yazımın adlarının alt kümesi
-    ('UĞUR AKDOĞAN' -> 'MUSTAFA UĞUR AKDOĞAN'). Tek aday yoksa birleştirmez. Bu dönem ders verenin
-    registration'daki yazımı tercih edilir (hoca sayfasının adresi o)."""
+    """Merges different spellings of the same person: same surname, and the given names are a subset of the other
+    spelling's given names ('UĞUR AKDOĞAN' -> 'MUSTAFA UĞUR AKDOĞAN'). Does not merge unless there is exactly one
+    candidate. For someone who teaches this semester, registration's spelling is preferred (it is the address of the
+    instructor page)."""
     by = defaultdict(list)
     for n in names:
         sur, g = _given(n)
@@ -684,9 +697,10 @@ def canon_names(names, current):
             sup = [m for m, g2 in lst if m != n and g and g < g2]
             if len(sup) == 1:
                 canon[n] = sup[0]
-    for n, c in list(canon.items()):   # zincir: bu dönem kullanılan yazım öne
+    for n, c in list(canon.items()):   # chain: the spelling used this semester goes first
         group = [x for x, y in canon.items() if y == c]
-        # İki yazım da bu dönem kullanılıyorsa seçim sabit olsun (küme sırası çalışmadan çalışmaya değişir): uzun olan, sonra alfabetik.
+        # If both spellings are used this semester, the choice has to be stable (set order changes from run to run): the longer one,
+        # then alphabetical.
         cur = sorted((x for x in group if x in current), key=lambda x: (-len(x), x))
         if cur:
             for x in group:
@@ -695,7 +709,8 @@ def canon_names(names, current):
 
 
 def read_history(vdir, with_syl=False):
-    """veri/dersler/*.json -> ({dönem: {ders: [hocalar]}}, {ders: ad}, {ders: açıklama}[, {ders: {dönem: [[şube, uzantı, hoca]]}}])."""
+    """veri/dersler/*.json -> ({semester: {course: [instructors]}}, {course: name}, {course: description}[,
+    {course: {semester: [[section, extension, instructor]]}}])."""
     terms, titles, desc, syl = defaultdict(dict), {}, {}, {}
     for f in sorted((vdir / 'dersler').glob('*.json')):
         for b, v in json.loads(f.read_text(encoding='utf-8')).items():
@@ -723,7 +738,8 @@ def write_history(vdir, terms, titles, desc, current, syl=None):
                 hist.append([short_term(t)] + ppl)
                 for n in ppl:
                     rev[n][b].append(short_term(t))
-        # Geçmiş dönem syllabusları: dönem -> [[şube, uzantı, hoca]] (hoca adı geçmişteki yazımla aynı olsun diye birleştirilir)
+        # Past syllabi: semester -> [[section, extension, instructor]] (instructor names are merged so that they match the spelling
+        # in the history)
         sy = {t: [[sec, ext, ', '.join(canon.get(x, x) for x in re.split(r'\s*,\s*', ins) if x)] for sec, ext, ins in rows]
               for t, rows in (syl or {}).get(b, {}).items() if rows}
         e = {k: v for k, v in (('n', titles.get(b)), ('d', desc.get(b)), ('h', hist), ('s', sy)) if v}
@@ -739,10 +755,11 @@ def write_history(vdir, terms, titles, desc, current, syl=None):
         if f.name not in keep:
             f.unlink()
     tl = [short_term(t) for t in order]
-    ti = {t: i for i, t in enumerate(tl)}  # hocalar.json'da dönemler bu listedeki sırayla (0 = en yeni)
+    ti = {t: i for i, t in enumerate(tl)}  # in hocalar.json, semesters are in the order of this list (0 = newest)
     hoc = {'terms': tl, 'p': {n: [[b] + [ti[t] for t in ts] for b, ts in sorted(v.items())] for n, v in sorted(rev.items())}}
     (vdir / 'hocalar.json').write_text(json.dumps(hoc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-    # Aramada bu yıl açılmayan dersler de çıksın: kod -> [ad, en son açıldığı dönemin sırası (-1 = 2019-20'den beri açılmadı, sadece katalogda)]
+    # So that the search also finds courses not offered this year: code -> [name, index of the last semester it was offered
+    # (-1 = not offered since 2019-20, only in the catalog)]
     idx = {}
     for dp, obj in depts.items():
         for b, e in obj.items():
@@ -762,7 +779,7 @@ def past_file(vdir, term):
 
 
 def past_counts(vdir, past):
-    """Geçmiş dönem -> section sayısı (dosyayı indirmeden dönem listesinde göstermek için)."""
+    """Past semester -> number of sections (to show it in the semester list without downloading the file)."""
     out = {}
     for t in past:
         try:
@@ -773,8 +790,8 @@ def past_counts(vdir, past):
 
 
 def archive_terms(vdir, old, fresh):
-    """Güncel listeden çıkan dönemin son verisi veri/donemler'e yazılır (planlayıcıda geçmiş dönem olarak seçilir,
-    bir daha taranmaz). Geçmiş dönemlerin listesini (yeniden eskiye) döner."""
+    """Writes the last data of a semester that dropped off the current list to veri/donemler (it can be picked as a past
+    semester in the planner and is never scanned again). Returns the list of past semesters (newest to oldest)."""
     for t, v in old.items():
         if t not in fresh and v.get('m'):
             f = past_file(vdir, t)
@@ -787,9 +804,10 @@ def archive_terms(vdir, old, fresh):
 
 
 def update_history(vdir, data, rescan=(), descs=False):
-    """Eksik dönemleri (ve rescan'dakileri) tarar, istenirse açıklamaları tazeler, dosyaları yazar. Sürüm özetini döner."""
+    """Scans the missing semesters (and those in rescan), refreshes the descriptions if asked, and writes the files.
+    Returns the version hash."""
     terms, titles, desc, syl = read_history(vdir, with_syl=True)
-    # Bu dönemlerin syllabusları da arşive (dönem bitince ders sayfasında geçmiş syllabus olarak kalır)
+    # The syllabi of these semesters go into the archive too (when a semester ends, they stay on the course page as past syllabi)
     for t, td in data.get('terms', {}).items():
         st = short_term(t)
         per = defaultdict(list)
@@ -797,7 +815,7 @@ def update_history(vdir, data, rescan=(), descs=False):
             course, sec = code.split('.')
             p = td['courses'].get(code, [None] * 4)[3]
             ins = td['people'][p] if isinstance(p, int) and p >= 0 else ''
-            ins = re.sub(r'\s+', ' ', re.sub(r'\bDR\.\s*', '', ins)).strip()   # geçmişteki yazımla aynı
+            ins = re.sub(r'\s+', ' ', re.sub(r'\bDR\.\s*', '', ins)).strip()   # same spelling as in the history
             if is_syllabus_file(url):
                 per[course].append([sec, url.rsplit('.', 1)[-1].upper(), ins])
         for course in {c.split('.')[0] for c in td.get('courses', {})}:
@@ -806,7 +824,8 @@ def update_history(vdir, data, rescan=(), descs=False):
             elif st in syl.get(course, {}):
                 del syl[course][st]
     last = max([t for t in data.get('terms', {})] or [f'{dt.date.today().year}/{dt.date.today().year + 1}-1'])
-    # Güz, bahar ve yaz okulu (-3): yaz okulları da ders sayfasında "kim verdi" listesinde ve syllabus arşivinde.
+    # Fall, spring and summer school (-3): summer schools are also in the "kim verdi" (who taught it) list on the course page and
+    # in the syllabus archive.
     want = [f'{y}/{y + 1}-{s}' for y in range(HIST_FROM, int(last[:4]) + 1) for s in (1, 2, 3) if f'{y}/{y + 1}-{s}' <= last]
     todo = [t for t in want if t not in terms or t in rescan]
     for t in todo:
@@ -817,7 +836,7 @@ def update_history(vdir, data, rescan=(), descs=False):
         per = defaultdict(list)
         for code, (name, ins) in got.items():
             b = code.split('.')[0]
-            if t == max(want) or b not in titles:  # ders adı: en yeni dönemdeki yazımı
+            if t == max(want) or b not in titles:  # course name: as written in the newest semester
                 titles[b] = name
             per.setdefault(b, [])
             for one in re.split(r'\s*,\s*', ins):
@@ -842,13 +861,13 @@ SEM_TR = ['birinci', 'ikinci', 'üçüncü', 'dördüncü', 'beşinci', 'altınc
 
 
 def parse_curriculum(page):
-    """Lisans programı sayfası -> [(program adı, [[dönem no, [[kod, ad, kredi]]]]), ...].
-    Bir sayfada birden çok program olabilir (her biri kendi başlığının altında); dönem numarası
-    yeniden başlarsa ya da geri giderse o kısım ayrı bir seçenek olarak listelenir."""
+    """Undergraduate program page -> [(program name, [[semester no, [[code, name, credits]]]]), ...].
+    One page can have several programs (each under its own heading); if the semester number
+    restarts or goes back, that part is listed as a separate option."""
     t = re.search(r'<title>(.*?)</title>', page, re.S)
     dept = (_clean(t.group(1)) if t else '').replace(' Bölümü', '').strip()
     titles = [(m.start(), _clean(m.group(1))) for m in re.finditer(r'accordion-title[^>]*>(.*?)</', page, re.S)]
-    groups = []  # [başlık, [[no, dersler]]]
+    groups = []  # [heading, [[no, courses]]]
     for m in re.finditer(r'<table.*?</table>', page, re.S):
         rows = [[_clean(td) for td in re.findall(r'<t[dh][^>]*>(.*?)</t[dh]>', tr, re.S)] for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', m.group(0), re.S)]
         if not rows or not rows[0]:
@@ -863,12 +882,12 @@ def parse_curriculum(page):
         for r in rows[1:]:
             if len(r) < 3 or r[0].upper().startswith(('TOPLAM', 'TOTAL')):
                 continue
-            # Kredi toplamı satırı: kodu ve adı yok ya da adı sadece sayı ("17", "18/19")
+            # Credit total row: no code and no name, or a name that is only numbers ("17", "18/19")
             if not r[0].strip() and (not r[1].strip() or re.fullmatch(r'[\d.,/\s]+', r[1])):   # "17", "18/19"
                 continue
             cr = re.match(r'^(\d+(?:[.,]\d+)?)', r[2] or '')
             code = re.sub(r'\s+', ' ', r[0].replace('*', '')).strip()
-            # Kod bazı bölümlerde karışık harfle yazılıyor ("ChE 110"): büyük harfe çevrilir
+            # Some departments write the code in mixed case ("ChE 110"): it is upper-cased
             ok = re.match(r'^([A-Za-z]{2,5}) ?(\w{3})$', code)
             courses.append([f'{ok.group(1).upper()} {ok.group(2).upper()}' if ok else '', r[1] or r[0], float(cr.group(1).replace(',', '.')) if cr else 0])
         if not courses:
@@ -885,7 +904,7 @@ def parse_curriculum(page):
         sub = re.sub(r'^\(?[ivx]+\)\s*', '', ttl, flags=re.I)
         sub = re.sub(r'(?i)^undergraduate program( in)?\s*', '', sub).strip()
         name = f'{dept} · {sub.title()}' if distinct and sub else dept
-        if name in named:  # aynı başlık altında ikinci seçenek (ör. son dönemler için ayrı yol)
+        if name in named:  # second option under the same heading (e.g. a separate track for the last semesters)
             k = 2
             while f'{name} ({k}. seçenek)' in named:
                 k += 1
@@ -895,8 +914,9 @@ def parse_curriculum(page):
 
 
 def clean_curricula(curr, terms):
-    """Müfredattaki iki kaynak hatası: kodu olmayan ve adı sadece kredi toplamı olan satırlar ("18/19") atılır; kredi sütunu
-    olmayan programlarda (bütün dersleri 0, ör. Hukuk) kredi registration'daki dersin kredisinden doldurulur."""
+    """Two source errors in the curricula: rows with no code and only a credit total as the name ("18/19") are dropped; in
+    programs with no credit column (all courses 0, e.g. Law), credits are filled in from the course's credits in
+    registration."""
     cr = {}
     for t in terms.values():
         for sec, c in t.get('courses', {}).items():
@@ -913,7 +933,8 @@ def clean_curricula(curr, terms):
 
 
 def fetch_curricula(delay=0.6):
-    """Bütün lisans programlarının dönem dönem müfredatı: {program: [[dönem, [[kod, ad, kredi]]]]} (~45 sayfa)."""
+    """Semester-by-semester curricula of all undergraduate programs:
+    {program: [[semester, [[code, name, credits]]]]} (~45 pages)."""
     index = get_utf8(PROGRAMS)
     ids = sorted(set(re.findall(r'/tr/pages/lisans-programlari/(\d+)', index)), key=int)
     out = {}
@@ -933,8 +954,8 @@ MEKIK = 'https://mekik.bogazici.edu.tr/'
 
 
 def parse_route(page):
-    """Mekik güzergâh sayfası -> {t: başlık, stops: [[tür, durak]], times: [[SS:DD, [gün]]], rings: [[başlangıç, bitiş, dakika]]}.
-    Gün listesi boşsa sayfada gün kısıtı yazmıyor demektir."""
+    """Shuttle route page -> {t: title, stops: [[type, stop]], times: [[HH:MM, [day]]], rings: [[start, end, minutes]]}.
+    An empty day list means that the page gives no day restriction."""
     t = re.search(r'<title>(.*?)</title>', page, re.S)
     stops = [[_clean(a), _clean(b)] for a, b in re.findall(r'<div class="stop-type">(.*?)</div>\s*<div class="stop-name">(.*?)</div>', page, re.S)]
     a = page.find('<div class="schedule-wrapper">')
@@ -952,13 +973,13 @@ def parse_route(page):
     return {'t': _clean(t.group(1)).replace(' - Mekik Servisleri', '') if t else '', 'stops': stops, 'times': times, 'rings': rings}
 
 
-# ---------------------------------------------------------------- yemekhane
+# ---------------------------------------------------------------- cafeteria
 
 YEMEK = 'https://yemekhane.bogazici.edu.tr/tr/'
 YEMEK_HOURS = YEMEK + 'pages/yemek-servis-saatleri/10950'
-# Takvimdeki öğün adı -> kısa anahtar (sitede gösterim sırası da bu)
+# Meal name in the calendar -> short key (this is also the display order on the site)
 MEAL_KEYS = {'Kahvaltı': 'k', 'Öğle': 'o', 'Öğle Vegan': 'ov', 'Öğle Paket': 'op', 'Akşam': 'a', 'Akşam Vegan': 'av', 'Akşam Paket': 'ap'}
-DISH_BATCH = 400  # bir çalışmada en çok bu kadar yeni yemeğin kalori/içerik sayfası okunur
+DISH_BATCH = 400  # at most this many new dishes get their calorie/ingredient page read in one run
 
 
 def _cells(row):
@@ -966,8 +987,9 @@ def _cells(row):
 
 
 def parse_meal_hours(page):
-    """Yemek servis saatleri sayfası -> {'weekday': [[kampüs, kahvaltı, öğle, akşam]], 'weekend': [...]}.
-    Saatler '07:30–09:30' biçiminde; verilmeyen öğün ''. İlk tablo hafta içi, ikincisi hafta sonu."""
+    """Meal service hours page -> {'weekday': [[campus, breakfast, lunch, dinner]], 'weekend': [...]}.
+    Hours are in the form '07:30–09:30'; a meal that is not served is ''. The first table is weekdays, the second one
+    the weekend."""
     out = []
     for tb in re.findall(r'(?is)<table.*?</table>', page)[:2]:
         rows = []
@@ -985,7 +1007,7 @@ def parse_meal_hours(page):
 
 
 def parse_dish(page):
-    """Yemek sayfası -> [kalori ya da None, içerik metni]."""
+    """Dish page -> [calories or None, ingredients text]."""
     m = re.search(r'(\d+(?:[.,]\d+)?)\s*kcal', page)
     d = re.search(r'(?s)class="inner-page__content-description">(.*?)</div>', page)
     ing = re.sub(r'\s+', ' ', H.unescape(re.sub(r'<[^>]+>', ' ', d[1]))).strip() if d else ''
@@ -993,8 +1015,8 @@ def parse_dish(page):
 
 
 def fetch_yemek(vdir, today=None):
-    """Yemekhane: kampüs saatleri + bu ay ve gelecek ayın günlük menüsü (normal, vegan, paket) + yemeklerin
-    kalori ve içerikleri. veri/yemek.json'a yazılır; dönen değer dosyanın sürümü (index.html'de 'yv')."""
+    """Cafeteria: campus hours + daily menus for this month and next month (normal, vegan, packed) + the calories and
+    ingredients of the dishes. Written to veri/yemek.json; the return value is the file's version ('yv' in index.html)."""
     import hashlib
     f = Path(vdir) / 'yemek.json'
     old = json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
@@ -1022,17 +1044,17 @@ def fetch_yemek(vdir, today=None):
         days.update(got)
         time.sleep(0.5)
     used = {i for v in days.values() for ids in v.values() for i in ids}
-    # Yeni yemek, adı değişen ya da detayı henüz okunamamış (içerik None) olanlar
+    # New dishes, dishes whose name changed, and dishes whose details could not be read yet (ingredients None)
     new = [i for i in sorted(used) if i not in dishes or dishes[i][2] is None or dishes[i][0] != names.get(i, (dishes[i][0],))[0]]
     for i in new[:DISH_BATCH]:
         name, link = names.get(i, ('', ''))
         try:
             kcal, ing = parse_dish(get_utf8(link)) if link else (None, '')
         except Exception:
-            kcal, ing = None, None  # sonraki çalışmada yeniden denenir
+            kcal, ing = None, None  # tried again in the next run
         dishes[i] = [name, kcal, ing]
         time.sleep(0.25)
-    for i in new[DISH_BATCH:]:  # sonraki çalışmada detayı okunur; şimdilik sadece adı
+    for i in new[DISH_BATCH:]:  # details are read in the next run; only the name for now
         dishes[i] = [names.get(i, (dishes.get(i, [''])[0],))[0], None, None]
     dishes = {i: dishes[i] for i in sorted(used, key=int) if i in dishes}
     out = {'hours': hours, 'hsrc': YEMEK_HOURS, 'days': dict(sorted(days.items())), 'dish': dishes}
@@ -1042,7 +1064,7 @@ def fetch_yemek(vdir, today=None):
 
 
 def fetch_shuttles():
-    """Bütün mekik (ring) güzergâhları: ana sayfadaki liste + her güzergâh sayfası (~14 istek)."""
+    """All shuttle (ring) routes: the list on the home page + the page of each route (~14 requests)."""
     ids = re.findall(r'route\.php\?id=(\d+)&(?:amp;)?lang=tr', get_utf8(MEKIK + '?lang=tr'))
     out = []
     for i in dict.fromkeys(ids):
@@ -1058,7 +1080,7 @@ def _clean(x):
 
 
 def tr_date(s):
-    """'13 Aralık 2026' -> '2026-12-13' ('' tanınmazsa)."""
+    """'13 Aralık 2026' -> '2026-12-13' ('' if not recognized)."""
     m = re.match(r'\s*(\d{1,2})\s+(\S+)\s+(\d{4})', s or '')
     if not m or m.group(2).lower() not in AYLAR:
         return ''
@@ -1066,7 +1088,7 @@ def tr_date(s):
 
 
 def parse_event(page):
-    """Akademik takvim etkinlik sayfası -> [başlık, başlangıç, bitiş ('' tek gün), tür] ya da None."""
+    """Academic calendar event page -> [title, start, end ('' single day), type] or None."""
     t = re.search(r'<h2[^>]*class="title"[^>]*>(.*?)</h2>\s*</div>\s*<div class="etkinlik-detay-info-bar"', page, re.S)
     a = re.search(r'class="etkinlik-full-dates">(.*?)<', page)
     b = re.search(r'BİTİŞ TARİHİ</div>\s*<div class="etkinlik-saat">(.*?)<', page)
@@ -1079,7 +1101,7 @@ def parse_event(page):
 
 
 def fetch_calendar(old, delay=0.8):
-    """{id: [başlık, başlangıç, bitiş, tür, yol]}: sitemap'teki bütün akademik takvim etkinlikleri (~200 sayfa, ~4 dk)."""
+    """{id: [title, start, end, type, path]}: all academic calendar events in the sitemap (~200 pages, ~4 min)."""
     sm = get_utf8(TAKVIM + 'tr/site/events')
     out = {}
     for u, i in re.findall(r'<loc>\s*(https://akademiktakvim\.bogazici\.edu\.tr/[^<\s]+/(\d+))\s*</loc>', sm):
@@ -1096,7 +1118,7 @@ def fetch_calendar(old, delay=0.8):
 
 
 def parse_announcements(page):
-    """Birim duyuru listesi -> [[YYYY-MM-DD, başlık, link], ...]."""
+    """An office's announcement list -> [[YYYY-MM-DD, title, link], ...]."""
     out = []
     for u, t, body in re.findall(r'<a href="(https://[^"]+/announcements/[^"]+/\d+)"[^>]*title="([^"]*)"[^>]*class="full-link-item">(.*?)</a>', page, re.S):
         d = re.search(r'(\d{2})\.(\d{2})\.(\d{4})\s*$', _clean(body))
@@ -1104,15 +1126,15 @@ def parse_announcements(page):
     return out
 
 
-NEWS_MONTHS = 12      # sitede tutulan duyuru geçmişi (takvimde ay ay gezilebilir)
-NEWS_MIN_KEEP = 60    # az duyuru yayımlayan birimlerde bu kadar duyuru tarihten bağımsız tutulur
+NEWS_MONTHS = 12      # announcement history kept on the site (can be browsed month by month in the calendar)
+NEWS_MIN_KEEP = 60    # for offices that post few announcements, this many are kept regardless of date
 NEWS_MAX_PAGES = 40
 
 
 def fetch_news(old, delay=0.7, today=None):
-    """{'src': {anahtar: [ad, liste]}, 'items': {anahtar: son 12 ayın duyuruları}, 'deep': {anahtar: True}}.
-    Bir birimin geçmişi bir kez sayfa sayfa geriye doğru 12 ay öncesine kadar okunur ('deep'); sonraki çalışmalar
-    sadece bilinen bir duyuruya ulaşana kadar okur. Okunamayan birimin eski listesi korunur."""
+    """{'src': {key: [name, list]}, 'items': {key: announcements of the last 12 months}, 'deep': {key: True}}.
+    An office's history is read once, page by page, back to 12 months ago ('deep'); later runs read
+    only until they reach an announcement that is already known. If an office cannot be read, its old list is kept."""
     today = today or dt.date.today()
     cutoff = (today - dt.timedelta(days=round(NEWS_MONTHS * 30.5))).isoformat()
     items, deep = {}, dict(old.get('deep', {}))
@@ -1125,7 +1147,7 @@ def fetch_news(old, delay=0.7, today=None):
                 page = parse_announcements(get_utf8(url if n == 1 else f'{url}?page={n}'))
                 time.sleep(delay)
                 new = [x for x in page if x[2] not in seen]
-                if not new:            # son sayfa (boş ya da aynı sayfa tekrar geliyor)
+                if not new:            # last page (empty, or the same page again)
                     reached = True
                     break
                 seen.update(x[2] for x in new)
@@ -1135,7 +1157,7 @@ def fetch_news(old, delay=0.7, today=None):
                     reached = True
                     break
                 if deep.get(key) and n >= 2 and any(x[2] in known for x in new):
-                    break              # geçmişi zaten var; yeni duyurulara ulaşıldı
+                    break              # its history is already stored; the new announcements have been reached
         except Exception:
             if not got:
                 items[key] = prev
@@ -1148,10 +1170,10 @@ def fetch_news(old, delay=0.7, today=None):
     return {'src': {k: [n, u] for k, n, u in NEWS_SOURCES}, 'items': items, 'deep': deep}
 
 
-# ---------------------------------------------------------------- ayrıştırma
+# ---------------------------------------------------------------- parsing
 
 def splits(s, n):
-    """'111213' gibi bir saat dizisini 1..14 arası n slot numarasına bölmenin tüm yolları."""
+    """All ways to split an hour string such as '111213' into n slot numbers between 1 and 14."""
     if n == 0:
         return [[]] if s == '' else []
     return [[int(s[:k])] + rest for k in (1, 2)
@@ -1169,14 +1191,14 @@ def cells(tr):
             for t in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
 
 
-# Bugünkü sütun düzeni. Eski dönemlerde (ör. 2019/2020) "Quota" sütunu yok; sütunlar başlık satırındaki adlarından
-# bulunup bu düzene çevrilir, böylece sütun eklenip çıksa da kaymaz.
+# Today's column layout. Older semesters (e.g. 2019/2020) have no "Quota" column; columns are found by their names in the
+# header row and converted to this layout, so nothing shifts when a column is added or removed.
 SCH_COLS = ['Code.Sec', 'Desc.', 'Name', 'Cr.', 'Ects', 'Quota', 'Instr.', 'Days', 'Hours', 'Course Delivery Method',
             'Final Exam Location', 'Rooms', 'Exam', 'Sl.', 'Required for Dept.(*)', 'Departments']
 
 
 def sch_columns(page):
-    """Başlık satırındaki sütun adları -> SCH_COLS sırasındaki her sütunun sayfadaki yeri (yoksa None)."""
+    """Column names in the header row -> position on the page of each column, in SCH_COLS order (None if missing)."""
     i = page.find('Code.Sec')
     if i < 0:
         return list(range(len(SCH_COLS)))
@@ -1187,17 +1209,17 @@ def sch_columns(page):
 
 
 def parse_page(page, sink):
-    """Bir bölüm sayfasındaki satırları sink'e ekler. Satırlar SCH_COLS düzenine çevrilir:
+    """Adds the rows of a department page to sink. Rows are converted to the SCH_COLS layout:
     0 Code.Sec | 1 Desc | 2 Name | 3 Cr | 4 Ects | 5 Quota | 6 Instr | 7 Days | 8 Hours |
     9 Delivery | 10 Final Exam Location | 11 Rooms | 12 Exam | 13 Sl | 14 Required | 15 Departments"""
-    course, teachers, own = '', set(), set()  # own: bu sayfada ilk kez görülen şubeler (LAB/P.S. grupları bir kez alınır)
+    course, teachers, own = '', set(), set()  # own: sections seen for the first time on this page (LAB/P.S. groups are taken once)
     cols = sch_columns(page)
     for tr in re.findall(r'<tr class="schtd[^"]*">(.*?)</tr>', page, re.S):
         raw = cells(tr)
         if len(raw) < 11:
             continue
         td = [raw[k] if k is not None and k < len(raw) else '' for k in cols]
-        # LAB / P.S. satırlarının kodu yoktur; üstlerindeki dersin parçasıdır.
+        # LAB / P.S. rows have no code; they are part of the course above them.
         if td[0]:
             course = re.sub(r'^([A-Z]+)\s*', r'\1 ', td[0])
             kind = ''
@@ -1209,11 +1231,11 @@ def parse_page(page, sink):
         if teacher:
             teachers.add(teacher)
         if td[0] and course not in sink['courses']:
-            # kod -> [ad, kredi, sınav, hoca, AKTS, zorunlu olduğu bölümler]
+            # code -> [name, credits, exam, instructor, ECTS, departments it is required for]
             sink['courses'][course] = [td[2], td[3], td[12] if len(td) > 12 else '', teacher, td[4], td[14] if len(td) > 14 else '']
             own.add(course)
-            # İşleniş biçimi (yüz yüze / online / hibrit) ve dersi alabilen bölümler: çoğu dönem boş; sadece anlamlı
-            # değerler tutulur (Departments sütununda bazen "hdjhkhk" gibi rastgele yazılar oluyor).
+            # Delivery method (in person / online / hybrid) and the departments that can take the course: empty in most semesters; only
+            # meaningful values are kept (the Departments column sometimes has random text such as "hdjhkhk").
             delivery = td[9].strip() if len(td) > 9 else ''
             if delivery:
                 sink.setdefault('dlv', {})[course] = delivery
@@ -1226,14 +1248,14 @@ def parse_page(page, sink):
             sink['rooms'].update(filter(None, map(norm, x.split(','))))
         d = re.findall(r'Th|St|Su|M|T|W|F', days)
         cands = splits(hours, len(d))
-        slots = max(cands, key=lambda h: len(set(zip(d, h)))) if cands else []  # aynı gün+slot tekrarı olmayanı seç
+        slots = max(cands, key=lambda h: len(set(zip(d, h)))) if cands else []  # pick the one with no repeated day+slot
         row = []
         for i, (day, slot) in enumerate(zip(d, slots)):
             room = rooms[0] if len(set(rooms)) == 1 else rooms[i] if i < len(rooms) else ''
             names = ', '.join(dict.fromkeys(filter(None, map(norm, room.split(',')))))
             sink['meets'].add((course, kind, teacher, day, slot, names))
             row.append((day, slot, names))
-        # Her LAB / P.S. satırı, planlayıcıda seçilebilen ayrı bir seçenektir (ör. LAB 1, LAB 2).
+        # Each LAB / P.S. row is a separate option that can be picked in the planner (e.g. LAB 1, LAB 2).
         if kind and course in own:
             opt = (kind, teacher, tuple(row))
             if opt not in sink['ex'][course]:
@@ -1246,7 +1268,7 @@ def term_data(term):
     deps = sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel)))
     query = lambda q: urllib.parse.parse_qs(urllib.parse.urlsplit(H.unescape(q)).query)
     dept_names = {}
-    for q in deps:  # "... WITH THESIS" gibi varyantlar aynı kısa kodu paylaşır; en kısa adı tut
+    for q in deps:  # variants such as "... WITH THESIS" share the same short code; keep the shortest name
         a = query(q)
         code, name = a['kisaadi'][0].strip(), a['bolum'][0].strip().title()
         if code not in dept_names or len(name) < len(dept_names[code]):
@@ -1264,8 +1286,8 @@ SYL = BASE + 'schedule/coursedescription.asp'
 
 
 def syllabus_url(term, code):
-    """Şubenin "Desc." sayfası. Registration bölüm kodunu 4 karaktere boşlukla tamamlıyor ("AD  211", "ATA 510",
-    "CMPE150"); boşluksuz sorulursa kısa kodlu bölümlerde sayfa "No Syllabus" diyor."""
+    """The section's "Desc." page. Registration pads the department code with spaces to 4 characters ("AD  211", "ATA 510",
+    "CMPE150"); without the spaces, the page says "No Syllabus" for departments with a short code."""
     course, sec = code.split('.')
     dept, num = course.split(' ', 1)
     return f'{SYL}?course={urllib.parse.quote(dept.ljust(4) + num.strip())}&section={sec}&term={term}'
@@ -1275,18 +1297,19 @@ SYL_FILE = re.compile(r'(?i)/instructor/coursedescriptions/|\.(pdf|docx?|xlsx?|p
 
 
 def is_syllabus_file(link):
-    """Sadece hocanın yüklediği dosya syllabus sayılır; katalog linki ya da sayfanın kendisi (ör. href="#") sayılmaz."""
+    """Only a file uploaded by the instructor counts as a syllabus; a catalog link or the page itself (e.g. href="#") does not."""
     path = urllib.parse.urlsplit(link).path
     return bool(SYL_FILE.search(path)) and 'Lisans_Katalogu' not in link and not path.lower().endswith('.asp')
 
 
 def syllabus_link(term, code):
-    """Şubenin "Desc." sayfasındaki (coursedescription.asp) syllabus dosyası linki; yoksa ''.
-    Sayfada "No Syllabus File found" yazıyorsa hoca dosya yüklememiştir. Katalog linki ("Course Description") atlanır."""
+    """Link to the syllabus file on the section's "Desc." page (coursedescription.asp); '' if there is none.
+    If the page says "No Syllabus File found", the instructor has not uploaded a file. The catalog link
+    ("Course Description") is skipped."""
     url = syllabus_url(term, code)
     page = get(url)
     a = page.find('CONTENT')
-    if a < 0:  # yük altında registration bazen başka/yarım sayfa dönüyor: hata say, eski link korunsun
+    if a < 0:  # under load, registration sometimes returns another page or half a page: count it as an error so that the old link is kept
         raise ValueError('beklenmeyen sayfa')
     body = page[a:page.find('CONTENT', a + 10)]
     if 'No Syllabus' in body:
@@ -1302,17 +1325,17 @@ SYL_MAGIC = (b'%PDF', b'PK\x03\x04', b'\xd0\xcf\x11\xe0', b'{\\rtf')   # PDF, DO
 
 
 def syllabus_file_ok(url):
-    """Dosya gerçekten var mı: ilk 8 bayt bir belge imzası mı. Eski dönemlerde registration silinmiş dosyalar için
-    de link veriyor ve 200 ile kısa bir hata sayfası dönüyor."""
+    """Does the file really exist: are the first 8 bytes a document signature? For old semesters, registration also gives links
+    to deleted files and returns a short error page with status 200."""
     req = urllib.request.Request(url, headers={'Range': 'bytes=0-7', 'User-Agent': 'Mozilla/5.0 (compatible; BOUN Intelligence)'})
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read(8).startswith(SYL_MAGIC)
 
 
 def scan_past_syllabi(term, workers=3, delay=0.15):
-    """Geçmiş bir dönemin bütün şubelerinin syllabusları: {ders: [[şube, uzantı, hoca], ...]}.
-    Link kalıbı sabit (coursedescriptions/2024-2025-1/EC__20301.PDF), bu yüzden sadece uzantı tutulur.
-    Bozuk (silinmiş) dosyalar alınmaz. Okunamayan şube sayısı da döner."""
+    """Syllabi of all sections of a past semester: {course: [[section, extension, instructor], ...]}.
+    The link pattern is fixed (coursedescriptions/2024-2025-1/EC__20301.PDF), so only the extension is stored.
+    Broken (deleted) files are left out. Also returns the number of sections that could not be read."""
     sel = get(BASE + 'schdepsel.asp', {'semester': term})
     deps = sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel)))
     secs = {}
@@ -1348,12 +1371,12 @@ def scan_past_syllabi(term, workers=3, delay=0.15):
 
 
 def syllabus_archive_url(short, course, sec, ext):
-    """('24/25-1', 'EC 203', '01', 'PDF') -> registration dosya linki (bölüm kodu '_' ile 4 karaktere tamamlanır)."""
+    """('24/25-1', 'EC 203', '01', 'PDF') -> registration file link (the department code is padded to 4 characters with '_')."""
     dept, num = course.split(' ', 1)
     return f'{BASE}instructor/coursedescriptions/{long_term(short).replace("/", "-")}/{dept.ljust(4, "_")}{num}{sec}.{ext}'
 
 
-# ---------------------------------------------------------------- bölüm kontenjanları (kim alabilir)
+# ---------------------------------------------------------------- department quotas (who can take it)
 
 QUOTA_PAGE = BASE + 'quotasearch.asp'
 
@@ -1365,16 +1388,18 @@ def quota_page_url(term, code):
 
 
 class NoSuchSection(Exception):
-    """Kontenjan sayfası "No Such Course In This Semester": dönemin kontenjanları henüz yayımlanmamış ya da şube kapanmış."""
+    """Quota page "No Such Course In This Semester": the semester's quotas are not published yet, or the section was closed."""
 
 
 def parse_dept_quota(page):
-    """Şubenin kontenjan sayfası -> [[bölüm, statü, durum]]. Sayılar alınmaz (canlı sayfaya link veriliyor):
-    durum 'u' = kotası var (Unlimited ya da > 0), 'c' = hoca onayıyla (Consent Of Instructor), '0' = kota 0.
-    Statü 'U' lisans, 'A' bütün statüler (sayfada "ALL"), 'G' lisansüstü (MASTER, PHD, ÖZEL MASTER...), 'O' özel lisans
-    öğrencisi (OZELLISANS). Bölüm "ALL" = bütün bölümler.
-    Bölüm kotası tablosu yoksa [] (kısıt yok). Şube yoksa NoSuchSection; beklenmeyen sayfa (uyarı, hata) ValueError.
-    (Lisansüstü şubelerin sayfasında "Max. Classroom Capacity" satırı yok; geçerli sayfa "..., if any, for <şube>" başlığından anlaşılır.)"""
+    """The section's quota page -> [[department, status, state]]. The numbers are not taken (we link to the live page):
+    state 'u' = has a quota (Unlimited or > 0), 'c' = with the instructor's consent (Consent Of Instructor), '0' = quota 0.
+    Status 'U' undergraduate, 'A' all statuses ("ALL" on the page), 'G' graduate (MASTER, PHD, ÖZEL MASTER...), 'O' special
+    undergraduate student (OZELLISANS). Department "ALL" = all departments.
+    Without a department quota table: [] (no restriction). If the section does not exist: NoSuchSection. For an
+    unexpected page (warning, error): ValueError.
+    (The pages of graduate sections have no "Max. Classroom Capacity" line; a valid page is recognized by its
+    "..., if any, for <section>" heading.)"""
     if 'No Such Course' in page:
         raise NoSuchSection
     if 'Quota Information' not in page or 'if any, for' not in page:
@@ -1394,11 +1419,15 @@ def parse_dept_quota(page):
 
 
 def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6):
-    """Şubelerin bölüm kontenjanları: {'d': [bölüm adları], 's': {şube: [[bölüm sırası (-1 = ALL), statü, durum]]}}.
-    Sadece todo'daki şubeler istenir (verilmezse hepsi); diğerleri ve okunamayanlar eski kayıtlarıyla kalır.
-    (sonuç, okunamayan, registration'da olmayan, süre/engel yüzünden sonraya kalan) sayılarını döner.
-    Durur: registration üst üste 30 şubede cevap vermezse (engel, bakım), ilk 60 şubenin hiçbiri yoksa (dönemin
-    kontenjanları henüz yayımlanmamış) ya da süre (deadline) dolarsa. Kalanlar sonraki çalışmada tamamlanır."""
+    """Department quotas of the sections:
+    {'d': [department names], 's': {section: [[department index (-1 = ALL), status, state]]}}.
+    Only the sections in todo are requested (all of them if it is not given); the others, and those that cannot be
+    read, keep their old records.
+    Returns the result and three counts: (result, could not be read, not in registration, left for later because of
+    time or a block).
+    Stops if registration does not answer for 30 sections in a row (block, maintenance), if none of the first 60
+    sections exist (the semester's quotas are not published yet) or if the time (deadline) runs out. The rest is
+    completed in the next run."""
     todo = list(codes if todo is None else todo)
     streak, ok, gone = [0], [0], [0]
 
@@ -1427,7 +1456,7 @@ def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6
     for c in codes:
         r = res.get(c, 'later')
         if r == 'gone':
-            continue                      # şube kapanmış ya da dönem yayımlanmamış: kayıt tutulmaz
+            continue                      # section closed or semester not published: no record is kept
         rows = olds.get(c) if r in (None, 'later') else r
         if rows is not None:
             got[c] = rows
@@ -1439,9 +1468,10 @@ def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6
 
 
 def update_dept_quotas(vdir, fresh, full=False, budget=20 * 60):
-    """veri/kota/<dönem>.json: full (pazartesi) ise bütün şubeler yeniden okunur, diğer günler sadece kaydı olmayanlar
-    (önceki çalışmada okunamayan ya da sonraya kalan şubeler, yeni açılan dönem). Bütün dönemler için toplam süre
-    budget saniyeyle sınırlı: çalışma hiçbir zaman workflow'un zaman aşımına düşmez. Biten dönemin dosyası silinir."""
+    """veri/kota/<semester>.json: with full (Mondays), all sections are read again; on other days, only those without a
+    record (sections that could not be read or were left over in the previous run, a newly opened semester). The total
+    time for all semesters is limited to budget seconds, so a run never hits the workflow's timeout. The file of a
+    finished semester is deleted."""
     deadline = time.time() + budget
     for k, v in fresh.items():
         codes = list(v.get('courses', {}))
@@ -1461,7 +1491,7 @@ def update_dept_quotas(vdir, fresh, full=False, budget=20 * 60):
         except Exception as e:
             print(f'  {k}: bölüm kontenjanları okunamadı ({e}); eski dosya korunuyor', file=sys.stderr)
             continue
-        if q['s']:   # hiç veri yoksa (henüz yayımlanmamış) dosya yazılmaz: sonraki çalışmada yeniden denenir
+        if q['s']:   # with no data at all (not published yet), no file is written: the next run tries again
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         print(f'  {k}: bölüm kontenjanları {len(q["s"])}/{len(codes)} şube ({len(todo)} istendi'
@@ -1469,7 +1499,7 @@ def update_dept_quotas(vdir, fresh, full=False, budget=20 * 60):
               + (f', {later} sonraki çalışmaya' if later else '') + ')', file=sys.stderr)
     for f in (vdir / 'kota').glob('*.json') if (vdir / 'kota').exists() else []:
         if f.stem.replace('-', '/', 1) not in fresh:
-            f.unlink()   # biten dönem: registration kontenjan sayfalarını siliyor
+            f.unlink()   # finished semester: registration deletes its quota pages
 
 
 def quota_file(vdir, term):
@@ -1477,7 +1507,7 @@ def quota_file(vdir, term):
 
 
 def fetch_syllabi(term, codes, workers=8):
-    """Bütün şubelerin syllabus linkleri: {şube: url}. Her şube için bir istek (~3000 istek, birkaç dakika)."""
+    """Syllabus links of all sections: {section: url}. One request per section (~3000 requests, a few minutes)."""
     def one(code):
         try:
             return code, syllabus_link(term, code)
@@ -1497,17 +1527,17 @@ def pack(sink, depts):
     return {
         'rooms': sorted(sink['rooms'] | {r for m in sink['meets'] for r in m[5].split(', ') if r}),
         'people': people,
-        'courses': {c: v[:3] + [pi(v[3])] + v[4:6] for c, v in sorted(sink['courses'].items())},  # kod -> [ad, kredi, sınav, hoca, AKTS, zorunlu]
-        'm': [[c, k, pi(t), d, s, r] for c, k, t, d, s, r in sorted(sink['meets'])],  # [kod, tür, hoca, gün, slot, oda(lar)]
+        'courses': {c: v[:3] + [pi(v[3])] + v[4:6] for c, v in sorted(sink['courses'].items())},  # code -> [name, credits, exam, instructor, ECTS, required]
+        'm': [[c, k, pi(t), d, s, r] for c, k, t, d, s, r in sorted(sink['meets'])],  # [code, kind, instructor, day, slot, room(s)]
         'depts': {d: sorted(idx[p] for p in ps) for d, ps in sorted(depts.items()) if ps},
-        # kod -> [[tür, hoca, [[gün, slot, oda], ...]], ...]: şubenin seçilebilir LAB / P.S. oturumları
+        # code -> [[kind, instructor, [[day, slot, room], ...]], ...]: the section's LAB / P.S. meetings that can be picked
         'ex': {c: [[k, pi(t), [list(x) for x in r]] for k, t, r in v] for c, v in sorted(sink.get('ex', {}).items()) if v},
-        'dlv': dict(sorted(sink.get('dlv', {}).items())),  # şube -> işleniş biçimi (yazılıysa)
-        'dep': dict(sorted(sink.get('dep', {}).items())),  # şube -> dersi alabilen bölümler (yazılıysa)
+        'dlv': dict(sorted(sink.get('dlv', {}).items())),  # section -> delivery method (if given)
+        'dep': dict(sorted(sink.get('dep', {}).items())),  # section -> departments that can take the course (if given)
     }
 
 
-# ---------------------------------------------------------------- ofisler
+# ---------------------------------------------------------------- offices
 
 OFFICE_CODES = {
     'ETA-B': 'ET B', 'ETB': 'ET B', 'ET B': 'ET B',
@@ -1538,17 +1568,18 @@ def office_label(location):
 
 
 def parse_profile(page):
-    """Personel profil sayfası -> {name, office, cv, avesis} ya da None (profil değilse). Sadece kişi bloğuna bakılır
-    (person-detail-module2 ile footer arası); sayfanın geri kalanı site menüsü. CV: .pdf/.doc/.docx dosyası ya da "CV / Özgeçmiş"
-    yazan link; AVESIS: avesis.bogazici.edu.tr. Göreli linkler bogazici.edu.tr'ye tamamlanır."""
+    """Staff profile page -> {name, office, cv, avesis} or None (if it is not a profile). Only the person block is read
+    (between person-detail-module2 and the footer); the rest of the page is the site menu. CV: a .pdf/.doc/.docx file or
+    a link that says "CV / Özgeçmiş"; AVESIS: avesis.bogazici.edu.tr. Relative links are completed with
+    bogazici.edu.tr."""
     name = re.search(r'<div class="person-name">\s*(.*?)\s*</div>', page, re.S)
     if not name:
         return None
     office = re.search(r'<strong>Office :</strong>\s*(.*?)\s*</a>', page, re.S)
     k = page.find('person-detail-module2'); e = page.find('<footer', k)
     blk = page[k:e if e > 0 else k + 20000] if k >= 0 else ''
-    # CV: önce profilin resmi "CV" düğmesi (class="person-button"), yoksa adında ya da yazısında CV / Özgeçmiş geçen link.
-    # "Hakkında" yazısındaki makale PDF'leri CV sayılmaz.
+    # CV: first the profile's official "CV" button (class="person-button"), otherwise a link with CV / Özgeçmiş in its name or
+    # text. PDFs of papers in the "Hakkında" (about) text do not count as a CV.
     word = re.compile(r'(?i)(?:^|[^a-zçğıöşü])(cv|özgeçmiş|ozgecmis|curriculum|resume)(?:[^a-zçğıöşü]|$)')
     btn, cv, av = [], [], []
     for a, u, t in re.findall(r'(<a[^>]+href="([^"#][^"]*)"[^>]*>)(.*?)</a>', blk, re.S):
@@ -1569,7 +1600,7 @@ def parse_profile(page):
 
 
 def profile(i):
-    time.sleep(0.5)   # bogazici.edu.tr'yi yormamak için (en fazla 2 istek aynı anda)
+    time.sleep(0.5)   # to go easy on bogazici.edu.tr (at most 2 requests at the same time)
     try:
         with urllib.request.urlopen(f'https://bogazici.edu.tr/en/personel/x/{i}', timeout=30) as r:
             page = r.read().decode('utf-8', 'replace')
@@ -1587,13 +1618,14 @@ TITLES = set('PROFESSOR ASSOCIATE ASSISTANT RESEARCH INSTRUCTOR LECTURER ASSOC A
              'DEPARTMENT CHAIR LECT STUDENT'.split())
 
 
-# Profil adının sonundaki görev unvanları ("Professor Dilek Altun Bölüm Başkanı"): eşleşmede atılır.
+# Job titles at the end of a profile name ("Professor Dilek Altun Bölüm Başkanı" [head of department]): dropped when matching.
 ROLE_TAIL = {'BOLUM', 'BASKANI', 'DEKAN', 'DEKANI', 'YARDIMCISI', 'MUDUR', 'MUDURU', 'CHAIR', 'HEAD', 'DEAN', 'DIRECTOR', 'VICE', 'RECTOR', 'REKTOR'}
 
 
 def match_name(parts, roster):
-    """Profil adının parçaları -> registration'daki tek ad ya da None. Baştaki unvanlar ve sondaki görev unvanları atılır;
-    bulunamazsa tek harflik kısaltmalar ("FATİH F.YILMAZ") iki tarafta da yok sayılarak denenir. Birden çok aday varsa eşleşmez."""
+    """Parts of a profile name -> the single matching name in registration, or None. Titles at the start and job titles at
+    the end are dropped; if nothing is found, it tries again ignoring single-letter initials ("FATİH F.YILMAZ") on both
+    sides. With more than one candidate there is no match."""
     parts = list(parts)
     while parts and parts[0] in TITLES:
         parts = parts[1:]
@@ -1615,7 +1647,8 @@ def name_roster(instructors):
 
 
 def match_links(profiles, instructors):
-    """Profillerdeki AVESIS ve CV linkleri -> {'a': {hoca: AVESIS}, 'c': {hoca: CV}}. Aynı hocaya farklı linkler düşerse o hoca atlanır."""
+    """AVESIS and CV links in the profiles -> {'a': {instructor: AVESIS}, 'c': {instructor: CV}}. An instructor who gets
+    different links is skipped."""
     roster, got = name_roster(instructors), {'a': defaultdict(set), 'c': defaultdict(set)}
     for p in profiles:
         n = match_name(name_parts(p['name']), roster)
@@ -1650,13 +1683,14 @@ def fetch_profiles(ids=range(1, 8501)):
         return [p for p in ex.map(profile, ids) if p]
 
 
-# ---------------------------------------------------------------- dönemler ve HTML
+# ---------------------------------------------------------------- semesters and HTML
 
 BUIS = 'https://registration.bogazici.edu.tr/buis/general/schedule.aspx'
 
 
 def buis_terms():
-    """BUIS ders programı sayfasındaki dönem listesinden: kayıtta seçili dönem + ondan önceki (içinde bulunulan)."""
+    """From the semester list on the BUIS schedule page: the semester selected for registration + the one before it (the
+    current one)."""
     opts = re.findall(r'<option( selected="selected")? value="(\d{4}/\d{4}-\d)"', get(BUIS))
     values = [v for _, v in opts]
     chosen = [v for sel, v in opts if sel]
@@ -1666,17 +1700,17 @@ def buis_terms():
     return sorted(values[i:i + 2])
 
 
-# ---------------------------------------------------------------- ders seçim dönemi: takip modu
-# Yeni dönemin ders saatleri, derslikleri ve syllabusları kayıttan önceki günlerde parça parça girilir.
-# Bir dönem "takipte" iken iki saatte bir çalışan kontrol (--only-news --watch) o dönemin ders programını da yeniler;
-# günlük çalışma da syllabus linklerini ve hoca geçmişini (normalde haftalık) her gün tazeler.
-WATCH_DAYS = 14            # verisi son bu kadar günde değişen dönem takipte kalır
-REG_WINDOW = (-3, 10)      # akademik kayıt / ekle-bırak başlangıcına kalan gün bu aralıktaysa bütün dönemler takipte
-PROBE_DEPTS = ('MATH', 'EC', 'CMPE', 'HIST')   # saati henüz olmayan dönemi ucuza yoklamak için birkaç büyük bölüm
+# ---------------------------------------------------------------- course registration period: watch mode
+# The class hours, rooms and syllabi of a new semester are entered piece by piece in the days before registration.
+# While a semester is "watched", the check that runs every two hours (--only-news --watch) also refreshes its schedule,
+# and the daily run refreshes its syllabus links and instructor history (normally weekly) every day.
+WATCH_DAYS = 14            # a semester stays watched if its data changed within this many days
+REG_WINDOW = (-3, 10)      # if the days left until academic registration / add-drop starts are in this range, all semesters are watched
+PROBE_DEPTS = ('MATH', 'EC', 'CMPE', 'HIST')   # a few large departments, for a cheap check on a semester that has no hours yet
 
 
 def registration_soon(cal, today=None):
-    """Akademik takvimde akademik kayıt ya da ders ekleme/bırakma dönemi yakın mı (ya da sürüyor mu)?"""
+    """Is an academic registration or course add/drop period close (or in progress) in the academic calendar?"""
     today = today or dt.date.today()
     for title, start, end, kind, *_ in cal.values():
         if kind != 'Kayıt' or not start or not re.search(r'(?i)akademik kayıt|ekleme/bırakma', title):
@@ -1692,7 +1726,7 @@ def registration_soon(cal, today=None):
 
 
 def watched_terms(data, terms, today=None):
-    """Takipteki dönemler: henüz ders saati yok, verisi son WATCH_DAYS günde değişmiş ya da kayıt dönemi yakın."""
+    """Watched semesters: no class hours yet, data changed in the last WATCH_DAYS days, or a registration period is close."""
     today = today or dt.date.today()
     tchg, reg = data.get('tchg', {}), registration_soon(data.get('cal', {}), today)
     out = []
@@ -1710,7 +1744,8 @@ def watched_terms(data, terms, today=None):
 
 
 def term_has_hours(term):
-    """Saatleri henüz yok sanılan dönem için birkaç bölüm sayfasına bakar (bütün dönemi çekmekten çok daha ucuz)."""
+    """Looks at a few department pages for a semester thought to have no hours yet (much cheaper than fetching the whole
+    semester)."""
     sel = get(BASE + 'schdepsel.asp', {'semester': term})
     deps = [q for q in sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel))) if re.search(r'kisaadi=(%s)&' % '|'.join(PROBE_DEPTS), q)]
     for q in deps:
@@ -1722,19 +1757,19 @@ def term_has_hours(term):
 
 
 def term_signature(t):
-    """Bir dönemin ders, saat ve derslik verisinin özeti: değişti mi diye bakmak için."""
+    """Hash of a semester's course, hour and room data, to check whether it changed."""
     import hashlib
     keep = {k: t.get(k) for k in ('courses', 'm', 'rooms', 'ex')} if t else {}
     return hashlib.sha1(json.dumps(keep, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-# ---------------------------------------------------------------- syllabuslardan ofis
+# ---------------------------------------------------------------- offices from the syllabi
 OFFICE_LINE = re.compile(r'(?i)\b(?:office|ofis)(?!\s*hours?)(?:\s*(?:room|no\.?|number))?\s*[:：]\s*([^\n|]{2,40})')
-SYL_OFFICE_BATCH = 1200    # bir çalışmada en fazla bu kadar yeni syllabus dosyası indirilir; kalanı sonraki çalışmaya
+SYL_OFFICE_BATCH = 1200    # at most this many new syllabus files are downloaded in one run; the rest wait for the next run
 
 
 def syllabus_text(data, url):
-    """PDF (pdfplumber varsa) ya da DOCX syllabusun ilk sayfalarının metni; okunamazsa ''."""
+    """Text of the first pages of a PDF (if pdfplumber is installed) or DOCX syllabus; '' if it cannot be read."""
     low = url.lower()
     try:
         if low.endswith('.pdf'):
@@ -1750,8 +1785,9 @@ def syllabus_text(data, url):
     return ''
 
 
-# Syllabuslarda binalar farklı yazılıyor ("Washburn Hall, 501", "ETAB-608", "Room TB #140 B"); hepsi sitedeki
-# bina koduna çevrilir. Bina kodu ve en az iki haneli oda numarası çıkarılamayan satır kullanılmaz.
+# Syllabi write the buildings in different ways ("Washburn Hall, 501", "ETAB-608", "Room TB #140 B"); all are converted to
+# the building codes on the site. A line that does not give a building code and a room number of at least two digits is
+# not used.
 SYL_OFFICE_BUILDINGS = {
     'WASHBURN HALL': 'İB', 'WASHBURNHALL': 'İB', 'JOHN FREELY HALL': 'JF', 'JOHN FREELY': 'JF', 'PERKINS HALL': 'M',
     'ANDERSON HALL': 'TB', 'SLOANE HALL': 'SH', 'HAMLIN HALL': 'HH', 'NATUK BIRKAN': 'NB', 'NATUK BİRKAN': 'NB',
@@ -1762,7 +1798,7 @@ SYL_OFFICE_CODES = ['ETB', 'GKM', 'KB', 'TB', 'İB', 'JF', 'BM', 'NB', 'SH', 'HH
 
 
 def office_code(raw):
-    """Serbest yazılmış ofis -> "TB 140B" / "ET B601"; tanınmazsa ''."""
+    """Office written in free form -> "TB 140B" / "ET B601"; '' if not recognized."""
     t = raw.upper()
     for k, v in sorted(SYL_OFFICE_BUILDINGS.items(), key=lambda kv: -len(kv[0])):
         t = re.sub(r'(?<![A-ZÇĞİÖŞÜ])' + re.escape(k) + r'(?![A-ZÇĞİÖŞÜ])', v, t)
@@ -1776,7 +1812,7 @@ def office_code(raw):
 
 
 def office_from_text(text):
-    """Syllabus metnindeki "Office: KB 331" satırından ofis kodu; tanınmazsa ''."""
+    """Office code from the "Office: KB 331" line in the syllabus text; '' if not recognized."""
     for m in OFFICE_LINE.finditer(text):
         raw = re.split(r'(?i)\s{2,}|\b(?:office hours?|phone|tel|e-?mail|ext)\b', m.group(1))[0].strip(' ,;.-')
         code = office_code(raw) if raw else ''
@@ -1786,7 +1822,8 @@ def office_from_text(text):
 
 
 def offices_from_syllabi(terms, cache):
-    """Şubelerin syllabus dosyalarından hoca ofisleri: {hoca: ofis}. cache = {url: ofis ya da ''} (aynı dosya bir kez okunur)."""
+    """Instructor offices from the sections' syllabus files: {instructor: office}. cache = {url: office or ''} (the same
+    file is read once)."""
     todo = []
     for t in terms.values():
         for code, url in t.get('syl', {}).items():
@@ -1808,7 +1845,7 @@ def offices_from_syllabi(terms, cache):
 
 
 def guess_terms(today=None):
-    """Bugünün tarihinden içinde bulunulan + sıradaki dönem. -1 güz, -2 bahar, -3 yaz."""
+    """From today's date, the current + the next semester. -1 fall, -2 spring, -3 summer."""
     t = today or dt.date.today()
     if t.month >= 8:
         y = t.year
@@ -1829,7 +1866,7 @@ def write_data(page, data):
     return page[:a] + blob + page[b:]
 
 
-# ---------------------------------------------------------------- Exchange rehberi
+# ---------------------------------------------------------------- Exchange guide
 
 EXCHANGE_SKIN = """
 /* ===== BOUN Intelligence katmanı: Ders Planlayıcı paleti ve Figtree (iframe içinde, BOUN Intelligence temasıyla senkron) ===== */
@@ -1854,13 +1891,13 @@ h1, h2, h3 { font-family: var(--f-display); font-weight: 800 !important; letter-
 h3 { font-weight: 700 !important; }
 """
 EXCHANGE_BRIDGE = ('<scr' + 'ipt>\n(function () {\n'
-    # Yükseklik içeriğin gerçek bitişinden ölçülür (scrollHeight çerçeve küçülünce geri inmez).
+    # The height is measured from where the content really ends (scrollHeight does not go back down when the frame gets smaller).
     "  var send = function () { var b = 0, k = document.body.children; for (var i = 0; i < k.length; i++) { var r = k[i].getBoundingClientRect(); if (r.height) b = Math.max(b, r.bottom); } parent.postMessage({ biExchangeHeight: Math.ceil(b + window.scrollY + 8) }, '*'); };\n"
     "  new ResizeObserver(send).observe(document.body);\n"
     "  addEventListener('load', send); addEventListener('hashchange', function () { setTimeout(send, 50); });\n"
     "  addEventListener('message', function (e) { if (e.data && e.data.biTheme) document.documentElement.setAttribute('data-theme', e.data.biTheme); });\n"
-    # Gömülü çerçevede "#erasmus" gibi linkler ana sitenin adresine göre çözülür ve çerçeveye siteyi yükler;
-    # bu yüzden # ile başlayan linkleri çerçevenin kendi adres işaretine çeviriyoruz (rehberin kendi tıklama işleyicileri önce çalışır).
+    # In the embedded frame, links like "#erasmus" resolve against the main site's address and load the site into the frame,
+    # so we turn links that start with # into the frame's own address hash (the guide's own click handlers run first).
     "  document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href^=\"#\"]'); if (!a || e.defaultPrevented) return; e.preventDefault(); var t = a.getAttribute('href'); if (t === '#') t = ''; if (location.hash !== t) location.hash = t; });\n"
     '})();\n</scr' + 'ipt>\n')
 EXCHANGE_SCORE = """
@@ -1984,13 +2021,15 @@ X_META = re.compile(r'<meta name="bi-exchange" content="veri/exchange\.html\?v=[
 
 
 def embed_exchange(page, path, out):
-    """Hazır Exchange rehberi HTML'ini BOUN Intelligence görünüm katmanıyla out'a (veri/exchange.html) yazar;
-    index.html'deki bi-exchange etiketinin ?v= sürümünü günceller (site rehberi Erasmus/Exchange açılınca indirir)."""
+    """Writes a finished Exchange guide HTML file, with the BOUN Intelligence look added, to out (veri/exchange.html);
+    updates the ?v= version in the bi-exchange tag of index.html (the site downloads the guide when Erasmus/Exchange is
+    opened)."""
     x = Path(path).read_text(encoding='utf-8')
     x = re.sub(r'<link rel="stylesheet" href="https://fonts.googleapis.com/css2\?family=Bricolage[^"]*">',
                '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">', x)
     x = x.replace('</style>', EXCHANGE_SKIN + '</style>', 1)
-    # Puan hesaplayıcı sayfanın en altına (Kaynaklar'dan önce); rehber yeni dosyayla güncellense de tekrar eklenir
+    # Score calculator at the very bottom of the page (before "Kaynaklar" [sources]); it is added again when the guide is
+    # replaced with a new file
     i = x.rfind('</main>')
     x = x[:i] + EXCHANGE_SCORE + x[i:] if i >= 0 and 'id="scTitle"' not in x else x
     x = x.replace('</body>', EXCHANGE_BRIDGE + '</body>', 1) if '</body>' in x else x.replace('</html>', EXCHANGE_BRIDGE + '</html>', 1)
@@ -2003,7 +2042,7 @@ def embed_exchange(page, path, out):
 
 
 def watch_refresh(data, today=None):
-    """Takipteki dönemlerin ders programını yeniden çeker; değişen varsa data['terms'] ve data['tchg'] güncellenir."""
+    """Fetches the schedules of the watched semesters again; if something changed, data['terms'] and data['tchg'] are updated."""
     today = today or dt.date.today()
     try:
         terms = buis_terms() or guess_terms()
@@ -2064,7 +2103,8 @@ def main(argv=None):
         return
     data, _, _ = read_data(page)
     if args.only_news:
-        # iki saatte bir: genel duyurular + ÇAP/yan dal/yatay duyuruları; yeni bir kontenjan PDF'i geldiyse metne çevrilip tabloya dökülür
+        # every two hours: general announcements + ÇAP/minor/transfer announcements; a new quota PDF is turned into text and then
+        # into a table
         news = fetch_news(data.get('news', {}))
         apply_ = dict(data.get('apply', {}))
         try:
@@ -2101,8 +2141,8 @@ def main(argv=None):
         try:
             fresh[t] = term_data(t)
         except Exception as e:
-            # Registration o an cevap vermezse (zaman aşımı vb.) bütün çalışma durmasın:
-            # bu dönemin eski verisi kalır, duyurular, yemek, ring vb. yine yenilenir.
+            # If registration does not answer at that moment (timeout etc.), the whole run should not stop:
+            # this semester keeps its old data, and announcements, meals, shuttles etc. are still refreshed.
             print(f'  {t} okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
             if t in old:
                 fresh[t] = old[t]
@@ -2112,13 +2152,13 @@ def main(argv=None):
               file=sys.stderr)
     if args.keep:
         fresh = {**{k: v for k, v in old.items() if k not in fresh}, **fresh}
-    # Boş dönemi (henüz yayımlanmamış) eski dolu veriyle ezme.
+    # Do not overwrite old, filled data with an empty semester (not published yet).
     for k, v in fresh.items():
         if not v['m'] and old.get(k, {}).get('m'):
             print(f'  {k}: sitede veri yok, eski veri korunuyor', file=sys.stderr)
             fresh[k] = old[k]
 
-    # Syllabus linkleri: --syllabus ile taranır; verilmezse dosyadaki eski linkler (hâlâ var olan şubeler için) korunur.
+    # Syllabus links: scanned with --syllabus; without it, the old links in the file are kept (for sections that still exist).
     for k, v in fresh.items():
         if v is old.get(k):
             continue
@@ -2126,16 +2166,17 @@ def main(argv=None):
             print(f'  {k}: syllabus linkleri taranıyor ({len(v["courses"])} şube)...', file=sys.stderr)
             v['syl'], failed = fetch_syllabi(k, list(v['courses']))
             print(f'  {len(v["syl"])} şubede syllabus var' + (f', {failed} sayfa okunamadı' if failed else ''), file=sys.stderr)
-            if failed:  # okunamayanlar için eski linki koru
+            if failed:  # keep the old link for those that could not be read
                 for c, u in old.get(k, {}).get('syl', {}).items():
                     v['syl'].setdefault(c, u) if c in v['courses'] else None
         else:
             v['syl'] = {c: u for c, u in old.get(k, {}).get('syl', {}).items() if c in v['courses']}
 
-    # Bölüm kontenjanları (planlayıcının "bölümüm alabilir" filtresi): pazartesi hepsi, diğer günler eksikler; en çok 20 dk.
+    # Department quotas (the planner's "my department can take it" filter): all on Mondays, missing ones on other days; 20 min
+    # at most.
     update_dept_quotas(path.parent / 'veri', fresh, full=args.syllabus)
 
-    # Hangi dönemin verisi bugün değişti: takip modu bu tarihe bakar.
+    # Which semesters' data changed today: watch mode looks at this date.
     tchg = dict(data.get('tchg', {}))
     for k, v in fresh.items():
         if term_signature(v) != term_signature(old.get(k)):
@@ -2148,7 +2189,8 @@ def main(argv=None):
         profs = json.loads(args.profiles_raw.read_text(encoding='utf-8')) if args.profiles_raw else fetch_profiles()
         src['profiles'] = match_offices(profs, everyone)
         print(f'  {len(src["profiles"])} profil ofisi eşleşti', file=sys.stderr)
-        # Hoca sayfalarındaki AVESIS ve CV linkleri: bu dönemin ve geçmişin bütün hocaları (veri/hocalink.json, sayfa açılınca iner)
+        # AVESIS and CV links on the instructor pages: all instructors of this semester and of the past (veri/hocalink.json,
+        # downloaded when the page opens)
         vd = path.parent / 'veri'
         try:
             past = set(json.loads((vd / 'hocalar.json').read_text(encoding='utf-8'))['p'])
@@ -2159,7 +2201,8 @@ def main(argv=None):
         print(f'  profil linkleri: {len(links["a"])} AVESIS, {len(links["c"])} CV', file=sys.stderr)
     if args.burehber:
         src['burehber'] = json.loads(args.burehber.read_text(encoding='utf-8'))
-    # Syllabuslardaki "Office:" satırları: profili ve elle girilen listesi olmayan hocaların ofisini tamamlar.
+    # "Office:" lines in the syllabi: they fill in the office of instructors who have no profile and no entry in the hand-made
+    # list.
     if args.syllabus or watch:
         try:
             cache = src.setdefault('sylo', {})
@@ -2210,7 +2253,7 @@ def main(argv=None):
         print(f'  HSS listesi okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
 
     curr = data.get('curr', {})
-    if args.syllabus or not curr:  # müfredat nadiren değişir: haftada bir (pazartesi) yenilenir
+    if args.syllabus or not curr:  # curricula rarely change: refreshed once a week (Monday)
         try:
             curr = fetch_curricula() or curr
             print(f'  müfredat: {len(curr)} program', file=sys.stderr)
@@ -2237,8 +2280,8 @@ def main(argv=None):
     except Exception as e:
         print(f'  geçmiş dönemler yazılamadı ({e})', file=sys.stderr)
 
-    # Ders geçmişi ve açıklamaları veri/ klasöründe (index.html'e gömülmez). Pazartesi: güncel dönemler yeniden
-    # taranır, açıklamalar tazelenir; diğer günler sadece eksik dönem varsa (ör. yeni dönem açıldıysa) taranır.
+    # Course history and descriptions are in the veri/ folder (not embedded in index.html). Monday: the current semesters are
+    # rescanned and the descriptions refreshed; other days: a scan only if a semester is missing (e.g. a new one has opened).
     hv = data.get('hv', '')
     try:
         hv = update_history(path.parent / 'veri', {'terms': fresh}, rescan=set(fresh) if args.syllabus else watch & set(fresh), descs=args.syllabus)
@@ -2259,14 +2302,14 @@ def main(argv=None):
         'v': 2,
         'built': dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).isoformat(timespec='minutes'),
         'terms': dict(sorted(fresh.items(), key=lambda kv: kv[0])),
-        'past': past,  # veri/donemler'deki geçmiş dönemler (planlayıcı), yeniden eskiye
-        'pastn': past_counts(path.parent / 'veri', past),  # geçmiş dönemlerin section sayıları (planlayıcının dönem listesinde yazar)
+        'past': past,  # past semesters in veri/donemler (planner), newest to oldest
+        'pastn': past_counts(path.parent / 'veri', past),  # section counts of the past semesters (shown in the planner's semester list)
         'offices': {n: office_label(merged[n]) for n in sorted(everyone) if n in merged},
         'offices_src': src,
         'notes': notes,
-        # NoteKnock listesi otomatik çekilmez (site botlara kapalı); elle eklenen liste olduğu gibi korunur.
+        # The NoteKnock list is not fetched automatically (the site is closed to bots); the hand-made list is kept as it is.
         'noteknock': data.get('noteknock', []),
-        # Hoca e-postaları (bogazici.edu.tr bölüm sayfaları + AVESİS, Aralık 2026); elle yenilenir, olduğu gibi korunur.
+        # Instructor e-mails (bogazici.edu.tr department pages + AVESİS, December 2026); updated by hand, kept as they are.
         'emails': data.get('emails', {}),
         'cal': cal,
         'news': news,
@@ -2275,10 +2318,10 @@ def main(argv=None):
         'req': reqs,
         'apply': apply_,
         'curr': clean_curricula(curr, fresh),
-        'hss': hss,  # registration duyurularındaki HSS ders listeleri (PDF başına kodlar + birleşim)
-        'yv': yv,  # veri/yemek.json sürümü (yemekhane saatleri ve menü)
-        'hv': hv,  # veri/ dosyalarının sürümü: tarayıcı bu dosyaları ?v=hv ile ister, eski önbellek karışmaz
-        'tchg': tchg,  # dönem -> verisinin son değiştiği gün (takip modu için)
+        'hss': hss,  # HSS course lists from the registration announcements (codes per PDF + their union)
+        'yv': yv,  # version of veri/yemek.json (cafeteria hours and menu)
+        'hv': hv,  # version of the veri/ files: the browser requests them with ?v=hv, so an old cache does not get mixed in
+        'tchg': tchg,  # semester -> the day its data last changed (for watch mode)
     }
     shutil.copyfile(path, path.with_suffix(path.suffix + '.bak'))
     path.write_text(write_data(page, data), encoding='utf-8')
@@ -2313,13 +2356,13 @@ def selftest():
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><strong>AD 101 Introduction to Management (3+0+0) 3 ECTS 5</strong><br />'
                    '<strong>(Yönetime Giriş)</strong><br />An introductory survey.<br /><strong>Prerequisite: AD 100.</strong></p></dd>')
     assert d == {'AD 101': ['Introduction to Management', 'Yönetime Giriş', '3+0+0', '3', '5', 'An introductory survey.', 'AD 100']}, d
-    # Biten dönem arşive yazılır; güncel dönemler listede çıkmaz.
+    # A finished semester is written to the archive; current semesters do not appear in the list.
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         vd = Path(tmp)
         got = archive_terms(vd, {'2025/2026-2': {'m': [1]}, '2026/2027-1': {'m': [1]}}, {'2026/2027-1': {}, '2026/2027-2': {}})
         assert got == ['2025/2026-2'] and past_file(vd, '2025/2026-2').name == '2025-2026-2.json', got
-    # Kontenjan sayfası: bölüm, statü ve durum (sayılar alınmaz).
+    # Quota page: department, status and state (the numbers are not taken).
     qp = ("Quota Information, if any, for TRM 223.01 <b>Max. Classroom Capacity:</b> 71<td>Departmental Quotas:</td><tr class='schtd'><td><p>ALL&nbsp;</td><td><p>UNDERGRADUATE&nbsp;</td>"
           "<td><p>Consent Of Instructor&nbsp;</td><td><p>1&nbsp;</td></tr><tr class='schtd'><td><p>TOURISM MANAGEMENT&nbsp;</td>"
           "<td><p>UNDERGRADUATE&nbsp;</td><td><p>Unlimited&nbsp;</td><td><p>60&nbsp;</td></tr><tr class='schtd'><td><p>TOURISM MANAGEMENT&nbsp;</td>"
@@ -2333,7 +2376,8 @@ def selftest():
         except exc:
             pass
     assert quota_page_url('2026/2027-2', 'MIS 233.01').endswith('abbr=MIS&code=233&section=01&donem=2026%2F2027-2')
-    # Kontenjan taraması uçtan uca (ağsız, gerçek sayfa biçimleriyle): lisans, lisansüstü, yayımlanmamış şube, uyarı sayfası.
+    # Quota scan from start to end (no network, with the real page formats): undergraduate, graduate, unpublished section,
+    # warning page.
     def qpage(code, rows):
         return (f"Quota Information ... Restriction(s), if any, for <strong>{code}</strong> Departmental Quotas:"
                 + ''.join(f"<tr class='schtd'><td><p>{a}&nbsp;</td><td><p>{b}&nbsp;</td><td><p>{c}&nbsp;</td><td><p>0&nbsp;</td></tr>" for a, b, c in rows)
@@ -2361,33 +2405,34 @@ def selftest():
             assert named == {'AD 501.01': [['MANAGEMENT', 'G', 'c'], ['MANAGEMENT', 'O', 'c']],
                              'CMPE 300.01': [['COMPUTER ENGINEERING', 'U', 'u']], 'EE 271.02': [['ALL', 'A', 'u']],
                              'TRM 223.01': [['ALL', 'U', 'c'], ['TOURISM MANAGEMENT', 'U', 'u']]}, named
-            # Ertesi gün: sadece kaydı olmayanlar (okunamayan MIS, olmayan HIST) istenir; MIS artık açılıyor.
+            # Next day: only those without a record are requested (MIS, which could not be read, and HIST, which did not exist); MIS now
+            # opens.
             asked.clear()
             pages['MIS 233.01'] = qpage('MIS 233.01', [('MANAGEMENT INFORMATION SYSTEMS', 'UNDERGRADUATE', 'Unlimited')])
             update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}})
             q = json.loads(quota_file(vd, T).read_text(encoding='utf-8'))
             assert sorted(asked) == ['HIST 105.01', 'MIS 233.01'] and 'MIS 233.01' in q['s'] and len(q['s']) == 5, (asked, q)
-            # Pazartesi (full): hepsi yeniden istenir. Süre dolmuşsa hiç istek atılmaz, dosya bozulmaz.
+            # Monday (full): all are requested again. If the time is already up, no request is sent and the file is not damaged.
             asked.clear()
             update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full=True)
             assert len(asked) == 6, asked
             asked.clear()
             update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full=True, budget=0)
             assert not asked and len(json.loads(quota_file(vd, T).read_text(encoding='utf-8'))['s']) == 5
-            # Kontenjanları yayımlanmamış dönem: ~60 istekte bırakılır, dosya yazılmaz.
+            # Semester whose quotas are not published: given up after ~60 requests, no file is written.
             asked.clear()
             fall = dict.fromkeys(pages)
             many = {f'HIST {100 + i}.01': None for i in range(200)}
             for c in many:
                 pages[c] = 'Quota Information No Such Course In This Semester...'
             update_dept_quotas(vd, {T: {'courses': fall}, '2026/2027-2': {'courses': many}})
-            assert 60 <= len(asked) - 1 <= 80 and not quota_file(vd, '2026/2027-2').exists(), len(asked)   # güzde sadece HIST 105
-            # Biten dönem: dosyası silinir.
+            assert 60 <= len(asked) - 1 <= 80 and not quota_file(vd, '2026/2027-2').exists(), len(asked)   # only HIST 105 in fall
+            # Finished semester: its file is deleted.
             update_dept_quotas(vd, {'2026/2027-2': {'courses': {}}})
             assert not quota_file(vd, T).exists()
     finally:
         globals()['get'], time.sleep = real_get, real_sleep
-    # Eski dönem sayfası: "Quota" sütunu yok, sütunlar başlıktan bulunur.
+    # Old semester page: no "Quota" column, the columns are found from the header.
     old = ('<tr><td>Code.Sec</td><td>Desc.</td><td>Name</td><td>Cr.</td><td>Ects</td><td>Instr.</td><td>Days</td><td>Hours</td>'
            '<td>Course Delivery Method</td><td>Final Exam Location</td><td>Rooms</td><td>Exam</td><td>Sl.</td><td>Required for Dept.(*)</td><td>Departments</td></tr>'
            '<tr class="schtd"><td>CMPE140.01</td><td>Desc.</td><td>INTRO</td><td>3</td><td>5</td><td>KAAN ÖZTÜRK</td><td>WW</td><td>56</td>'
@@ -2395,11 +2440,11 @@ def selftest():
     sk = {'rooms': set(), 'courses': {}, 'meets': set(), 'ex': defaultdict(list)}
     parse_page(old, sk)
     assert sk['courses']['CMPE 140.01'][3] == 'KAAN ÖZTÜRK' and ('CMPE 140.01', '', 'KAAN ÖZTÜRK', 'W', 6, 'NH 401') in sk['meets'], sk
-    # Yorum içindeki kaldırılmış ders atlanır, arkasındaki dersin açıklaması ona yapışmaz.
+    # A removed course inside a comment is skipped, and the description of the course after it does not stick to it.
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><!--<strong>CMPE 200 Old Course (3+0+0) 3 ECTS 5</strong><br />'
                    'Old text.<br />--><strong>CMPE 210 New Course (3+0+2) 4 ECTS 5</strong><br />New text.</p></dd>')
     assert list(d) == ['CMPE 210'] and d['CMPE 210'][5] == 'New text.', d
-    # Profil: kişi bloğundaki CV ve AVESIS linkleri; menüdeki linkler sayılmaz. Eşleşme unvanları ve baş harfleri yok sayar.
+    # Profile: CV and AVESIS links in the person block; links in the menu do not count. Matching ignores titles and initials.
     pg = ('<a href="/cv_menu.pdf">menu</a><div class="person-detail-module2"><div class="person-name"> Professor Dilek Altun Bölüm Başkanı </div>'
           '<a href="mailto:x@y"><strong>Office :</strong> ETA 210 </a><a href="/media/web/userfiles/files/cv_daltun_2025.pdf">CV</a>'
           '<a href="https://avesis.bogazici.edu.tr/dilek.altun">AVESIS</a><a href="/files/makale_2019.pdf">Bir makale</a></div><footer><a href="https://x.com/u">x</a></footer>')
@@ -2410,12 +2455,13 @@ def selftest():
     lk = match_links([pr, {'name': 'Fatih Yılmaz', 'cv': ['c.pdf'], 'avesis': []}, {'name': 'Ali Kaya', 'cv': ['k.pdf'], 'avesis': []}],
                      {'DİLEK ALTUN', 'FATİH F.YILMAZ', 'ALİ KAYA', 'ALİ R.KAYA'})
     assert lk == {'a': {'DİLEK ALTUN': 'https://avesis.bogazici.edu.tr/dilek.altun'}, 'c': {'ALİ KAYA': 'k.pdf', 'DİLEK ALTUN': pr['cv'][0], 'FATİH F.YILMAZ': 'c.pdf'}}, lk
-    # Müfredat: "18/19" toplam satırı atılır; kredi sütunu olmayan programın kredileri registration'dan gelir.
+    # Curriculum: the "18/19" total row is dropped; the credits of a program with no credit column come from registration.
     cc = clean_curricula({'Ç': [[2, [['TR 106', 'Research', 3.0], ['', '18/19', 32.0], ['', 'Departmental Elective', 3.0]]]],
                           'Hukuk': [[1, [['LAW 101', 'Hukuka Giriş', 0], ['', 'Seçmeli', 0]]]]},
                          {'x': {'courses': {'LAW 101.01': ['INTRO', '4', '', 0]}}})
     assert cc == {'Ç': [[2, [['TR 106', 'Research', 3.0], ['', 'Departmental Elective', 3.0]]]], 'Hukuk': [[1, [['LAW 101', 'Hukuka Giriş', 4.0], ['', 'Seçmeli', 0]]]]}, cc
-    # Paragraf içinde kalan başlıklar ayrılır; yazım farkları kabul edilir; ön koşuldaki ders adı bölünmez.
+    # Headings left inside a paragraph are split off; spelling differences are accepted; a course name in a prerequisite is not
+    # split off.
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><strong>FLED 315 Old English (3+0+0) 3 ECTS 4</strong><br />'
                    'Teaching English. FLED 316 Varieties of English (3+0+0) 3 ECTS: 4 (İngilizcenin Türleri) Development of varieties. '
                    'PRED 350 Teaching Geometry (3+0+0 ) 3 ECTS 8 (Geometri Öğretimi) Teaching undefined terms. '
