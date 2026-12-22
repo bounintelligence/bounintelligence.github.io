@@ -1870,32 +1870,49 @@ def keep_unread(old, new, failed):
 
 # ---------------------------------------------------------------- semesters and HTML
 
-BUIS = 'https://registration.bogazici.edu.tr/buis/general/schedule.aspx'
+BUIS = [f'https://registration.{host}/buis/general/schedule.aspx' for host in ('bogazici.edu.tr', 'boun.edu.tr')]
 
 
-def buis_terms():
-    """From the semester list on the BUIS schedule page: the semester selected for registration + the one before it (the
+def buis_terms(url):
+    """From the semester list on the BUIS schedule page at url: the semester selected for registration + the one before it (the
     current one)."""
-    opts = re.findall(r'<option( selected="selected")? value="(\d{4}/\d{4}-\d)"', get(BUIS))
+    page = get_utf8(url)
+    opts = re.findall(r'<option( selected="selected")? value="(\d{4}/\d{4}-\d)"', page)
     values = [v for _, v in opts]
     chosen = [v for sel, v in opts if sel]
-    if not chosen:
-        raise ValueError('seçili dönem yok')
+    if not chosen:   # the start of the page goes into the log, to see what came instead of the list
+        raise ValueError(f'seçili dönem yok, gelen sayfa: {_clean(page)[:80]!r}')
     pair = values[values.index(chosen[0]):][:2]
     if len(pair) < 2:   # the list always goes on with older semesters
         raise ValueError('yarım dönem listesi')
     return sorted(pair)
 
 
+def opened_terms(terms):
+    """Those of terms that have courses in registration. A semester that cannot be read counts as not open yet."""
+    out = []
+    for t in terms:
+        try:
+            if any(found['courses'] for found in probe(t)):
+                out.append(t)
+        except Exception as e:
+            print(f'  {t} açık mı bilinmiyor ({e})', file=sys.stderr)
+    return out
+
+
 def current_terms(data):
-    """Semesters in BUIS. If it cannot be read, the semesters we already have stay: a guess from the date can drop a full semester from
-    the site. The guess is only used when there is no semester at all (the first run)."""
-    try:
-        return buis_terms()
-    except Exception as e:
-        kept = sorted(data.get('terms', {}))
-        warn(f'BUIS dönem listesi okunamadı ({e})' + ('; eldeki dönemler korunuyor' if kept else ''))
-        return kept or guess_terms()
+    """Semesters in BUIS, from either of its two addresses. If the list cannot be read, the semesters we already have stay, and a newer
+    one (guessed from the date) is added once its courses are in registration, so the site moves on without BUIS too. The guess
+    alone would drop a full semester from the site, it is only used when there is no semester at all (the first run)."""
+    for url in BUIS:
+        try:
+            return buis_terms(url)
+        except Exception as e:
+            warn(f'BUIS dönem listesi okunamadı ({urllib.parse.urlsplit(url).hostname}: {e})')
+    kept = sorted(data.get('terms', {}))
+    if not kept:
+        return guess_terms()
+    return sorted(kept + opened_terms([t for t in guess_terms() if t > kept[-1]]))[-2:]
 
 
 # ---------------------------------------------------------------- course registration period: watch mode
@@ -1941,16 +1958,18 @@ def watched_terms(data, terms, today=None):
     return out
 
 
+def probe(term):
+    """Reads a few large departments of a semester one by one (much cheaper than the whole semester) and yields what each page has."""
+    for q in dept_links(term):
+        if re.search(r'kisaadi=(%s)&' % '|'.join(PROBE_DEPTS), q):
+            sink = {'rooms': set(), 'courses': {}, 'meets': set(), 'ex': defaultdict(list)}
+            parse_page(dept_page(q), sink)
+            yield sink
+
+
 def term_has_hours(term):
-    """Looks at a few department pages for a semester thought to have no hours yet (much cheaper than fetching the whole
-    semester)."""
-    deps = [q for q in dept_links(term) if re.search(r'kisaadi=(%s)&' % '|'.join(PROBE_DEPTS), q)]
-    for q in deps:
-        sink = {'rooms': set(), 'courses': {}, 'meets': set(), 'ex': defaultdict(list)}
-        parse_page(dept_page(q), sink)
-        if any(m[4] for m in sink['meets']):
-            return True
-    return False
+    """Has registration published class hours for a semester thought to have none yet?"""
+    return any(m[4] for found in probe(term) for m in found['meets'])
 
 
 def term_signature(t):
@@ -2766,8 +2785,17 @@ def selftest():
             raise AssertionError('boş dönem kabul edildi')
         except ValueError:
             pass
-        globals()['get'] = lambda url: other   # BUIS cannot be read: the semesters we have stay
-        assert current_terms({'terms': {'2026/2027-2': {}, '2026/2027-1': {}}}) == ['2026/2027-1', '2026/2027-2']
+        # Semester list: BUIS from either address. Without it the semesters we have stay, and a newer one joins once it has courses.
+        have = {'terms': {'2026/2027-2': {}, '2026/2027-1': {}}}
+        options = ''.join(f'<option{" selected=" + chr(34) + "selected" + chr(34) if t.endswith("-3") else ""} value="{t}">' for t in ('2026/2027-3', '2026/2027-2', '2026/2027-1'))
+        globals()['get_utf8'] = lambda url: options if '//registration.boun.' in url else other
+        assert current_terms(have) == ['2026/2027-2', '2026/2027-3']
+        globals()['get_utf8'] = lambda url: other
+        real.update(guess_terms=guess_terms, probe=probe)
+        globals()['guess_terms'] = lambda: ['2026/2027-2', '2026/2027-3']
+        for courses, want in (({}, ['2026/2027-1', '2026/2027-2']), ({'MATH 101.01': []}, ['2026/2027-2', '2026/2027-3'])):
+            globals()['probe'] = lambda term, courses=courses: iter([{'courses': courses}])
+            assert current_terms(have) == want
         globals()['get_utf8'] = lambda url: other   # final exam schedule: an empty list for the same semester does not delete the old one
         finals = {'term': '2026/2027-1', 'rows': [['x']], 'ex': []}
         assert fetch_finals([], finals) == finals

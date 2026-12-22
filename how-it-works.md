@@ -113,7 +113,7 @@ Every run starts with `boun_refresh.py --test`, an offline test suite over the p
 
 **Networking** uses `urllib` with three attempts and linear backoff. A blocked request (HTTP 403 or 429) is not repeated, and the long registration and profile scans stop there. Registration pages are decoded as ISO-8859-9 (Turkish Latin-5). Department pages are fetched with 12 threads, syllabus pages with 8, quota pages with 6, history semesters with 4 and staff profiles with 2. Sources that are rate-sensitive, such as the calendar, announcements, Bounot and the shuttle site, are fetched one by one with a 0.7 to 1.2 second delay between requests.
 
-**Choosing semesters.** `buis_terms()` reads the semester dropdown of the BUIS schedule page and takes the semester that is selected for registration plus the one before it. If that page cannot be read, `current_terms()` keeps the semesters that are already in the data. `guess_terms()` derives the pair from today's date only when there is no data yet.
+**Choosing semesters.** `buis_terms()` reads the semester dropdown of the BUIS schedule page and takes the semester that is selected for registration plus the one before it. `current_terms()` tries both addresses of that page. If neither can be read, the semesters already in the data stay, and the next one (guessed from the date with `guess_terms()`) is added as soon as `probe()` finds courses for it in registration, so the site moves to the new semester without BUIS too. The guess alone is used only on the first run, when there is no data yet. A list that can't be read shows up as a warning on the page of the run, with the start of the page that came instead.
 
 ### Watch mode
 
