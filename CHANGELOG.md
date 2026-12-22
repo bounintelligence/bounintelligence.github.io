@@ -2,6 +2,43 @@
 
 The main features in each version of BOUN Intelligence. Everything done on the same day counts as one update. The data itself (schedules, finals, announcements and so on) updates automatically, so it is not listed here.
 
+## v1.3 (22 December 2026)
+
+A large bug fix release. The whole site and the scraper were reviewed line by line, and a full academic year was simulated to check that everything keeps updating on its own.
+
+**Semester changes**
+
+- The site moves through fall, spring, summer school and the next fall by itself. During the break, course pages and the planner open with the semester you are registering for.
+- The empty classroom search uses the semester of the day you pick, and it knows that a semester is over after the finals.
+- If a semester has begun but registration hasn't published its hours yet, the site says so.
+- Finals are only shown on the pages of their own semester.
+- Around registration, department quotas are read every day instead of only on Mondays.
+
+**Calendar**
+
+- Past months stay. Events since September 2025 were added back, and events that end are no longer deleted.
+- Long application periods no longer hide the last day of classes, finals and holidays.
+
+**Fixes on the site**
+
+- Make-up exams are marked in the classroom finals table, so they no longer look like a course's final.
+- GPA calculator: a new transcript replaces your old guesses, the target GPA counts courses without a grade yet, and names like "Sanat" are no longer read as course codes.
+- Course planner: courses added in one tab are no longer lost in another, "My plan" no longer shrinks at medium window widths, and typing CHE no longer lists CHEM courses.
+- Dark mode: the course preview and the messages in the planner are readable.
+- Search finds classrooms again after you pick spring on a course page.
+- If a file fails to download, trying again now works without reloading the page.
+- Exams of instructors with two surnames or an initial are matched to their sections.
+- The Erasmus label opens when the call is published and closes when the results are out.
+- Applications that have closed move out of "Güncel başvurular" (current applications).
+
+**Scraper**
+
+- A half, empty or wrong page from a university site never replaces good data.
+- When a site blocks the scraper, long scans stop at once.
+- Every long scan has a time limit, so one slow site can't cancel the whole day's update.
+- More instructor offices are read from Word syllabi, and offices stay when a semester ends.
+- All code comments are now in English.
+
 ## v1.2 (13 December 2026)
 
 - New Meals page: what is open right now on your campus and until when, and the day's breakfast, lunch and dinner with normal, vegan and packed menus, calories and ingredients. On phones it takes the course planner's place in the bottom bar.

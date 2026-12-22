@@ -8,27 +8,39 @@ const DATA = JSON.parse(document.getElementById('bi-data').textContent || '{}');
 DATA.terms ??= {};
 DATA.offices ??= {};
 const TERMS = Object.keys(DATA.terms);
-// Past semesters (planner only): veri/donemler/<2019-2020-1>.json, downloaded when picked. Newest first.
+// Past semesters (planner, Classrooms and Instructors pages): veri/donemler/<2019-2020-1>.json, downloaded when picked. Newest first.
 const PAST = DATA.past ?? [];
 // Schedules of the past semesters picked on the Classrooms and Instructors pages (downloaded when picked, kept as long as
 // the page stays open).
 const PASTD = {};
-// Current semester: the newest semester whose class hours are published and whose "Derslerin başlaması" (classes begin)
-// date in the academic calendar has passed. A semester with no start date in the calendar (it began long ago) counts as
-// started. E.g. if spring starts on 18 January, the site moves to spring that day.
+// Semester dates come from the academic calendar ("Derslerin başlaması", classes begin). termFrom: before this day nothing in the
+// calendar belongs to the semester. Next year's calendar can be published after the fall class hours, so without a start date
+// fall counts as started on 15 September.
+const termFrom = t => { const y = +t.slice(0, 4); return { 1: `${y}-08-15`, 2: `${y + 1}-01-01`, 3: `${y + 1}-06-01` }[t.at(-1)]; };
 function termStart(t) {
-  const y = +t.slice(0, 4), s = t.at(-1), evs = Object.values(DATA.cal ?? {});
-  const f = (re, a, b) => evs.find(e => re.test(e[0]) && e[1] >= a && e[1] <= b)?.[1];
-  return s === '1' ? f(/^Derslerin başlaması/i, `${y}-08-01`, `${y}-10-31`)
-    : s === '2' ? f(/^Derslerin başlaması/i, `${y + 1}-01-01`, `${y + 1}-03-31`)
-    : f(/^Yaz Öğretimi.*derslerinin başlaması/i, `${y + 1}-06-01`, `${y + 1}-07-31`);
+  const y = +t.slice(0, 4), s = t.at(-1), from = termFrom(t), until = { 1: `${y}-10-31`, 2: `${y + 1}-03-31`, 3: `${y + 1}-07-31` }[s];
+  const re = s === '3' ? /^Yaz Öğretimi.*derslerinin başlaması/i : /^Derslerin başlaması/i;
+  return Object.values(DATA.cal ?? {}).find(e => re.test(e[0]) && e[1] >= from && e[1] <= until)?.[1] ?? (s === '1' ? `${y}-09-15` : undefined);
+}
+// The semester on a date: the newest one whose class hours are published and whose classes have begun. E.g. if spring starts on
+// 18 January, the site moves to spring that day.
+function termOn(date) {
+  const sch = TERMS.filter(t => DATA.terms[t].m.length).reverse();
+  return sch.find(t => !(termStart(t) > date)) ?? sch.at(-1) ?? TERMS[0] ?? null;
 }
 let CUR_TERM = null;
-function curTerm() {
-  if (CUR_TERM) return CUR_TERM;
-  const today = isoIST(), sch = TERMS.filter(t => DATA.terms[t].m.length).reverse();
-  return CUR_TERM = sch.find(t => !(termStart(t) > today)) ?? sch.at(-1) ?? TERMS[0] ?? null;
-}
+const curTerm = () => CUR_TERM ??= termOn(isoIST());
+// The semester that course pages and the planner open with: between two semesters the next fall or spring, as soon as its hours are
+// published, because that is the one students are registering for.
+const planTerm = () => {
+  const next = TERMS.filter(t => t > curTerm() && !t.endsWith('-3') && DATA.terms[t].m.length).at(-1);
+  return next && !classesOn(isoIST()).on ? next : curTerm();
+};
+// Warning for a date on which a semester's classes have started but registration has not published its hours yet, otherwise null.
+const lateNote = (date, shown) => {
+  const late = TERMS.find(t => !DATA.terms[t].m.length && termStart(t) <= date);
+  return late ? h('span', { class: 'finalnote' }, `${termLong(late)} ders saatleri henüz yayımlanmadı, ${termLong(shown)} programı gösteriliyor`) : null;
+};
 // "2026/2027-1" -> "2026–27 Güz" (fall), "2025/2026-3" -> "2026 Yaz okulu" (summer school)
 const termLong = t => t.endsWith('-3') ? `${t.slice(5, 9)} Yaz okulu` : `${t.slice(0, 4)}–${t.slice(7, 9)} ${TERM_NAME(t)}`;
 const DAYS = [['M', 'Pazartesi', 'Pzt'], ['T', 'Salı', 'Sal'], ['W', 'Çarşamba', 'Çar'], ['Th', 'Perşembe', 'Per'], ['F', 'Cuma', 'Cum'], ['St', 'Cumartesi', 'Cmt']];
@@ -115,7 +127,7 @@ const quotaUrl = (id, term = state.term) => {
 };
 const QUOTA_ICON = '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
 const quotaHTML = (id, esc) => { const u = quotaUrl(id); return u ? `<a class="sylbtn" href="${esc(u)}" target="_blank" rel="noopener" title="Kontenjan, bölüm kısıtı ve o anki kayıt sayısı (registration). Dönem bitince registration bu sayfayı kaldırabiliyor.">${QUOTA_ICON}Kontenjan</a>` : ''; };
-const quotaLink = id => { const u = quotaUrl(id); return u ? h('a', { class: 'sylbtn', href: u, target: '_blank', rel: 'noopener', title: 'Kontenjan, bölüm kısıtı ve o anki kayıt sayısı (registration). Dönem bitince registration bu sayfayı kaldırabiliyor.', html: QUOTA_ICON + 'Kontenjan' }) : null; };
+const quotaLink = (id, term) => { const u = quotaUrl(id, term); return u ? h('a', { class: 'sylbtn', href: u, target: '_blank', rel: 'noopener', title: 'Kontenjan, bölüm kısıtı ve o anki kayıt sayısı (registration). Dönem bitince registration bu sayfayı kaldırabiliyor.', html: QUOTA_ICON + 'Kontenjan' }) : null; };
 const sylHTML = (u, esc) => u ? `<a class="sylbtn" href="${esc(u)}" target="_blank" rel="noopener" title="Hocanın yüklediği syllabus (yeni sekmede)">${SYL_ICON}Syllabus</a>` : '';
 const sylLink = u => u ? h('a', { class: 'sylbtn', href: u, target: '_blank', rel: 'noopener', title: 'Hocanın yüklediği syllabus (yeni sekmede)', html: SYL_ICON + 'Syllabus' }) : null;
 
@@ -170,6 +182,17 @@ function openNotes(code) {
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-notes]'); if (!b) return; e.preventDefault(); e.stopPropagation(); openNotes(b.dataset.notes); }, true);
 const push = (map, k, v) => (map.get(k) ?? map.set(k, []).get(k)).push(v);
 const groupBy = (arr, f) => arr.reduce((m, x) => (push(m, f(x), x), m), new Map());
+// Joins consecutive hours of meetings sorted by day and hour into one row: { ...first meeting, a: first hour, b: last hour }.
+// Only meetings with the same keyOf are joined, so parallel meetings at the same hour (a lab in two rooms) stay on separate rows.
+function joinHours(sorted, keyOf) {
+  const runs = [];
+  for (const x of sorted) {
+    const key = keyOf(x), run = runs.filter(r => r.key === key).at(-1);
+    if (run && x.s - run.b <= 1) run.b = x.s;   // the next hour, or the same hour again
+    else runs.push({ ...x, key, a: x.s, b: x.s });
+  }
+  return runs;
+}
 const enc = encodeURIComponent;
 // DOM append does not flatten arrays and writes null as "null"; this wrapper handles both.
 const add = (el, ...kids) => el.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
@@ -218,7 +241,8 @@ const models = {};
 function model(term = state.term) {
   if (models[term]) return models[term];
   const t = DATA.terms[term] ?? PASTD[term];
-  const at = new Map(t.rooms.map(r => [r, new Map()])); // room -> "M3" -> [meeting]
+  // room -> "M3" -> [meeting]. Rooms that only the other current semester uses are here too: they exist and have no classes now.
+  const at = new Map((DATA.terms[term] ? TERMS.flatMap(x => DATA.terms[x].rooms) : t.rooms).map(r => [r, new Map()]));
   const teach = new Map(), byCode = new Map(), sections = new Map(), taught = new Map(), deptOf = new Map();
   for (const [c, kind, p, d, s, rs] of t.m) {
     const mt = { code: c, kind, p, d, s, rooms: rs ? rs.split(', ') : [] };
@@ -260,18 +284,25 @@ function allCourses() {
   return ALLC;
 }
 const termTags = terms => TERMS.length > 1 ? terms.map(t => h('span', { class: `termtag tt${String(t).at(-1)}`, title: t }, TERM_NAME(t))) : null;
+// Redraws the search list when the archive arrives, but only if the text is still the same. Otherwise it would redraw once
+// for every key pressed during the download.
+const ifUnchanged = (input, draw) => { const typed = input.value; return () => { if (typed.trim() && input.value === typed) draw(); }; };
 // The top search also finds instructors from past semesters: the archive (veri/hocalar.json) is downloaded on the first
 // search, and the index is rebuilt when it arrives.
 let HOCA_ARCH = null;
+function loadHocaArch(then) {
+  if (HOCA_ARCH) return;
+  hocaFile().then(hf => { if (hf?.p) { HOCA_ARCH = hf; then(); } });
+}
 // The same for courses not offered this year (veri/dersindex.json: code -> [name, last semester it was offered;
 // -1 = not offered since 2019-20, only in the catalog]).
 let COURSE_ARCH = null;
 const courseArchFile = () => veri('dersindex.json');
 const archCourseSub = (ca, b) => { const [n, i] = ca.c[b];
-  return `${titleCase(n)} · ${i >= 0 ? `bu yıl açılmıyor · en son ${termLabel(ca.terms[i])}` : "katalogda var · 2019-20'den beri açılmadı"}`; };
+  return `${titleCase(n)} · ${i >= 0 ? `şu an açılmıyor · en son ${termLabel(ca.terms[i])}` : "katalogda var · 2019-20'den beri açılmadı"}`; };
 function loadCourseArch(then) {
   if (COURSE_ARCH) return;
-  COURSE_ARCH = {}; courseArchFile().then(ca => { if (ca?.c) { COURSE_ARCH = ca; then?.(); } });
+  courseArchFile().then(ca => { if (ca?.c) { COURSE_ARCH = ca; then(); } });
 }
 function searchIndex(m) {
   const arch = `${!!HOCA_ARCH?.p}${!!COURSE_ARCH?.c}`;
@@ -307,16 +338,13 @@ function search(q, m, limit = 6) {
 // =====================================================================
 // State, routing, shell
 // =====================================================================
-// plTerm: the past semester picked in the planner (if none, the planner shows state.term too; the other pages always use
-// state.term).
-// rt: the semester picked on the Classrooms and Instructors pages (if none, the current semester; reloading the page goes
+// term: the current semester picked on the course page and in the planner. The top search and the upcoming finals always
+// follow the semester we are in (curTerm), empty classrooms the semester of the selected day.
+// plTerm: the past semester picked in the planner (if there is none, the planner shows state.term).
+// rt: the semester picked on the Classrooms and Instructors pages (if there is none, the current one; reloading the page goes
 // back to the current semester).
 const state = { term: null, plTerm: null, rt: null };
 let routeTok = 0;
-{
-  const saved = store.get('bi-term');
-  state.term = TERMS.includes(saved) ? saved : TERMS.find(t => DATA.terms[t].m.length) ?? TERMS[0] ?? null;
-}
 // Pages in the phone's bottom bar (shown in ROUTES order).
 const TAB_MAIN = ['bos', 'ders', 'yemek', 'takvim'];
 const ROUTES = [['bos', 'Boş derslik', 'Boş'], ['derslik', 'Derslikler', 'Derslik'], ['hoca', 'Hocalar', 'Hoca'], ['ders', 'Dersler', 'Ders'], ['plan', 'Ders planlayıcı', 'Plan'], ['gno', 'GPA hesaplayıcı', 'GPA'], ['ring', 'Ring saatleri', 'Ring'], ['yemek', 'Yemek', 'Yemek'], ['takvim', 'Takvim ve duyurular', 'Takvim'], ['basvuru', 'ÇAP / Yan Dal / Yatay', 'ÇAP'], ['exchange', 'Erasmus/Exchange', 'Erasmus']];
@@ -342,7 +370,7 @@ function shell() {
     .map(t => h('option', { value: t }, termLong(t) + (t === curTerm() ? ' · şu an' : ''))));
   sel.value = rt;
   sel.onchange = () => { state.rt = sel.value === curTerm() ? null : sel.value; route(); };
-  // Bottom left: the date of the data and the name of the person who made the site.
+  // Bottom left: the date of the data, the name of the person who made the site and the GitHub link.
   const built = DATA.built ? new Date(DATA.built).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
   $('#sideFoot').replaceChildren(h('div', null, `Veri: ${built}`), h('div', { class: 'madeby' }, 'Ömer Cem Batırel'),
     h('a', { class: 'howlink', href: 'https://github.com/bounintelligence/bounintelligence.github.io', target: '_blank', rel: 'noopener' }, 'GitHub reposu ↗'));
@@ -364,19 +392,24 @@ function route() {
   // On a page that is not in the bottom bar, "Tümü" looks selected.
   const more = document.querySelector('#tabbar .tabmore');
   if (more && !TAB_MAIN.includes(r.view)) more.setAttribute('aria-current', 'page');
-  // The general search at the top is only on the classroom / instructor / course pages; it is hidden in the planner, Exchange
-  // and the guide.
+  // The general search at the top is only on the empty classroom, classroom, instructor, course and calendar pages. The planner,
+  // the guide and the other pages hide it.
   $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders', 'takvim'].includes(r.view);
   document.documentElement.classList.toggle('planpage', r.view === 'plan');
-  // Semester choice only on the Classrooms and Instructors pages. Boş derslik (empty classrooms) always uses the current
-  // semester; the course page has its own choice.
+  // Semester choice only on the Classrooms and Instructors pages. Boş derslik (empty classrooms) uses the semester
+  // of the selected day; the course page has its own choice.
   $('#terms').style.display = ['derslik', 'hoca'].includes(r.view) ? '' : 'none';
   pageSearch = null;
   q.placeholder = r.view === 'takvim' ? 'Duyuru ya da takvimde ara…  (burs, kayıt, final, yurt)' : Q_PH;
   const view = $('#view');
+  plListeners.abort();
   view.replaceChildren();
   q.value = '';
   closePop();
+  // The title is written first, so it is also right while a past semester is downloading. Pages with their own title (Yemek,
+  // Takvim…) overwrite it.
+  const title = r.view === 'plan' ? 'Ders planlayıcı' : r.arg;
+  document.title = `${title ? title + ' · ' : ''}BOUN Intelligence`;
   if (r.view === 'exchange') return renderExchange(view);
   if (r.view === 'takvim') return renderCalendar(view);
   if (r.view === 'ring') return renderRing(view);
@@ -408,8 +441,8 @@ function route() {
     return;
   }
   const m = r.view === 'bos' ? model(curTerm()) : r.view === 'derslik' || r.view === 'hoca' ? model(rt) : model();
+  if (m.live && ['derslik', 'hoca'].includes(r.view)) add(view, lateNote(isoIST(), m.term));
   ({ bos: renderFree, derslik: renderRoom, hoca: renderTeacher, ders: renderCourse, plan: renderPlanner })[r.view](view, r.arg, r.q, m);
-  document.title = `${r.arg ? r.arg + ' · ' : ''}BOUN Intelligence`;
 }
 const emptyState = (title, text, extra) => h('div', { class: 'empty-state fade' }, h('b', null, title), h('p', null, text), extra);
 // replaceState is forbidden in some embedded viewers; if it fails, carry on without updating the address bar.
@@ -425,9 +458,7 @@ const Q_PH = q.placeholder;
 function closePop() { pop.hidden = true; }
 function renderPop() {
   if (pageSearch) { closePop(); return pageSearch(q.value); }
-  if (!HOCA_ARCH && q.value.trim()) { HOCA_ARCH = {}; hocaFile().then(hf => { if (hf?.p) { HOCA_ARCH = hf; if (q.value.trim() && !pageSearch) renderPop(); } }); }
-  if (q.value.trim()) loadCourseArch(() => { if (q.value.trim() && !pageSearch) renderPop(); });
-  const groups = state.term ? search(q.value, model()) : [];
+  const groups = state.term ? search(q.value, model(curTerm())) : [];
   pop.replaceChildren();
   if (!q.value.trim()) return closePop();
   if (!groups.length) pop.append(h('div', { class: 'empty' }, `"${q.value.trim()}" için sonuç yok.`));
@@ -438,8 +469,17 @@ function renderPop() {
   }
   pop.hidden = false;
 }
-q.addEventListener('input', () => { popSel = 0; renderPop(); });
-q.addEventListener('focus', () => q.value && renderPop());
+// The archives are only requested on a user action. If renderPop did it, an archive that arrives would redraw the list and
+// the other one that failed would be requested again.
+function runSearch() {
+  if (q.value.trim() && !pageSearch) {
+    const redraw = ifUnchanged(q, renderPop);
+    loadHocaArch(redraw); loadCourseArch(redraw);
+  }
+  renderPop();
+}
+q.addEventListener('input', () => { popSel = 0; runSearch(); });
+q.addEventListener('focus', () => q.value && runSearch());
 q.addEventListener('keydown', e => {
   const links = [...pop.querySelectorAll('a')];
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -602,20 +642,24 @@ function renderFree(view, _arg, qs, m) {
     // Outside the class period (finals week, holidays) the normal class schedule does not count as busy; only the final exam
     // schedule counts.
     const ses = fdate ? classesOn(fdate) : { on: true, why: '' };
-    const regBusy = (r, d, s) => ses.on && m.busy(r, d, s);
+    // The schedule of the semester in session on that date: on the weekend before classes begin, Monday is already the new one.
+    const sch = model(fdate ? termOn(fdate) : curTerm());
+    const regBusy = (r, d, s) => ses.on && sch.busy(r, d, s);
     const inFinal = r => fOn.size && slots.some(([, s]) => finalAt(fdate, r, s));
     const nextFinal = (r, after) => { for (let s = after + 1; s <= 14; s++) if (finalAt(fdate, r, s)) return s; return null; };
-    const camp = m.rooms.filter(r => st.k.includes(campusOf(r)) && slots.every(([d, s]) => !regBusy(r, d, s)));
+    const camp = sch.rooms.filter(r => st.k.includes(campusOf(r)) && slots.every(([d, s]) => !regBusy(r, d, s)));
     const byFinal = camp.filter(inFinal).length;
     const free = camp.filter(r => !inFinal(r))
-      .map(r => { if (!one) return { r }; const a = ses.on ? m.nextBusy(r, one.d, one.b) : null, b = fOn.size ? nextFinal(r, one.b) : null; return { r, until: a && b ? Math.min(a, b) : a || b }; });
+      .map(r => { if (!one) return { r }; const a = ses.on ? sch.nextBusy(r, one.d, one.b) : null, b = fOn.size ? nextFinal(r, one.b) : null; return { r, until: a && b ? Math.min(a, b) : a || b }; });
     const groups = [...groupBy(free, x => building(x.r))].sort(([x], [y]) => (x === OTHER) - (y === OTHER) || collator.compare(x, y));
     const isNow = one && now.live && one.d === now.day && one.a === one.b && one.a === clampSlot(now.slot);
     const when = list.map(x => `${one ? DAYNAME[x.d] : DAYSHORT[x.d]} ${start(x.a)}–${end(x.b)}`).join(' + ');
+    const late = ses.on && fdate ? lateNote(fdate, sch.term) : null;
     count.replaceChildren(`${when}${isNow ? ' (şu an)' : ''} için `, h('b', null, `${free.length} boş derslik`),
       free.length ? (one ? ' · oda yanındaki saat, dolacağı ilk saat' : ' · hepsi seçili tüm saatlerde boş') : '',
       !ses.on ? h('span', { class: 'finalnote' }, ` · ${fmtISO(fdate)}: ${ses.why}, normal ders programı sayılmıyor`) : '',
-      fOn.size ? h('span', { class: 'finalnote' }, ` · final programı dahil: ${byFinal} derslik o saatlerde sınavda`) : '');
+      fOn.size ? h('span', { class: 'finalnote' }, ` · final programı dahil: ${byFinal} derslik o saatlerde sınavda`) : '',
+      ...(late ? [' · ', late] : []));
     results.replaceChildren(...groups.map(([bld, rooms]) => {
       rooms.sort((x, y) => collator.compare(x.r, y.r));
       const info = BUILDINGS[bld];
@@ -639,10 +683,10 @@ function renderFree(view, _arg, qs, m) {
 }
 
 // =====================================================================
-// Weekly table: shared by the room, the instructor and the PNG
+// Weekly table: shared by the room and instructor pages
 // =====================================================================
 // cell(d, s) -> { key, cls, nodes, title?, href? }; consecutive hours with the same key merge into one cell.
-// Two tables are built: row = day on desktop (colspan), row = hour on phones (rowspan). CSS shows one of them.
+// Rows are days and columns are hours, on phones too.
 // opt.rows: rows as [key, name, short name] (default Mon–Sat); opt.now: { live, day, slot } (in the finals table, day is
 // today's date).
 function weekTable(cell, live = true, opt = {}) {
@@ -682,7 +726,7 @@ function renderRoom(view, room, _q, m) {
   const rn = m.live ? roomNow(m, room) : null;
   const status = (() => {
     if (!m.live) return h('span', { class: 'pill' }, `${termLong(m.term)} programı`);
-    if (rn.st === 'final') return h('span', { class: 'pill busy' }, h('span', { class: 'dot' }), `Şu an final sınavı · ${rn.fin.code} · bitiş ${pad(Math.floor(rn.fin.b))}:${pad(Math.round(rn.fin.b % 1 * 60))}`);
+    if (rn.st === 'final') return h('span', { class: 'pill busy' }, h('span', { class: 'dot' }), `Şu an ${rn.fin.makeup ? 'mazeret' : 'final'} sınavı · ${rn.fin.code} · bitiş ${pad(Math.floor(rn.fin.b))}:${pad(Math.round(rn.fin.b % 1 * 60))}`);
     if (rn.st === 'off') return h('span', { class: 'pill' }, h('span', { class: 'dot' }), rn.ses.on ? 'Şu an ders saatleri dışında' : `Şu an boş · ${rn.ses.why}`);
     if (rn.st === 'class') {
       const mt = m.at.get(room).get(now.day + now.slot)[0];
@@ -698,8 +742,9 @@ function renderRoom(view, room, _q, m) {
   // Final exam schedule tab: all weeks of registration's final exam schedule (Monday to Sunday), with this room's exams in
   // the cells.
   const today = isoIST(), finalPeriod = m.live && !rn.ses.on;
-  const allFin = m.live ? [...(DATA.finals?.rows ?? []), ...(DATA.finals?.ex ?? [])] : [];
-  const roomFins = m.live ? finalsInRoom(room) : [];
+  const hasFinals = m.live && DATA.finals?.term === m.term;
+  const allFin = hasFinals ? [...(DATA.finals.rows ?? []), ...(DATA.finals.ex ?? [])] : [];
+  const roomFins = hasFinals ? finalsInRoom(room) : [];
   const monday = iso => isoAdd(iso, -((new Date(iso + 'T12:00:00Z').getUTCDay() + 6) % 7));
   const weeks = [...new Set(allFin.map(x => monday(x[0])))].sort();
   let wk = weeks.includes(monday(today)) ? monday(today) : weeks.find(w => w > today) ?? weeks.at(-1);
@@ -712,7 +757,8 @@ function renderRoom(view, room, _q, m) {
     return weekTable((d, s) => {
       const ex = (finalsOn(d).get(room) ?? []).filter(x => 8 + s < x.b && 8 + s + 50 / 60 > x.a);
       if (!ex.length) return { key: 'free', cls: 'free', nodes: [] };
-      const codes = [...new Set(ex.map(x => x.code))], t = `${hm(ex[0].a)}–${hm(ex[0].b)}`;
+      // Make-up exams are marked, otherwise they look like the course's final on another day.
+      const codes = [...new Set(ex.map(x => x.code))], t = `${ex.every(x => x.makeup) ? 'mazeret ' : ''}${hm(ex[0].a)}–${hm(ex[0].b)}`;
       return { key: codes.join('|') + t, cls: 'busy', title: `${fmtISO(d, { weekday: 'long', day: 'numeric', month: 'long' })} ${t} · ${codes.join(', ')}`,
         href: `#/ders/${enc(codes[0].replace(/^([A-Z]+)\s*/, '$1 '))}`, nodes: [h('div', { class: 'c' }, codes.join(', ')), h('div', { class: 'r' }, t)] };
     }, true, { rows, now: { live: inWeek && nw.slot >= 1 && nw.slot <= 14, day: today, slot: nw.slot } });
@@ -783,6 +829,7 @@ function renderRoom(view, room, _q, m) {
 
 let roomCamp = '';
 // Some offices are already stored as "Ofis 12", so do not write "Ofis" (office) in front a second time.
+const officePill = name => DATA.offices[name] ? h('span', { class: 'pill acc' }, h('b', null, 'Ofis'), ' ', DATA.offices[name]) : null;
 function officeText(o) { return /^ofis\b/i.test(o) ? o : `Ofis ${o}`; }
 function renderRoomIndex(view, m, missing) {
   // The dots follow the situation right now: in finals week only rooms with an exam at that moment are busy (roomNow).
@@ -858,11 +905,13 @@ async function roomPng(room, m) {
 // View: Instructors
 // =====================================================================
 function renderTeacher(view, name, _q, m) {
+  // Someone who only teaches in the other loaded semester: their page shows that one.
+  if (name && m.live && !m.pidx.has(name)) m = TERMS.map(t => model(t)).find(x => x.pidx.has(name)) ?? m;
   const p = m.pidx.get(name);
   if (p == null && name) return renderTeacherArchive(view, name, m); // instructor who does not teach this year: their past courses
   if (p == null) return renderTeacherIndex(view, m, name);
   const mts = m.teach.get(p) ?? [];
-  const office = DATA.offices[name], depts = m.deptOf.get(p) ?? [];
+  const depts = m.deptOf.get(p) ?? [];
   const hours = new Set(mts.map(x => x.d + x.s)).size;
   const taught = (m.taught.get(p) ?? []).sort(collator.compare);
   const now = m.live && classesOn(isoIST()).on ? nowIST() : { live: false };   // no classes in finals week
@@ -873,10 +922,11 @@ function renderTeacher(view, name, _q, m) {
     nowLine = cur ? h('span', { class: 'pill busy' }, h('span', { class: 'dot' }), `Şu an derste · ${baseCode(cur.code)} · ${cur.rooms.join(', ') || 'oda belirsiz'}`)
       : next ? h('span', { class: 'pill' }, h('span', { class: 'dot' }), `Bugün sıradaki: ${start(next.s)} ${baseCode(next.code)} · ${next.rooms.join(', ') || '—'}`) : null;
   }
+  const labelOf = x => baseCode(x.code) + (x.kind ? ` ${x.kind}` : '');
   const table = weekTable((d, s) => {
     const here = mts.filter(x => x.d === d && x.s === s);
     if (!here.length) return { key: '', cls: 'none', nodes: [] };
-    const lbl = [...new Set(here.map(x => baseCode(x.code) + (x.kind ? ` ${x.kind}` : '')))];
+    const lbl = [...new Set(here.map(labelOf))];
     const rooms = [...new Set(here.flatMap(x => x.rooms))];
     return { key: lbl.join('|') + '@' + rooms.join(), cls: 'mine', href: `#/ders/${enc(baseCode(here[0].code))}`,
       title: `${lbl.join(', ')} · ${rooms.join(', ') || 'oda belirsiz'}\n${titleCase(m.t.courses[here[0].code]?.[0] ?? '')}`,
@@ -884,20 +934,15 @@ function renderTeacher(view, name, _q, m) {
   }, m.live);
   // Daily list (easier to read than the table on mobile): consecutive hours of the same course + room take one line.
   const dayList = DAYS.flatMap(([d, dn]) => {
-    const runs = [];
-    for (const x of mts.filter(x => x.d === d).sort((a, b) => a.s - b.s)) {
-      const lbl = baseCode(x.code) + (x.kind ? ` ${x.kind}` : ''), rm = x.rooms.join(', ');
-      const last = runs.find(r => r.b === x.s - 1 && r.lbl === lbl && r.rm === rm);
-      if (last) last.b = x.s; else if (!runs.some(r => r.lbl === lbl && r.rm === rm && x.s >= r.a && x.s <= r.b)) runs.push({ a: x.s, b: x.s, lbl, rm, code: x.code });
-    }
-    return runs.map(r => h('a', { href: `#/ders/${enc(baseCode(r.code))}` }, h('span', { class: 'k' }, DAYSHORT[d]), h('span', { class: 'k' }, `${start(r.a)}–${end(r.b)}`), h('span', { class: 'v' }, `${r.lbl} · ${titleCase(m.t.courses[r.code]?.[0] ?? '')}`), h('span', { class: 'x' }, r.rm || '—')));
+    const runs = joinHours(mts.filter(x => x.d === d).sort((a, b) => a.s - b.s), x => `${labelOf(x)}|${x.rooms}`);
+    return runs.map(r => h('a', { href: `#/ders/${enc(baseCode(r.code))}` }, h('span', { class: 'k' }, DAYSHORT[d]), h('span', { class: 'k' }, `${start(r.a)}–${end(r.b)}`), h('span', { class: 'v' }, `${labelOf(r)} · ${titleCase(m.t.courses[r.code]?.[0] ?? '')}`), h('span', { class: 'x' }, r.rooms.join(', ') || '—')));
   });
   add(view,
     h('nav', { class: 'crumbs' }, h('a', { href: '#/hoca' }, 'Hocalar'), '/', h('span', null, depts[0] ?? '')),
     h('h1', { class: 'title fade' }, cimUrl(name) ? h('a', { class: 'cimtitle', href: cimUrl(name), target: '_blank', rel: 'noopener', title: "Boğaziçi Çim'de aç" }, name) : name),
-    h('div', { class: 'meta' }, cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null, hocaLinks(name), office ? h('span', { class: 'pill acc' }, h('b', null, 'Ofis'), ' ', office) : h('span', { class: 'pill' }, 'Ofis bilgisi yok'),
+    h('div', { class: 'meta' }, cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null, hocaLinks(name), officePill(name) ?? h('span', { class: 'pill' }, 'Ofis bilgisi yok'),
       DATA.emails?.[name] ? h('a', { class: 'pill', href: `mailto:${DATA.emails[name]}`, title: 'E-posta (bölüm sayfaları ve AVESİS)' }, h('b', null, 'E-posta'), ' ', DATA.emails[name]) : null,
-      depts.map(d => h('span', { class: 'pill' }, d)), nowLine),
+      depts.map(d => h('span', { class: 'pill' }, d)), m.live ? nowLine : h('span', { class: 'pill' }, `${termLong(m.term)} programı`)),
     h('div', { class: 'stats' }, h('div', null, h('b', null, hours), h('span', null, 'saat / hafta')), h('div', null, h('b', null, taught.length), h('span', null, 'ders')),
       h('div', null, h('b', null, new Set(mts.map(x => x.d)).size), h('span', null, 'gün kampüste'))),
     mts.length ? [h('h2', { class: 'sec' }, 'Haftalık program'), table, h('h2', { class: 'sec' }, 'Gün gün'), h('div', { class: 'list' }, dayList)]
@@ -905,7 +950,7 @@ function renderTeacher(view, name, _q, m) {
     taught.length ? h('h2', { class: 'sec' }, 'Verdiği dersler') : null,
     h('div', { class: 'list' }, taught.map(b => {
       const secs = (m.sections.get(b) ?? []).filter(c => m.t.courses[c][3] === p || (m.byCode.get(c) ?? []).some(x => x.p === p));
-      const exam = secs.map(c => m.t.courses[c][2]).find(Boolean);
+      const exam = examOf(m, secs);
       return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(m.t.courses[m.sections.get(b)?.[0]]?.[0] ?? '')),
         h('span', { class: 'x' }, secs.map(c => c.split('.').at(-1)).join(', ') + (exam ? ` · final ${exam}` : '')));
     })),
@@ -939,11 +984,10 @@ function renderTeacherIndex(view, m, missing) {
     const i = m.pidx.get(n), sub = (m.taught.get(i) ?? []).slice(0, 3).join(', ') || (DATA.offices[n] ? officeText(DATA.offices[n]) : '');
     return h('a', { href: `#/hoca/${enc(n)}` }, n, h('small', null, sub || '—'));
   };
-  // The search also finds instructors who do not teach this semester (archive since 2019–20: veri/hocalar.json).
-  let hf = null;
-  hocaFile().then(x => { hf = x; if (out.isConnected && input.value.trim()) draw(); });
-  const pastCard = n => h('a', { href: `#/hoca/${enc(n)}`, class: 'past' }, n, h('small', null, `Bu dönem ders vermiyor · en son ${lastTaught(hf, n)}`));
+  const pastCard = n => h('a', { href: `#/hoca/${enc(n)}`, class: 'past' }, n, h('small', null, `Bu dönem ders vermiyor · en son ${lastTaught(HOCA_ARCH, n)}`));
   const draw = () => {
+    // The search also finds instructors who do not teach this semester (archive since 2019–20: veri/hocalar.json).
+    loadHocaArch(ifUnchanged(input, draw));
     const f = fold(input.value.trim());
     const hit = n => fold(n).includes(f) || f.split(/\s+/).every(t => fold(n).includes(t));
     let names;
@@ -952,7 +996,7 @@ function renderTeacherIndex(view, m, missing) {
     else names = [...m.t.people];  // default: all instructors in alphabetical order
     names.sort(collator.compare);
     const more = names.length > shown ? h('button', { class: 'btn', type: 'button', style: 'margin-top:14px', onclick: () => { shown += 300; draw(); } }, `Daha fazla göster (${names.length - shown} hoca daha)`) : null;
-    const past = f && hf ? Object.keys(hf.p).filter(n => !m.pidx.has(n) && hit(n)).sort(collator.compare).slice(0, 100) : [];
+    const past = f && HOCA_ARCH ? Object.keys(HOCA_ARCH.p).filter(n => !m.pidx.has(n) && hit(n)).sort(collator.compare).slice(0, 100) : [];
     if (!names.length && !past.length) return out.replaceChildren(emptyState('Bu adda bir hoca bulunamadı', 'Adını doğru yazdığına emin misin?'));
     out.replaceChildren(...[
       names.length ? h('h2', { class: 'sec' }, f || dept.value ? `${names.length} hoca` : `Bütün hocalar · alfabetik`, f || dept.value ? null : h('small', null, names.length)) : null,
@@ -970,25 +1014,33 @@ function renderTeacherIndex(view, m, missing) {
 // =====================================================================
 // View: Courses
 // =====================================================================
+// The final date comes from the first section that has one, because the first section's own date can be empty.
+const examOf = (m, secs) => secs.map(c => m.t.courses[c][2]).find(Boolean);
 function examInfo(str) {
   const mm = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(str ?? '');
   if (!mm) return null;
-  const date = new Date(+mm[3], +mm[2] - 1, +mm[1]);
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const days = Math.round((date - today) / 864e5);
-  const rel = days === 0 ? 'bugün' : days === 1 ? 'yarın' : days > 0 ? `${days} gün sonra` : 'geçti';
-  return { text: date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' }), rel, days };
+  const iso = `${mm[3]}-${pad(mm[2])}-${pad(mm[1])}`, days = isoDiff(iso, isoIST());
+  return { text: fmtISO(iso, { day: 'numeric', month: 'long', weekday: 'long' }), rel: days < 0 ? 'geçti' : relDays(days), days };
 }
 
 // =====================================================================
-// Course history and descriptions: veri/dersler/<DEPT>.json and veri/hocalar.json (the scraper updates them on Mondays).
+// Course history and descriptions: veri/dersler/<DEPT>.json and veri/hocalar.json (the scraper updates them on Mondays, watched and missing semesters every day).
 // Not embedded in index.html; when a course or instructor page opens, only the file it needs is downloaded (with ?v=version).
 // =====================================================================
 const VERI = {};
-const veri = f => VERI[f] ??= fetch(`veri/${f}?v=${DATA.hv || ''}`).then(r => r.ok ? r.json() : null).catch(() => null);
+// A downloaded file is kept while the page is open. A failed one is not kept and is tried again on the next request.
+// Result null: the download failed. undefined: the site has no such file (404).
+const loadOnce = (url, read = r => r.json()) => VERI[url] ??= fetch(url)
+  .then(r => { if (!r.ok) throw r.status; return read(r); })
+  .catch(err => { delete VERI[url]; return err === 404 ? undefined : null; });
+const veri = f => loadOnce(`veri/${f}?v=${DATA.hv || ''}`);
 const deptFile = b => veri(`dersler/${b.split(' ')[0]}.json`);
 const hocaFile = () => veri('hocalar.json');
 const pastTerm = t => veri(`donemler/${t.replace('/', '-')}.json`);
+// A page whose file could not be downloaded does not say "bulunamadı" (not found): the button opens the page again and the
+// file is requested again.
+const retryButton = () => h('button', { class: 'btn', type: 'button', onclick: route }, 'Tekrar dene');
+const loadFailed = name => emptyState(`${name} sayfası yüklenemedi`, 'Bağlantını kontrol edip tekrar dene.', retryButton());
 // "FATİH F.YILMAZ" -> "Fatih Yılmaz": the repeated initial in registration is dropped, and the full name is written with
 // Turkish letter rules.
 const personName = n => {
@@ -1097,15 +1149,16 @@ function renderCourseArchive(view, b, m) {
   view.append(box);
   deptFile(b).then(f => {
     if (!box.isConnected) return;
+    if (f === null) return view.replaceChildren(loadFailed(b));
     const c = f?.[b];
-    if (!c) { view.replaceChildren(); return renderCourseIndex(view, m, b); }
+    if (!c) { view.replaceChildren(); return renderCourseIndex(view, b); }
     const ext = courseExtra(b), dept = b.split(' ')[0];
     view.replaceChildren();
     add(view,
       h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
       h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
       h('h1', { class: 'title fade' }, c.d?.[0] || titleCase(c.n || b)),
-      h('div', { class: 'meta' }, h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"), h('span', { class: 'pill' }, 'Bu yıl açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null, ext.often),
+      h('div', { class: 'meta' }, h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"), h('span', { class: 'pill' }, 'Şu an açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null, ext.often),
       ext.desc, reqBlock(b, m), ext.hist);
   });
 }
@@ -1129,7 +1182,7 @@ function teacherHistory(name, now = new Set()) {
   });
   return box;
 }
-// The newest semester the instructor taught in, from the archive (like "2024–25 Bahar"). hf.terms is sorted newest to oldest.
+// The newest semester the instructor taught in, from the archive (like "Bahar 2024–25"). hf.terms is sorted newest to oldest.
 function lastTaught(hf, name) {
   const i = Math.min(...(hf?.p?.[name] ?? []).flatMap(([, ...ti]) => ti));
   return Number.isFinite(i) ? termLabel(hf.terms[i]) : '';
@@ -1141,13 +1194,15 @@ function renderTeacherArchive(view, name, m) {
   view.append(box);
   hocaFile().then(hf => {
     if (!box.isConnected) return;
+    if (hf === null) return view.replaceChildren(loadFailed(personName(name)));
+    name = name.replace(/\s+/g, ' ');   // registration sometimes has two spaces in a name, the archive has one
     if (!hf?.p?.[name]) { view.replaceChildren(); return renderTeacherIndex(view, m, name); }
     view.replaceChildren();
     add(view,
       h('nav', { class: 'crumbs' }, h('a', { href: '#/hoca' }, 'Hocalar')),
       h('h1', { class: 'title fade' }, personName(name)),
       h('div', { class: 'meta' }, h('span', { class: 'pill' }, `Bu dönem ders vermiyor · en son ${lastTaught(hf, name)}`),
-        cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null, hocaLinks(name),
+        cimUrl(name) ? h('a', { class: 'pill cimpill', href: cimUrl(name), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗") : null, hocaLinks(name), officePill(name),
         DATA.emails?.[name] ? h('a', { class: 'pill', href: `mailto:${DATA.emails[name]}` }, h('b', null, 'E-posta'), ' ', DATA.emails[name]) : null),
       teacherHistory(name));
   });
@@ -1156,26 +1211,35 @@ function renderTeacherArchive(view, name, m) {
 // take] in the planner).
 // Rows: [department index (-1 = all), status U/A/G/O, state u/c/0]. Departments with quota 0 are not listed.
 const deptName = n => n.toLocaleLowerCase('en').replace(/\b(\w)(\w*)/g, (w, a, b) => /^(and|of|in|for|the)$/.test(w) ? w : a.toUpperCase() + b);
+// Rows that concern undergraduates: 'U' undergraduate, 'A' every status ('O', special undergraduate students, does not count)
+const ugRows = rows => rows.filter(r => r[1] === 'U' || r[1] === 'A');
+// Can an undergraduate of the department take the section: 'ok' there is a quota for the department or for everyone ·
+// 'c' with the instructor's consent · 'no' no quota. A department can have both a quota row and a consent row, and with a
+// quota no consent is needed. deptNo: department index (-1 = all)
+function quotaState(rows, deptNo) {
+  const has = st => ugRows(rows).some(r => (r[0] === deptNo || r[0] < 0) && r[2] === st);
+  return has('u') ? 'ok' : has('c') ? 'c' : 'no';
+}
 function quotaBox(rows, q) {
   const mine = store.get('bi-mydept') || '';
   if (!rows.length) return h('div', { class: 'muted qline' }, 'Bölüm kontenjanları henüz girilmemiş');
-  const names = (list, st) => { const out = list.filter(r => r[2] === st).map(r => r[0] < 0 ? null : q.d[r[0]]).filter(Boolean);
+  const names = list => { const out = list.map(r => q.d[r[0]]).filter(Boolean);
     return [...new Set(out)].sort((a, b) => a.localeCompare(b, 'en')).map((n, i) => [i ? ', ' : '', n === mine ? h('b', { title: 'Senin bölümün (planlayıcıdaki "Bölümüm")' }, deptName(n)) : deptName(n)]); };
-  const ug = rows.filter(r => r[1] === 'U' || r[1] === 'A'), gr = rows.filter(r => r[1] === 'G');   // 'O' special undergraduate student: not listed
-  const all = st => ug.some(r => r[0] < 0 && r[2] === st);
+  const ug = ugRows(rows), gr = rows.filter(r => r[1] === 'G' && r[2] === 'u');
   const line = (label, body) => body.length ? h('div', { class: 'muted qline' }, h('span', { class: 'ql' }, label), ' ', body) : null;
+  const ugLine = (label, st) => line(label, quotaState(rows, -1) === st ? ['Bütün bölümler'] : names(ug.filter(r => quotaState(rows, r[0]) === st)));
   return [
-    all('u') ? line('Açık:', ['Bütün bölümler']) : line('Açık:', names(ug, 'u')),
-    all('c') ? line('Hoca onayıyla:', ['Bütün bölümler']) : line('Hoca onayıyla:', names(ug, 'c')),
-    !all('u') && !all('c') && !ug.some(r => r[2] !== '0') ? h('div', { class: 'muted qline' }, 'Lisans öğrencilerine kota yok') : null,
-    line('Lisansüstü:', [...names(gr, 'u'), ...(gr.some(r => r[0] < 0 && r[2] === 'u') ? ['bütün bölümler'] : [])].flat())];
+    ugLine('Açık:', 'ok'),
+    ugLine('Hoca onayıyla:', 'c'),
+    ug.every(r => r[2] === '0') ? h('div', { class: 'muted qline' }, 'Lisans öğrencilerine kota yok') : null,
+    line('Lisansüstü:', [...names(gr), ...(gr.some(r => r[0] < 0) ? ['bütün bölümler'] : [])].flat())];
 }
 function renderCourse(view, arg, _q, m) {
   const b = baseCode(arg);
   const ac = b ? allCourses().get(b) : null;
-  if (b && !m.sections.has(b) && ac) { state.term = ac.terms[0]; shell(); return route(); } // course not in this semester: switch to the semester it is offered in
+  if (b && !m.sections.has(b) && ac) m = model(ac.terms[0]);   // only in the other semester: this page shows that one, the choice stays for the other pages
   if (b && !m.sections.has(b) && /^[A-Z]{1,6} \w{2,4}$/.test(b)) return renderCourseArchive(view, b, m); // course not offered this year
-  if (!b || !m.sections.has(b)) return renderCourseIndex(view, m, arg);
+  if (!b || !m.sections.has(b)) return renderCourseIndex(view, arg);
   const ext = courseExtra(b);
   const secs = m.sections.get(b).sort(collator.compare);
   const [title, cr] = m.t.courses[secs[0]];
@@ -1192,7 +1256,7 @@ function renderCourse(view, arg, _q, m) {
     h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
     h('h1', { class: 'title fade' }, titleCase(title)),
     h('div', { class: 'meta' }, TERMS.length > 1 ? h('div', { class: 'seg termseg', role: 'group', 'aria-label': 'Dönem' }, TERMS.map(t => h('button', {
-        type: 'button', 'aria-pressed': String(t === state.term), disabled: !ac.terms.includes(t), title: ac.terms.includes(t) ? t : `${t} döneminde açılmıyor`,
+        type: 'button', 'aria-pressed': String(t === m.term), disabled: !ac.terms.includes(t), title: ac.terms.includes(t) ? t : `${t} döneminde açılmıyor`,
         onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); } }, TERM_NAME(t) + (ac.terms.includes(t) ? '' : ' · yok')))) : null,
       h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"),
       cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} section`), ext.often,
@@ -1206,27 +1270,22 @@ function renderCourse(view, arg, _q, m) {
       const kinds = groupBy(mts, x => x.kind);
       const rows = [...kinds].sort(([x], [y]) => (x !== '') - (y !== '') || collator.compare(x, y)).flatMap(([kind, list]) => {
         // Merge consecutive hours: Pzt (Mon) 13:00–14:50 · NH 401
-        const runs = [];
-        for (const x of [...list].sort((a, b2) => DAYS.findIndex(d => d[0] === a.d) - DAYS.findIndex(d => d[0] === b2.d) || a.s - b2.s)) {
-          const rm = x.rooms.join(', '), last = runs.at(-1);
-          if (last && last.d === x.d && last.b === x.s - 1 && last.rm === rm && last.p === x.p) last.b = x.s;
-          else if (!(last && last.d === x.d && last.rm === rm && x.s <= last.b)) runs.push({ d: x.d, a: x.s, b: x.s, rm, p: x.p });
-        }
-        return runs.map(r => [h('dt', null, kind || DAYSHORT[r.d]), h('dd', null, kind ? `${DAYSHORT[r.d]} ` : '', `${start(r.a)}–${end(r.b)} · `,
-          r.rm ? r.rm.split(', ').map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : 'oda belirsiz',
+        const sorted = [...list].sort((a, b2) => DAYS.findIndex(d => d[0] === a.d) - DAYS.findIndex(d => d[0] === b2.d) || a.s - b2.s);
+        return joinHours(sorted, x => `${x.d}|${x.rooms}|${x.p}`).map(r => [h('dt', null, kind || DAYSHORT[r.d]), h('dd', null, kind ? `${DAYSHORT[r.d]} ` : '', `${start(r.a)}–${end(r.b)} · `,
+          r.rooms.length ? r.rooms.map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : 'oda belirsiz',
           r.p >= 0 && r.p !== p ? [' · ', cimLink(m.t.people[r.p])] : null)]);
       });
       return h('article', { class: 'card section fade' },
         h('div', { class: 'sh' }, h('b', null, codeLink(c)), p >= 0 ? cimLink(m.t.people[p]) : h('span', { class: 'muted' }, 'STAFF'),
           p >= 0 ? h('a', { class: 'tolink', href: `#/hoca/${enc(m.t.people[p])}`, title: 'Hocanın BOUN Intelligence sayfası (program, ofis)' }, 'program') : null,
-          sylLink(m.t.syl?.[c]), quotaLink(c)),
+          sylLink(m.t.syl?.[c]), quotaLink(c, m.term)),
         rows.length ? h('dl', { class: 'meet' }, rows) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders saati yayımlanmamış / çevrim içi'),
         m.t.dlv?.[c] ? h('div', { class: 'muted', style: 'font-size:13px' }, `İşleniş: ${m.t.dlv[c]}`) : null,
         h('div', { class: 'qbox', 'data-q': c }, m.t.dep?.[c] ? h('div', { class: 'muted qline' }, `Alabilen bölümler: ${m.t.dep[c]}`) : null),
         exam ? h('div', { class: 'muted', style: 'font-size:13px' }, `Final: ${exam}`) : null);
     })),
     (() => {
-      const fr = finalsFor(b);
+      const fr = DATA.finals?.term === m.term ? finalsFor(b) : [];
       return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${DATA.finals.term} final programı`)),
         // One line per section: code.section · instructor · final (date time · room) · make-up. The final exam schedule only has
         // surnames, so the rows of two instructors with the same surname cannot be told apart (AD 213: two Erdoğans, two separate
@@ -1282,18 +1341,18 @@ function currPanel(dept) {
       h('div', { class: 'cp-head' }, h('b', null, short(name)),
         progs.length > 1 ? h('select', { class: 'input', 'aria-label': 'Program', onchange: e => draw(e.target.value) }, progs.map(p => h('option', { value: p, selected: p === name ? true : null }, short(p)))) : null,
         h('span', { class: 'muted' }, `${sems.length} dönem · ${sems.reduce((t, [, cs]) => t + cr(cs), 0)} kredi`)),
-      h('p', { class: 'muted cp-note' }, 'Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: bu yıl açılıyor. Derse tıklayınca sayfası açılır.'),
+      h('p', { class: 'muted cp-note' }, 'Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: ' + TERMS.map(termLong).join(' ya da ') + ' programında var. Derse tıklayınca sayfası açılır.'),
       h('div', { class: 'cp-grid' }, sems.map(([no, cs]) => h('div', { class: 'cp-sem' },
         h('div', { class: 'cp-sh' }, h('b', null, `${no}. dönem`), h('span', null, `${cr(cs)} kredi`)),
         cs.map(([cd, nm, k]) => cd
-          ? h('a', { class: 'cp-row', href: `#/ders/${enc(cd)}`, title: AC.has(cd) ? 'Bu yıl açılıyor' : 'Bu yıl açılmıyor' }, h('span', { class: `dot${AC.has(cd) ? ' on' : ''}` }), h('b', null, cd), h('span', null, nm), h('span', { class: 'cr' }, k))
+          ? h('a', { class: 'cp-row', href: `#/ders/${enc(cd)}`, title: AC.has(cd) ? 'Şu an açılıyor' : 'Şu an açılmıyor' }, h('span', { class: `dot${AC.has(cd) ? ' on' : ''}` }), h('b', null, cd), h('span', null, nm), h('span', { class: 'cr' }, k))
           : h('div', { class: 'cp-row el' }, h('span', { class: 'dot' }), h('b', null, 'Seçmeli'), h('span', null, nm), h('span', { class: 'cr' }, k)))))));
   };
   draw(progs.find(p => !/2\. seçenek|Senate Decision|Integrated/.test(p)) ?? progs[0]);
   return box;
 }
 
-function renderCourseIndex(view, m, missing) {
+function renderCourseIndex(view, missing) {
   const AC = allCourses();
   const prefixes = [...new Set([...AC.keys()].map(b => b.split(' ')[0]))].sort(collator.compare);
   const qs = parseHash().q;
@@ -1330,7 +1389,7 @@ function renderCourseIndex(view, m, missing) {
     list.sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en'));
     // With text in the search, also the courses not offered this year (the archive list is downloaded on the first search):
     // under a separate heading
-    if (f) loadCourseArch(draw);
+    if (f) loadCourseArch(ifUnchanged(input, draw));
     const arch = f && COURSE_ARCH?.c ? Object.keys(COURSE_ARCH.c).filter(b => !AC.has(b) && (!pre || b.split(' ')[0] === pre)
       && (squash(b).includes(sq) || f.split(/\s+/).every(t => fold(`${b} ${COURSE_ARCH.c[b][0]}`).includes(t)))).sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en')) : [];
     out.replaceChildren(); add(out,
@@ -1338,16 +1397,22 @@ function renderCourseIndex(view, m, missing) {
       (f || pre) && !list.length ? null : f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
       (f || pre) && list.length ? h('div', { class: 'list' }, list.slice(0, 200).map(b => {
         const terms = AC.get(b).terms, mm = model(terms.includes(state.term) ? state.term : terms[0]);
-        const secs = mm.sections.get(b), [t, cr, ex] = mm.t.courses[secs[0]];
+        const secs = mm.sections.get(b), [t, cr] = mm.t.courses[secs[0]], ex = examOf(mm, secs);
         const hasSyl = secs.some(c => mm.t.syl?.[c]);
         return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(t)), termTags(terms), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} section${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
       })) : null,
-      arch.length ? [h('h2', { class: 'sec' }, 'Bu yıl açılmayan dersler', h('small', null, `${arch.length} ders · geçmiş dönemler ve bölüm katalogları`)),
+      arch.length ? [h('h2', { class: 'sec' }, 'Şu an açılmayan dersler', h('small', null, `${arch.length} ders · geçmiş dönemler ve bölüm katalogları`)),
         h('div', { class: 'list' }, arch.slice(0, 100).map(b => h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b),
           h('span', { class: 'v' }, titleCase(COURSE_ARCH.c[b][0])), h('span', { class: 'x' }, archCourseSub(COURSE_ARCH, b).split(' · ').slice(1).join(' · ')))))] : null);
-    // Upcoming finals (of the selected department, if there is one)
-    const soon = [...m.sections.keys()].filter(b => !pre || b.startsWith(pre + ' ')).map(b => [b, examInfo(m.t.courses[m.sections.get(b)[0]][2])])
-      .filter(([, x]) => x && x.days >= 0 && x.days <= 21).sort((x, y) => x[1].days - y[1].days || collator.compare(x[0], y[0]));
+    // Upcoming finals (of the selected department, if any), always from the current semester: the picked semester may not have
+    // its dates yet
+    const m = model(curTerm());
+    // The sections of a course can have different dates: the nearest exam that is still ahead is listed.
+    // Every date is worked out once, because this list is rebuilt on each key press.
+    const ahead = new Map([...new Set(Object.values(m.t.courses).map(v => v[2]))].map(d => [d, examInfo(d)]).filter(([, x]) => x && x.days >= 0 && x.days <= 21));
+    const nextExam = secs => secs.map(c => ahead.get(m.t.courses[c][2])).filter(Boolean).sort((x, y) => x.days - y.days)[0];
+    const soon = [...m.sections].filter(([b]) => !pre || b.startsWith(pre + ' ')).map(([b, secs]) => [b, nextExam(secs)])
+      .filter(([, x]) => x).sort((x, y) => x[1].days - y[1].days || collator.compare(x[0], y[0]));
     exams.replaceChildren(...(soon.length && !f ? [h('h2', { class: 'sec' }, 'Yaklaşan finaller', h('small', null, pre || 'tümü · 3 hafta')),
       h('div', { class: 'list' }, soon.slice(0, pre ? 200 : 40).map(([b, x]) => h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(m.t.courses[m.sections.get(b)[0]][0])), h('span', { class: 'x' }, `${x.text} · ${x.rel}`))))] : []));
   };
@@ -1387,7 +1452,8 @@ function plannerData(t, term = state.term) {
   };
 }
 
-let plWindowWired = false, plDragEnd = () => {};
+// The planner's document and window listeners are tied to this, and route() removes them all when the page changes
+let plListeners = new AbortController();
 // Department curricula (DATA.curr: program name -> [[semester, [[code, name, credits], ...]], ...]) by department code.
 // A program's code is the department code that appears most often among its courses. Mathematics and Science Education
 // programs map to SCED, "(2. seçenek)" (2nd option) programs to the main program's code. Codes that are not departments,
@@ -1442,8 +1508,7 @@ function deptsForQuery(q) {
   return [...tier].sort((a, b) => a[1] - b[1]).map(([c, t]) => [c, t]);
 }
 
-// Semester picker in the planner header: current semesters (number of sections, whether the hours are published) and past
-// semesters
+// Semester picker in the planner header: current and past semesters with their number of sections
 function plannerTermOptions(cur = state.term) {
   const opt = (t, d) => {
     const name = { 1: 'Güz', 2: 'Bahar', 3: 'Yaz' }[String(t).at(-1)] ?? '';
@@ -1458,14 +1523,16 @@ function plannerTermOptions(cur = state.term) {
 // This year's summer school: "Yaz Öğretimi ... derslerinin başlaması" (summer classes begin) and "... son günü" (last day)
 // in the academic calendar ([start, end] or null).
 // (Inside renderPlanner, DATA is the planner's own data, so the calendar is read here.)
-function summerSpan() {
-  const ev = re => Object.values(DATA.cal ?? {}).find(e => re.test(e[0]));
+function summerSpan(term) {
+  const ev = re => Object.values(DATA.cal ?? {}).find(e => re.test(e[0]) && e[1].startsWith(term.slice(5, 9)));
   const a = ev(/^Yaz Öğretimi.*derslerinin başlaması/i), b = ev(/^Yaz Öğretimi.*derslerinin son günü/i);
   return a && b ? [a[1], b[1]] : null;
 }
 function renderPlanner(view, _arg, _q, m) {
   view.append(document.getElementById('planner-tpl').content.cloneNode(true));
   const root = view.querySelector('.planner');
+  plListeners = new AbortController();
+  const { signal } = plListeners;
   {
     // Column dividers and height handle: dragging changes the width/height, a double click goes back to the default.
     const papp = root.querySelector('.papp');
@@ -1508,10 +1575,23 @@ function renderPlanner(view, _arg, _q, m) {
   // Past semesters have no quota link (registration deletes those pages); plans are saved separately for each semester.
   const term = state.plTerm || state.term, isPast = !!state.plTerm;
   const LS_KEY = "boun-planner-state-v1:" + term;
-  let st = { plans: [{ id: "p1", name: "Plan A", items: [] }], active: "p1", cands: [] };
-  try { const s = JSON.parse(store.get(LS_KEY)); if (s && Array.isArray(s.plans) && s.plans.length) st = Object.assign(st, s); } catch (e) {}
-  st.cands ||= [];
+  // Saved plans, or null if there is no record or it is broken
+  function readPlans(){
+    try { const s = JSON.parse(store.get(LS_KEY)); return Array.isArray(s?.plans) && s.plans.length ? { ...s, cands: s.cands || [] } : null; } catch { return null; }
+  }
+  let st = { plans: [{ id: "p1", name: "Plan A", items: [] }], active: "p1", cands: [], ...readPlans() };
   const save = () => store.set(LS_KEY, JSON.stringify(st));
+  // Reads the plans again when another tab changes them, otherwise the next save in this tab would overwrite them. The plan
+  // that is open in this tab stays open
+  function syncPlans(){
+    const saved = readPlans(); if (!saved) return;
+    const { active, cands } = st;
+    st = saved;
+    if (st.plans.some(p => p.id === active)) st.active = active; else closePreview();
+    if (String(st.cands) !== String(cands)) clearDrafts();
+    renderAll();
+    if (!$("cm").hidden) redrawCurr();
+  }
   const plan = () => st.plans.find(p => p.id === st.active) || st.plans[0];
 
   // ---------- Data ----------
@@ -1523,22 +1603,18 @@ function renderPlanner(view, _arg, _q, m) {
   // Can my department take the section? From registration's quota page, undergraduate rows only.
   // veri/kota/<semester>.json = { d: [department names],
   //   s: { section: [[department index (-1 = ALL), status U/A/G/O, state u/c/0]] } }
-  // State: 'ok' there is a quota for your department or for everyone · 'c' with the instructor's consent · 'no' no quota for
-  // your department · 'none' the table is empty (department quotas not entered yet; in a new semester close to half of the
-  // sections are like this) · null unknown (no data)
+  // Answer: what quotaState says ('ok', 'c', 'no') · 'none' the table is empty (department quotas not entered yet; in a new
+  // semester close to half of the sections are like this) · null unknown (no data)
   let QD = null, myDept = store.get('bi-mydept') || '';
-  const deptTitle = n => n.toLocaleLowerCase('en').replace(/\b(\w)(\w*)/g, (w, a, b) => /^(and|of|in|for|the)$/.test(w) ? w : a.toUpperCase() + b);
   function eligOf(s, dept = myDept){
     const rows = QD?.s[s.id];
     if (!dept || !rows) return null;
     if (!rows.length) return 'none';   // empty table: it could mean "no restriction" or "not entered yet", we cannot know, so it is not hidden
-    const me = QD.d.indexOf(dept), U = rows.filter(r => r[1] === 'U' || r[1] === 'A');   // undergraduate or all statuses
-    const k = i => U.find(r => r[0] === i)?.[2];
-    const mine = k(me), all = k(-1);
-    if (mine === 'u' || all === 'u') return 'ok';
-    if (mine === 'c' || all === 'c') return 'c';
-    return 'no';
+    return quotaState(rows, QD.d.indexOf(dept));
   }
+  // Options of the department boxes. The saved department stays in the list even if this semester's table does not have it,
+  // otherwise the choice could be neither seen nor cleared
+  const deptChoices = saved => QD ? [...new Set([...QD.d, saved])].filter(Boolean).sort() : [];
   let previewId = null, shown = 150;
 
   function loadData(d){
@@ -1678,12 +1754,19 @@ function renderPlanner(view, _arg, _q, m) {
     for (const k of keys) addMode ? F.cells.add(k) : F.cells.delete(k);
     shown = 150; renderCells(); renderResults(); renderDrafts();
   }
-  function toggleCand(code){
-    st.cands = st.cands.includes(code) ? st.cands.filter(c => c !== code) : [...st.cands, code];
-    drafts = []; save(); renderResults(); renderDrafts();
-  }
+  // When the candidates change, the old schedules are no longer valid
+  function setCands(codes){ st.cands = codes; clearDrafts(); save(); renderResults(); renderDrafts(); }
+  const toggleCand = code => setCands(st.cands.includes(code) ? st.cands.filter(c => c !== code) : [...st.cands, code]);
+  // When the plan changes, the calendar shows that plan and the bot's preview closes
+  function openPlan(id){ st.active = id; closePreview(); save(); renderAll(); }
 
   // ---------- Filtering ----------
+  // "TK" matches only TK courses (not TKL), "TK2" the TK courses whose number starts with 2. If the department code is not
+  // complete ("CH"), every code that starts with it matches
+  function codeHit(s, typed){
+    const [, dept, num] = typed.match(/^([A-Z]*)(.*)$/);
+    return secsByPrefix.has(dept) ? s.id.startsWith(`${dept} ${num}`) : s.id.replace(" ", "").startsWith(typed);
+  }
   function inCells(ms){ return ms.some(m => F.cells.has(key(m.d, m.s))); }
   function allInCells(ms){ return ms.length > 0 && ms.every(m => F.cells.has(key(m.d, m.s))); }
   function matchTime(s){
@@ -1728,7 +1811,7 @@ function renderPlanner(view, _arg, _q, m) {
       if (F.elig && myDept) { const e = eligOf(s); if (e === 'no' || (e === 'c' && F.elig === 'ok')) return false; }
       if (F.camps.size && !campsOf(s.meetings.map(m => m.r)).some(c => F.camps.has(c))) return false;
       if (F.level && s._lvl !== F.level) return false;
-      if (F.pref.length && !exactQ && !F.pref.some(p => s.id.replace(" ", "").toUpperCase().startsWith(p))) return false;
+      if (F.pref.length && !exactQ && !F.pref.some(p => codeHit(s, p))) return false;
       if (q.length && !q.every(w => s._hay.includes(w)) && !dOrder.has(s.prefix)) return false;
       if (!matchTime(s)) return false;
       if (occ && !plan().items.some(i => i.id === s.id) && conflictsWith(s.meetings, s.id, occ).size) return false;
@@ -1760,6 +1843,8 @@ function renderPlanner(view, _arg, _q, m) {
   }
   function closeCurr(){ $("cm").hidden = true; $("currBtn").focus(); }
   let currName = "";
+  // Redraws the open curriculum window (stars and marks) without losing its scroll position
+  function redrawCurr(){ const panel = () => $("cm").querySelector(".cm-panel"), top = panel().scrollTop; drawCurr(currName); panel().scrollTop = top; }
   function drawCurr(name){
     currName = name;
     const progs = currPrograms(prefDepts()[0]), sems = currSems(name);
@@ -1886,7 +1971,7 @@ function renderPlanner(view, _arg, _q, m) {
       b.hop = hops.filter(x => x.d === b.d && ((x.a.id === b.id && x.a.part === b.part && x.a.end === b.end) || (x.b.id === b.id && x.b.part === b.part && x.b.start === b.start)));
     }
     const row = parseFloat(getComputedStyle(root).getPropertyValue("--row")) || 40;
-    // A day with a conflict gets wider with the number of courses side by side (each block at least ~78px); the calendar scrolls
+    // A day with a conflict gets wider with the number of courses side by side (each block at least 74px); the calendar scrolls
     // sideways if needed.
     const width = {};
     for (const [d] of DAYS) { const bs = blocks.filter(b => b.d === d); if (bs.length) { layoutDay(bs); width[d] = Math.max(...bs.map(b => b.cols)); } }
@@ -2019,18 +2104,17 @@ function renderPlanner(view, _arg, _q, m) {
   // draftPrev: the schedule shown on the calendar with dashed lines (while hovering over its card), draftPin: the one pinned
   // with the button (touch screens).
   let drafts = [], draftPrev = null, draftPin = null, draftMsg = "", draftsShown = 6;
+  const closePreview = () => { draftPrev = draftPin = null; };
+  // The schedules, the "N program bulundu" (N schedules found) line and the preview in the calendar are always cleared together
+  function clearDrafts(){ drafts = []; draftMsg = ""; draftsShown = 6; closePreview(); renderCal(); }
   // The bot's department choice is separate from "Bölümüm" (my department) in the course list; it starts from there the first
   // time and is saved on its own after that.
   const DOPT = { inCells: false, keep: true, freeDays: new Set(), conf: 0, confMax: 1, spread: false, minS: 1, maxS: 14, noHop: false, elig: "ok", dept: store.get('bi-botdept') ?? myDept, open: false,
     noIns: new Set((() => { try { return JSON.parse(store.get('bi-botnoins') || '[]'); } catch { return []; } })()) };   // sections of these instructors are not tried
   let insQ = "";   // text of the instructor search box (kept across redraws)
   const saveNoIns = () => store.set('bi-botnoins', JSON.stringify([...DOPT.noIns]));
-  // Smart instructor search: for a course code (TK, TK 221, tk221), the instructors of those courses; otherwise, name matches.
-  // When empty, the instructors of the candidate courses. Each instructor is listed with their matching sections.
-  // "TK" means only TK courses (not TKL), "TK2"/"TK 221" those of TK whose number starts that way; if the department is not
-  // fully typed, by the start of the code
-  const codeHit = (x, code) => { const [, L, D] = code.match(/^([A-Z]+)(.*)$/), [px, num = ""] = x.code.split(" ");
-    return (codeHit.px?.list === LIST ? codeHit.px.set : (codeHit.px = { list: LIST, set: new Set(LIST.map(y => y.prefix)) }).set).has(L) ? px === L && num.startsWith(D) : x.code.replace(/\s+/g, "").startsWith(code); };
+  // Smart instructor search: for a course code (TK, TK 221, tk221) the instructors who teach it, otherwise names that contain
+  // the text. When empty, the instructors of the candidate courses. Each instructor is listed with the matching sections.
   function insSuggest(q){
     const by = new Map(), add = (n, id) => { if (!n || n === "STAFF" || DOPT.noIns.has(n)) return; if (!by.has(n)) by.set(n, []); by.get(n).push(id); };
     const raw = q.trim(), code = raw.replace(/\s+/g, "").toUpperCase();   // "ie" -> IE (Turkish upper-casing would give İE)
@@ -2089,7 +2173,7 @@ function renderPlanner(view, _arg, _q, m) {
     return { days: byDay.size, gaps, maxLoad, hops };
   }
   function generate(){
-    drafts = []; draftPrev = draftPin = null; draftMsg = ""; draftsShown = 6;
+    clearDrafts();
     const cands = st.cands.filter(c => LIST.some(s => s.code === c));
     if (!cands.length) { draftMsg = "Önce sonuç listesindeki ☆ ile aday ders ekle."; return renderDrafts(); }
     if (noHours) { draftMsg = "Bu dönemin ders saatleri henüz yayımlanmadı, program oluşturulamaz. Saatler gelince tekrar dene."; return renderDrafts(); }
@@ -2204,7 +2288,7 @@ function renderPlanner(view, _arg, _q, m) {
         <label class="toggle"><input type="checkbox" id="pl-dHop"${DOPT.noHop ? " checked" : ""}> Arka arkaya farklı kampüste ders olmasın</label>
         <div><div class="gl">Bölümümün alabildiği section'lar</div>
           <div class="dstack">
-            <select id="pl-dDept" class="inp" aria-label="Bölüm"${QD ? "" : " disabled"}><option value="">Bölüm fark etmez</option>${(QD?.d ?? []).map(n => opt(n, esc(deptTitle(n)), DOPT.dept)).join("")}</select>
+            <select id="pl-dDept" class="inp" aria-label="Bölüm"${QD ? "" : " disabled"}><option value="">Bölüm fark etmez</option>${deptChoices(DOPT.dept).map(n => opt(n, esc(deptName(n)), DOPT.dept)).join("")}</select>
             <select id="pl-dElig" class="inp" aria-label="Uygunluk"${QD && DOPT.dept ? "" : " disabled"}>${opt("ok", "Doğrudan alabildiklerim", DOPT.elig)}${opt("okc", "Hoca onayıyla alabildiklerim de", DOPT.elig)}</select>
           </div>
           ${QD ? "" : `<div class="empty" style="padding:4px 0 0">${isPast ? "Geçmiş dönemde kontenjan bilgisi yok." : "Bu dönemin bölüm kontenjanları henüz yok."}</div>`}</div>
@@ -2258,12 +2342,12 @@ function renderPlanner(view, _arg, _q, m) {
       const k = el && root.contains(el) ? cellAt({ target: el, clientY: e.clientY }) : null;
       if (k && k !== lastK) { lastK = k; if (F.cells.has(k) !== dragMode) toggleCells([k], dragMode); }
     });
-    plDragEnd = () => dragging = false;
-    if (!plWindowWired) { plWindowWired = true; window.addEventListener("pointerup", () => plDragEnd()); }
+    window.addEventListener("pointerup", () => { dragging = false; }, { signal });
     cal.addEventListener("click", e => { const x = e.target.closest(".x"); if (x) removeSection(x.dataset.rm); });
   }
 
   function bind(){
+    window.addEventListener("storage", e => { if (e.key === LS_KEY) { closeMenu(); syncPlans(); } }, { signal });
     let qt;
     $("q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; shown = 150; renderResults(); syncCurrBtn(); }, 120); });
     $("pref").addEventListener("input", e => { F.pref = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); shown = 150; renderResults(); syncCurrBtn(); });
@@ -2275,10 +2359,8 @@ function renderPlanner(view, _arg, _q, m) {
       if (one || sem) {
         const codes = one ? [one.dataset.cmStar] : sem.dataset.cmSem.split(",");
         const off = codes.every(c => st.cands.includes(c));
-        st.cands = off ? st.cands.filter(c => !codes.includes(c)) : [...st.cands, ...codes.filter(c => !st.cands.includes(c))];
-        drafts = []; save(); renderResults(); renderDrafts();
-        const sc = $("cm").querySelector(".cm-panel").scrollTop; drawCurr(currName); $("cm").querySelector(".cm-panel").scrollTop = sc;
-        return;
+        setCands(off ? st.cands.filter(c => !codes.includes(c)) : [...st.cands, ...codes.filter(c => !st.cands.includes(c))]);
+        return redrawCurr();
       }
       const row = e.target.closest("button.cm-row[data-code]");
       if (row) { const c = row.dataset.code; $("q").value = c; F.q = c; shown = 150; renderResults(); syncCurrBtn(); closeCurr(); }
@@ -2337,7 +2419,7 @@ function renderPlanner(view, _arg, _q, m) {
       const x = e.target.closest("[data-x]"); if (x) return toggleExtra(x.dataset.x, x.dataset.t, +x.dataset.i);
       if (e.target.id === "pl-dropMissing") { plan().items = plan().items.filter(i => SEC.has(i.id)); save(); renderAll(); }
     });
-    $("clearPlan").onclick = () => { if (plan().items.length && confirm(`"${plan().name}" içindeki tüm dersler kaldırılsın mı?`)) { plan().items = []; save(); renderAll(); } };
+    $("clearPlan").onclick = () => { if (plan().items.length && confirm(`"${plan().name}" içindeki tüm dersler kaldırılsın mı?`)) { plan().items = []; closePreview(); save(); renderAll(); } };
     $("drafts").addEventListener("click", e => {
       const c = e.target.closest("[data-cand]"); if (c) return toggleCand(c.dataset.cand);
       const fd = e.target.closest("[data-fd]");
@@ -2360,8 +2442,8 @@ function renderPlanner(view, _arg, _q, m) {
       if (ap) {
         const d = drafts[+ap.dataset.dapply];
         const id = "p" + Date.now();
-        st.plans.push({ id, name: d.name, items: JSON.parse(JSON.stringify(d.items)) }); st.active = id;
-        draftPrev = draftPin = null; save(); renderAll(); toast(`${d.name} yeni plan olarak kaydedildi`);
+        st.plans.push({ id, name: d.name, items: JSON.parse(JSON.stringify(d.items)) });
+        openPlan(id); toast(`${d.name} yeni plan olarak kaydedildi`);
       }
     });
     // Hovering over a schedule card shows that schedule on the calendar with dashed lines; leaving it goes back to the pinned one
@@ -2403,10 +2485,10 @@ function renderPlanner(view, _arg, _q, m) {
     };
     $("theme").onclick = () => document.getElementById('theme').click();
     $("menu").onclick = () => document.getElementById('sideOpen').click();
-    $("planSel").onchange = e => { st.active = e.target.value; draftPrev = draftPin = null; save(); renderAll(); };
+    $("planSel").onchange = e => openPlan(e.target.value);
     $("planNew").onclick = () => {
       const name = prompt("Yeni planın adı:", `Plan ${String.fromCharCode(65 + st.plans.length)}`); if (!name) return;
-      const id = "p" + Date.now(); st.plans.push({ id, name, items: [] }); st.active = id; save(); renderAll();
+      const id = "p" + Date.now(); st.plans.push({ id, name, items: [] }); openPlan(id);
     };
     $("focus").onclick = () => setFocus(!isFocus());
     syncFocusButtons();
@@ -2431,23 +2513,22 @@ function renderPlanner(view, _arg, _q, m) {
       const b = e.target.closest("[data-pm]"); if (!b || b.disabled) return;
       closeMenu();
       const c = b.dataset.pm;
-      if (c === "copy") { const p = plan(); const id = "p" + Date.now(); st.plans.push({ id, name: p.name + " (kopya)", items: JSON.parse(JSON.stringify(p.items)) }); st.active = id; }
-      else if (c === "rename") { const n = prompt("Planın yeni adı:", plan().name); if (!n || !n.trim()) return; plan().name = n.trim(); }
+      if (c === "copy") { const p = plan(); const id = "p" + Date.now(); st.plans.push({ id, name: p.name + " (kopya)", items: JSON.parse(JSON.stringify(p.items)) }); openPlan(id); }
+      else if (c === "rename") { const n = prompt("Planın yeni adı:", plan().name); if (!n || !n.trim()) return; plan().name = n.trim(); save(); renderAll(); }
       else if (c === "delete") {
         if (!confirm(`"${plan().name}" silinsin mi? Bu geri alınamaz.`)) return;
-        st.plans = st.plans.filter(p => p.id !== st.active); st.active = st.plans[0].id;
+        st.plans = st.plans.filter(p => p.id !== st.active); openPlan(st.plans[0].id);
       }
-      save(); renderAll();
     };
-    document.addEventListener("click", e => { if (!pmenu.hidden && !pmenu.contains(e.target)) closeMenu(); });
+    document.addEventListener("click", e => { if (!pmenu.hidden && !pmenu.contains(e.target)) closeMenu(); }, { signal });
     root.addEventListener("keydown", e => { if (e.key === "Escape" && !pmenu.hidden) { closeMenu(); $("planMenu").focus(); } });
   }
 
   // The "Bölümüm" picker and its note (filled in when the quota file arrives)
   function syncElig(){
     const sel = $("myDept"), note = $("eligNote");
-    if (QD && sel.options.length === 1) sel.insertAdjacentHTML('beforeend', QD.d.map(n => `<option value="${esc(n)}">${esc(deptTitle(n))}</option>`).join(''));
-    sel.value = QD?.d.includes(myDept) ? myDept : '';
+    if (QD && sel.options.length === 1) sel.insertAdjacentHTML('beforeend', deptChoices(myDept).map(n => `<option value="${esc(n)}">${esc(deptName(n))}</option>`).join(''));
+    sel.value = QD ? myDept : '';
     sel.disabled = $("elig").disabled = !QD;
     note.textContent = isPast ? 'Geçmiş dönemde kontenjan bilgisi yok (registration bu sayfaları siliyor).'
       : !QD ? 'Bu dönemin bölüm kontenjanları henüz yok. Registration yayımlayınca bot ekliyor (sonra her pazartesi güncelliyor).'
@@ -2467,35 +2548,38 @@ function renderPlanner(view, _arg, _q, m) {
     if (isPast) parts.push(`Geçmiş dönem: o dönemin ders saatleri, derslikleri ve hocaları. Kontenjan linki yok.`);
     if (noHours) parts.push(`Bu dönemin ders saatleri registration'da henüz yayımlanmadı. Section'lar ve hocaları listede, saatler yayımlanınca bot ekliyor. Takvim ve program oluşturma botu o zamana kadar boş kalır.`);
     if (term.endsWith('-3')) {
-      const sp = summerSpan(), len = sp ? ` Takvime göre ${sp[0].slice(0, 4)} yaz okulu ${fmtRange(sp[0], sp[1])} arası, yaklaşık ${Math.round((isoDiff(sp[1], sp[0]) + 1) / 7)} hafta.` : '';
+      const sp = summerSpan(term), len = sp ? ` Takvime göre ${sp[0].slice(0, 4)} yaz okulu ${fmtRange(sp[0], sp[1])} arası, yaklaşık ${Math.round((isoDiff(sp[1], sp[0]) + 1) / 7)} hafta.` : '';
       parts.push(`Yaz okulu kısa sürdüğü için dersler haftada normal dönemin yaklaşık iki katı saat yapılır.${len} Haftalık plan ve sınavlar dersin syllabus'unda.`);
     }
     note.textContent = parts.join(' '); note.hidden = !parts.length;
   }
-  document.title = 'Ders planlayıcı · BOUN Intelligence';
 }
 
 // =====================================================================
-// View: Exchange guide (in an iframe; its own tabs and storage are isolated)
+// View: Exchange guide (inside an iframe; its tabs and storage are isolated)
 // =====================================================================
-// Application status: from the office's "Call for ... Applications" announcement. If a known deadline has passed, "closed".
-// A call without a known deadline counts as "open" for 3 weeks; with no call, "not open yet".
+// Application state, from the office's "Call for ..." or "Applications for ..." announcement. After a known deadline it says
+// "kapandı" (closed). A call with no known deadline counts as open for 3 weeks, then the label points to the announcement.
+// Once the results are announced it is closed too. With no call in the last 120 days it says "henüz açılmadı" (not open yet).
 const APPLY_CLOSE = { Exchange: '2026-12-11T16:00:00+03:00' };
+const NOT_STUDENT_CALL = /staff|traineeship|internship|teaching|personel/i;
 function applyState(prog, items) {
-  const re = new RegExp(`call for.*${prog}|${prog}.*call for`, 'i');
-  const call = items.find(x => re.test(x[1]) && !/staff|traineeship|teaching|personel/i.test(x[1]));
+  const callFor = '(call|applications) for', re = new RegExp(`${callFor}.*${prog}|${prog}.*${callFor}`, 'i');
+  const call = items.find(x => re.test(x[1]) && !NOT_STUDENT_CALL.test(x[1]));
   if (!call) return ['soon', null];
   const now = new Date(), posted = new Date(call[0]), age = (now - posted) / 864e5;
+  if (age >= 120) return ['soon', null];
+  const results = items.some(x => x[0] > call[0] && x[0] <= isoIST() && x[1].includes(prog) && /results/i.test(x[1]) && !NOT_STUDENT_CALL.test(x[1]));
+  if (results) return ['closed', call];
   const close = APPLY_CLOSE[prog] ? new Date(APPLY_CLOSE[prog]) : null;
-  if (close && posted <= close && age < 120) return [now < close ? 'open' : 'closed', call];
-  return age < 21 ? ['open', call] : ['soon', null];
+  if (close && posted <= close) return [now < close ? 'open' : 'closed', call];
+  return [age < 21 ? 'open' : 'undated', call];
 }
-const APPLY_TXT = { open: 'başvuruları açık', closed: 'başvuruları kapandı', soon: 'başvuruları henüz açılmadı' };
+const APPLY_TXT = { open: 'başvuruları açık', closed: 'başvuruları kapandı', undated: 'başvuru tarihleri için duyuruya bak', soon: 'başvuruları henüz açılmadı' };
 
 // The guide is ~1 MB: it is not embedded in index.html but downloaded the first time Erasmus/Exchange is opened (if that
 // fails, it is tried again the next time the page is opened).
-const exchangeSrc = () => VERI['exchange'] ??= fetch(document.querySelector('meta[name="bi-exchange"]').content)
-  .then(r => { if (!r.ok) throw 0; return r.text(); }).catch(() => { delete VERI['exchange']; return null; });
+const exchangeSrc = () => loadOnce(document.querySelector('meta[name="bi-exchange"]').content, r => r.text());
 function renderExchange(view) {
   const f = h('iframe', { class: 'xframe', title: 'BOUN Exchange ve Erasmus Rehberi' });
   f.srcdoc = '<p style="font:15px system-ui,sans-serif;color:#888;padding:24px">Rehber yükleniyor…</p>';
@@ -2544,10 +2628,11 @@ function finalsOn(date) {
   if (!FINAL_AT) {
     FINAL_AT = new Map();
     const hm = x => +x.slice(0, 2) + +x.slice(3) / 60;
-    for (const [d, a, b, code, , , rooms] of [...(DATA.finals?.rows ?? []), ...(DATA.finals?.ex ?? [])]) {
+    const add = (list, makeup) => { for (const [d, a, b, code, , , rooms] of list ?? []) {
       if (!FINAL_AT.has(d)) FINAL_AT.set(d, new Map());
-      for (const r of rooms ?? []) push(FINAL_AT.get(d), r, { a: hm(a), b: hm(b), code });
-    }
+      for (const r of rooms ?? []) push(FINAL_AT.get(d), r, { a: hm(a), b: hm(b), code, makeup });
+    } };
+    add(DATA.finals?.rows, false); add(DATA.finals?.ex, true);
   }
   return FINAL_AT.get(date) ?? new Map();
 }
@@ -2556,16 +2641,20 @@ const finalAt = (date, r, s) => finalsOn(date).get(r)?.find(x => 8 + s < x.b && 
 const finalsFor = code => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ...(DATA.finals?.ex ?? []).map(x => [...x, 'E / mazeret'])]
   .filter(x => squash(x[3]) === squash(code)).sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));
 
-// The instructor in a final exam row is only a surname and the number of students ("ERDOĞAN (54)"): the number is dropped,
-// and the section and the instructor's full name are looked up in the class schedule of the finals semester (among the
-// course's sections, those whose instructor has that surname). If nothing is found, the surname is shown.
+// An exam row only has the instructor's surname and the number of students ("ERDOĞAN (54)"). The number is dropped, and the
+// section and the full name come from the class schedule of the exam semester (the sections of the course whose instructor
+// has that surname). If nothing matches, the surname is shown.
+// A surname can have several words or an initial ("TÜFEKÇİ ASAD", "S.IŞIK"), so it is compared word by word with the end of
+// the name.
+const nameWords = s => ` ${fold(s).replace(/[^A-Z0-9]+/g, ' ').trim()}`;
+const hasSurname = (name, sur) => nameWords(name).endsWith(nameWords(sur));
 const finalWho = (code, who) => {
   const sur = (who || '').replace(/\s*\(\d+\)\s*$/, '').trim(), t = DATA.terms[DATA.finals?.term];
   const secs = [], names = new Set();
   if (t && sur) for (const [c, v] of Object.entries(t.courses)) {
     if (c.split('.')[0] !== code) continue;
     const n = v[3] >= 0 ? t.people[v[3]] : '';
-    if (n && fold(n.split(/[\s.]+/).pop()) === fold(sur)) { secs.push(c.split('.')[1]); names.add(n); }
+    if (n && hasSurname(n, sur)) { secs.push(c.split('.')[1]); names.add(n); }
   }
   // If two instructors have the same surname (AD 213: Seda Erdoğan, Aysa İpek Erdoğan), the final exam schedule does not tell
   // which one it is: both are shown
@@ -2588,7 +2677,7 @@ function roomNow(m, room) {
 // Are classes in session? Worked out from the academic calendar: "Derslerin başlaması" (classes begin) -> classes are on;
 // the day after "Derslerin son günü" (last day of classes) and the start of "Yarıyıl sonu sınavları" (final exams) ->
 // classes are over; "(Tatil)" (holiday) days -> no classes. The latest boundary before the date decides.
-// If the calendar has no boundary at all, classes count as on. Rows specific to YADYOK are left out.
+// Only boundaries of the semester on that date count, and without any, classes count as on. Rows specific to YADYOK are left out.
 function classesOn(date) {
   const evs = Object.values(DATA.cal ?? {});
   const hol = evs.find(([t, a, b]) => /\(tatil\)/i.test(t) && a <= date && date <= (b || a));
@@ -2599,7 +2688,7 @@ function classesOn(date) {
     if (/derslerin(in)? son günü/i.test(t)) return [[isoAdd(a, 1), false, 'dersler bitti']];
     if (/(yarıyıl|dönem) sonu sınavları/i.test(t)) return [[a, false, 'final dönemi, dersler bitti']];
     return [];
-  }).filter(x => x[0] <= date).sort((x, y) => x[0].localeCompare(y[0]));
+  }).filter(x => x[0] >= termFrom(termOn(date)) && x[0] <= date).sort((x, y) => x[0].localeCompare(y[0]));
   const last = bounds.at(-1);
   return last ? { on: last[1], why: last[2] } : { on: true, why: '' };
 }
@@ -2621,7 +2710,7 @@ function newsList(items, showSrc = true) {
 // =====================================================================
 // DATA.req = { 'CMPE 250': { p: ['CMPE 160;CMPE 210;IE 201'],
 //   g: [GPA, final year, 3rd year, consent AND, consent OR], c: ['BIO 252'] } }
-// Several courses (separate rows or ';') mean that all are required (AND); where "OR" is written, one is enough (OR).
+// Separate rows are all required (AND). Inside a row, ';' or "OR" means one of the courses is enough (OR).
 const reqFor = code => DATA.req?.[baseCode(code)] ?? null;
 // HSS course lists from the registration announcements (the scraper reads them every semester): for the planner's
 // "Sadece HSS dersleri" (only HSS courses) filter
@@ -2670,11 +2759,21 @@ function reqBlock(code, m) {
 // View: GPA calculator (several semesters)
 // =====================================================================
 // The student copies the Academic Records page on OBİKAS and pastes it; semesters, courses, credits and grades are extracted
-// here. Everything stays in the browser (only on this device, under the 'bi-gno' key). For repeated courses the last grade
+// here. Everything stays in the browser (only on this device, under the 'bi-gno-v2' key). For repeated courses the last grade
 // counts.
 const GP = { AA: 4, BA: 3.5, BB: 3, CB: 2.5, CC: 2, DC: 1.5, DD: 1, F: 0 };
 const GRADES = [...Object.keys(GP), 'P']; // P: pass; its credits are completed but do not enter the average (Undergraduate Regulation art. 23, 28)
-const gpaCode = c => { const m = /^([A-Z]{2,5})\s*(\w{3})$/.exec(c.replace(/\s*\.\d+\s*$/, '').trim().toUpperCase()); return m ? `${m[1]} ${m[2]}` : c.trim(); };
+// Marks read as a grade in text without tabs. "I" (incomplete) is left out on purpose: in "PHYSICS I 4 7" the I belongs to
+// the course name.
+const MARKS = [...GRADES, 'W', 'T', 'NP', 'NC', 'EX', 'S', 'U', '-'];
+// Course code: 2-5 letters and 3 characters with at least one digit (MATH 102, SCED 48D, SFL RL1). Without the digit rule
+// "Sanat" (art) would count as a code too.
+const GPA_CODE = String.raw`[A-Z]{2,5}\s*(?!\D{3})\w{3}`;
+const GPA_CODE_RE = new RegExp(`^${GPA_CODE}$`);
+const GPA_SECTION_RE = new RegExp(String.raw`^${GPA_CODE}\s*\.\d+$`, 'i');
+const GPA_PLAIN_ROW_RE = new RegExp(String.raw`^(${GPA_CODE})\s*\.?\s*\d{1,2}\s+(.+?)\s+(${MARKS.join('|')})?\s*(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)\b(.*)$`);
+// "math102 .02" -> "MATH 102", empty if the text is not a course code
+const gpaCode = text => { const code = text.replace(/\s*\.\d+\s*$/, '').trim().toUpperCase(); return GPA_CODE_RE.test(code) ? code.replace(/\s*(\w{3})$/, ' $1') : ''; };
 const numTR = x => x == null ? null : +String(x).replace(',', '.');
 function parseTranscript(txt) {
   const sems = []; let cur = null;
@@ -2687,10 +2786,10 @@ function parseTranscript(txt) {
     if (/Status\s*:|SPA\s*:/i.test(line)) { if (cur) cur.spa = numTR(/SPA\s*:\s*([\d.,]+)/i.exec(line)?.[1]); continue; }
     let code, name, grade, credit, rep = '';
     const cols = raw.split('\t').map(x => x.trim());
-    if (cols.length >= 5 && /^[A-Z]{2,5}\s*\w{3}\s*\.\d+$/i.test(cols[0])) {
+    if (cols.length >= 5 && GPA_SECTION_RE.test(cols[0])) {
       [code, name, grade, credit] = [cols[0], cols[1], cols[2], cols[3]]; rep = cols[6] ?? '';
     } else {
-      const m = /^([A-Z]{2,5}\s*\w{3})\s*\.?\s*\d{1,2}\s+(.+?)\s+(AA|BA|BB|CB|CC|DC|DD|F|P|W|I|T|NP|EX|S|U|-)?\s*(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)\b(.*)$/.exec(line);
+      const m = GPA_PLAIN_ROW_RE.exec(line);
       if (!m) continue;
       [code, name, grade, credit] = [m[1], m[2], m[3] ?? '', m[4]];
     }
@@ -2754,18 +2853,21 @@ function renderGpa(view) {
   // moved once per transcript and do not come back if the user deletes them later. Reset when a new transcript is read.
   let st = { txt: '', edits: {}, future: [], target: '', taken: [], currProg: '', currPick: null };   // currProg/currPick: the selection in the box for adding from the department's program
   let currNote = '';   // "6 dönem, 36 ders eklendi" (6 semesters, 36 courses added): shown only during this visit, not saved
-  // The old version's record ('bi-gno') is not read and is deleted; the new record is 'bi-gno-v2'. If there is no record, the
-  // example with made-up grades is shown.
+  // The old version's record ('bi-gno') is not read and is deleted; the new record is 'bi-gno-v2'.
   try { localStorage.removeItem('bi-gno'); } catch {}
   try { st = { ...st, ...JSON.parse(store.get('bi-gno-v2') || '{}') }; } catch {}
   if (st.sim) { if (!st.future.length && st.sim.length) st.future = [{ rows: st.sim }]; delete st.sim; }
   const save = () => store.set('bi-gno-v2', JSON.stringify(st));
-  const credOf = code => { for (const t of [...TERMS].reverse()) { const k = Object.keys(DATA.terms[t].courses).find(c => baseCode(c) === code); if (k) return +DATA.terms[t].courses[k][1] || 0; } return 0; };
-  const allCodes = [...new Set(TERMS.flatMap(t => Object.keys(DATA.terms[t].courses).map(baseCode)))].sort((a, b) => a.localeCompare(b, 'en'));
+  // Tried grades and moved courses belong to the previous transcript, a new one resets them.
+  const loadTranscript = text => { Object.assign(st, { txt: text, edits: {}, taken: [] }); save(); draw(); };
+  // Program courses with credits (code -> credits), for courses that neither loaded semester offers
+  const currCredits = new Map(Object.values(DATA.curr ?? {}).flat().flatMap(([, courses]) => courses.filter(([code]) => code).map(([code, , credit]) => [code, +credit || 0])));
+  const credOf = code => { for (const t of [...TERMS].reverse()) { const k = Object.keys(DATA.terms[t].courses).find(c => baseCode(c) === code); if (k) return +DATA.terms[t].courses[k][1] || 0; } return currCredits.get(code) ?? 0; };
+  const allCodes = [...new Set([...TERMS.flatMap(t => Object.keys(DATA.terms[t].courses).map(baseCode)), ...currCredits.keys()])].sort((a, b) => a.localeCompare(b, 'en'));
   const ta = h('textarea', { class: 'input gnota', rows: 19, placeholder: 'Yapıştıracağın örnek format:\n\n' + GPA_SAMPLE.replace(/ \t/g, '   ') });
   ta.value = st.txt;
-  // If the box is emptied by hand, the record is deleted too; the example is shown when the page is opened again.
-  ta.addEventListener('input', () => { if (!ta.value.trim() && st.txt) { st.txt = ''; st.edits = {}; st.taken = []; save(); draw(); } });
+  // If the box is emptied by hand, the saved transcript is deleted too and the box shows the example text again.
+  ta.addEventListener('input', () => { if (!ta.value.trim() && st.txt) loadTranscript(''); });
   const out = h('div');
   const ocrMsg = h('span', { class: 'muted', style: 'font-size:13px' });
   const fromImage = async file => {
@@ -2773,7 +2875,7 @@ function renderGpa(view) {
     ocrMsg.textContent = 'Resim okunuyor…';
     try {
       const txt = await ocrImage(file, p => { ocrMsg.textContent = `Resim okunuyor… %${p}`; });
-      ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt; st.txt = ta.value; st.edits = {}; st.taken = []; save(); draw();
+      ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt; loadTranscript(ta.value);
       ocrMsg.textContent = 'Okundu. Yazı tanıma hata yapabilir; dersleri ve notları aşağıda kontrol et, gerekirse kutuda düzeltip Oku\'ya bas.';
     } catch (e) { ocrMsg.textContent = `Olmadı: ${e.message}`; }
   };
@@ -2787,20 +2889,32 @@ function renderGpa(view) {
     const demo = false;
     // Courses with no grade yet (empty grade column) belong to the semester in progress: they do not stay among the past
     // semesters as "not yok" (no grade), they move to the "Bu dönem" card as rows where you pick the grade you expect.
-    // A semester made up only of such courses leaves the list; letter marks like P, W and I stay as they are.
+    // A semester made up only of such courses leaves the list; letter marks like P, W and NC stay as they are.
     const pendingGrade = g => !g || g === '-';
-    const pending = [];
-    let curTerm = '';
-    const sems = parseTranscript(st.txt).filter(sm => {
-      const open = sm.rows.filter(r => pendingGrade(r.grade));
-      if (!open.length) return true;
-      pending.push(...open);
-      if (sm.term) curTerm = sm.term;
+    const transcript = parseTranscript(st.txt);
+    // A semester can appear twice when the new transcript is pasted next to the old one: the record with a grade wins.
+    const graded = new Set(transcript.flatMap(sm => sm.rows.filter(r => !pendingGrade(r.grade)).map(r => `${sm.term}|${r.code}`)));
+    const pending = new Map();
+    const sems = transcript.filter(sm => {
+      // Semesters come oldest first and the last record of a course counts: a course graded later no longer waits.
+      for (const r of sm.rows) {
+        pending.delete(r.code);
+        if (pendingGrade(r.grade) && !graded.has(`${sm.term}|${r.code}`)) pending.set(r.code, { ...r, term: sm.term });
+      }
       sm.rows = sm.rows.filter(r => !pendingGrade(r.grade));
       return sm.rows.length > 0;
     });
+    const curTerm = [...pending.values()].findLast(r => r.term)?.term;
+    // A course moved here from the transcript leaves once the transcript shows its grade, otherwise the guess would replace the real
+    // grade. Courses the text does not mention stay (it may be only a part of the transcript), and so do rows added or changed
+    // by hand (a changed row loses its code or its name).
+    const movedHere = x => x.open && x.code && x.name;
+    const finished = new Set(sems.flatMap(sm => sm.rows.map(r => r.code)).filter(code => !pending.has(code)));
+    for (const fs of st.future) fs.rows = fs.rows.filter(x => !(movedHere(x) && finished.has(x.code)));
+    // A course planned for a later semester moves to "Bu dönem" (this semester) once the transcript lists it as in progress.
+    for (const fs of st.future.slice(1)) fs.rows = fs.rows.filter(x => !pending.has(x.code));
     st.taken ??= [];
-    const toAdd = pending.filter(r => r.code && !st.taken.includes(r.code));
+    const toAdd = [...pending.values()].filter(r => !st.taken.includes(r.code));
     if (toAdd.length) {
       if (!st.future.length) st.future.push({ rows: [] });
       const now = st.future[0];
@@ -2822,10 +2936,14 @@ function renderGpa(view) {
       let C = 0, P = 0; for (const v of cur.values()) { C += v.c; P += v.p; }
       return { spa: sc ? sp / sc : null, gpa: C ? P / C : null, credits: sc };
     });
-    const futKeys = new Set(st.future.flatMap((fs, fi) => fs.rows.map((x, ri) => keyOf(x, fi, ri))));
-    const base = new Map(run.best); for (const k of futKeys) base.delete(k);
-    let Cb = 0, Pb = 0; for (const v of base.values()) { Cb += v.c; Pb += v.p; }
-    let Cs = 0; { const fm = new Map(); st.future.forEach((fs, fi) => fs.rows.forEach((x, ri) => { if (x.grade in GP && x.credit) fm.set(keyOf(x, fi, ri), x.credit); })); for (const c of fm.values()) Cs += c; }
+    // The target GPA counts every course with credits except P, including those without a grade yet. The old grade of a repeated
+    // course is left out.
+    const targetCredits = new Map();
+    st.future.forEach((fs, fi) => fs.rows.forEach((x, ri) => { if (x.credit && x.grade !== 'P') targetCredits.set(keyOf(x, fi, ri), x.credit); }));
+    let Cs = 0; for (const c of targetCredits.values()) Cs += c;
+    let Cb = 0, Pb = 0; for (const [k, v] of run.best) if (!targetCredits.has(k)) { Cb += v.c; Pb += v.p; }
+    // GPA is cumulative: if a grade in an earlier semester was changed, it is not compared with OBİKAS either.
+    const editedUpTo = i => sems.slice(0, i + 1).some(sm => Object.keys(st.edits).some(k => k.startsWith(sm.term + '|')));
     const endGpa = plan.at(-1)?.gpa ?? null;
     const semLabel = i => i === 0 ? `Bu dönem${curTerm ? ` · ${curTerm}` : ''}` : i === 1 ? 'Sonraki dönem' : `${i} dönem sonra`;
     // Adding from the department's program: you pick a department and tick semesters, and each ticked semester is added in order
@@ -2872,7 +2990,8 @@ function renderGpa(view) {
     };
     const pullPlan = fs => {
       const got = [];
-      for (const t of [...TERMS].reverse()) {
+      // The first card is the semester on the transcript, the others are later ones.
+      for (const t of [...(fs === st.future[0] && curTerm ? [curTerm] : []), ...[...TERMS].reverse()]) {
         let ps = null; try { ps = JSON.parse(localStorage.getItem('boun-planner-state-v1:' + t) || 'null'); } catch {}
         const pl = ps?.plans?.find(p => p.id === ps.active) ?? ps?.plans?.[0];
         if (pl?.items?.length) { for (const it of pl.items) got.push(baseCode(it.id)); break; }
@@ -2903,7 +3022,11 @@ function renderGpa(view) {
             st.future.length > 1 ? h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: () => { st.future.splice(fi, 1); save(); draw(); } }, 'Dönemi sil') : null),
           fs.rows.length ? h('div', { class: 'grows' }, fs.rows.map((x, i) => h('div', { class: 'grow' },
             h('input', { class: 'input', list: 'gnoCodes', value: x.code || x.name || '', placeholder: 'Ders kodu (ör. MATH 102)', title: x.name || '',
-              onchange: e => { const v = e.target.value.trim(); if (/^[A-Z]{2,5}\s*\w{3}$/i.test(v)) { x.code = gpaCode(v); x.name = ''; x.credit = credOf(x.code) || x.credit; } else { x.code = ''; x.name = v; } save(); draw(); } }),
+              onchange: e => {
+                const v = e.target.value.trim(); x.code = gpaCode(v); x.name = x.code ? '' : v;
+                if (x.code) x.credit = credOf(x.code) || x.credit;
+                save(); draw();
+              } }),
             h('input', { class: 'input gcr', type: 'number', min: 0, step: 1, value: x.credit || '', placeholder: 'kredi', title: 'Kredi', onchange: e => { x.credit = +e.target.value || 0; save(); draw(); } }),
             gradeSel(x.grade, g => { x.grade = g; save(); draw(); }, x.open || !x.grade),
             prevHas(fi, x.code) ? h('span', { class: 'muted gnote' }, 'tekrar: eski notun yerine geçer')
@@ -2931,7 +3054,7 @@ function renderGpa(view) {
         ...[...sems].map((sm, i) => [sm, run.per[i], i]).reverse().map(([sm, r, i]) => h('article', { class: 'card gsem' },
           h('div', { class: 'gsh' }, h('b', null, sm.term || 'Son dönem (başlığı kopyalanmamış)'),
             h('span', null, `SPA ${f2(r.spa)} · GPA ${f2(r.gpa)}`), honor(r.gpa),
-            sm.gpa != null && r.gpa != null && !Object.keys(st.edits).some(k => k.startsWith(sm.term + '|')) ? h('span', { class: Math.abs(sm.gpa - r.gpa) < 0.006 ? 'gok' : 'gwarn', title: 'OBİKAS\'taki GPA ile karşılaştırma' }, Math.abs(sm.gpa - r.gpa) < 0.006 ? 'OBİKAS ile aynı' : `OBİKAS: ${f2(sm.gpa)}`) : null),
+            sm.gpa != null && r.gpa != null && !editedUpTo(i) ? h('span', { class: Math.abs(sm.gpa - r.gpa) < 0.006 ? 'gok' : 'gwarn', title: 'OBİKAS\'taki GPA ile karşılaştırma' }, Math.abs(sm.gpa - r.gpa) < 0.006 ? 'OBİKAS ile aynı' : `OBİKAS: ${f2(sm.gpa)}`) : null),
           h('div', { class: 'grows' }, sm.rows.map(row => {
             const key = `${sm.term}|${row.code}`, g = st.edits[key] ?? row.grade;
             const later = sems.slice(i + 1).some(s2 => s2.rows.some(x => x.code === row.code && (st.edits[`${s2.term}|${x.code}`] ?? x.grade) in GP));
@@ -2949,15 +3072,15 @@ function renderGpa(view) {
     h('article', { class: 'card gpaste' },
       h('p', { style: 'margin:0 0 8px' }, h('a', { href: 'https://registration.bogazici.edu.tr/', target: '_blank', rel: 'noopener' }, 'registration.bogazici.edu.tr'), "'de (OBİKAS) ", h('b', null, 'Academic Records'), ' sayfasını aç, ', h('b', null, 'Ctrl+A'), ' ile hepsini seç, ', h('b', null, 'Ctrl+C'), ' ile kopyala ve buraya yapıştır. Bütün dönemler, krediler ve notlar kendiliğinden okunur. Ekran görüntüsü de olur: dosyayı seç ya da görüntüyü kutuya yapıştır.'),
       ta,
-      h('div', { class: 'gbtns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { st.txt = ta.value; st.edits = {}; st.taken = []; save(); draw(); } }, 'Oku'),
+      h('div', { class: 'gbtns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => loadTranscript(ta.value) }, 'Oku'),
         h('button', { class: 'btn small', type: 'button', onclick: () => fileIn.click(), title: 'Transkriptin ekran görüntüsünü seç ya da kutuya yapıştır' }, 'Ekran görüntüsünden oku'), fileIn,
-        h('button', { class: 'btn small', type: 'button', onclick: () => { ta.value = ''; st.txt = ''; st.edits = {}; st.taken = []; save(); draw(); } }, 'Transkripti sil')),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { ta.value = ''; loadTranscript(''); } }, 'Transkripti sil')),
       ocrMsg),
     out);
   ta.addEventListener('paste', e => {
     const img = [...(e.clipboardData?.items ?? [])].find(it => it.type.startsWith('image/'));
     if (img) { e.preventDefault(); return fromImage(img.getAsFile()); }
-    setTimeout(() => { st.txt = ta.value; st.edits = {}; st.taken = []; save(); draw(); }, 0);
+    setTimeout(() => loadTranscript(ta.value), 0);
   });
   draw();
 }
@@ -2974,6 +3097,9 @@ const trT = s => String(s ?? '').toLocaleLowerCase('tr').replace(/(^|[\s(/&-])(\
 // ÇAP / minor / internal transfer: quota "0" in the PDF = no admission to that program this semester (the data is not
 // missing).
 const QK0 = "Resmi PDF'te bu dönem için kontenjan 0: bu programa bu dönem başvuru alınmıyor.";
+// Last day in an announcement's date text: "22 Aralık 2026 – 3 Ocak 2027" -> "2027-01-03", undefined if there is no date
+const MONTH_NAMES = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const lastDay = text => { const [, d, mo, y] = /(\d{1,2}) (\S+) (\d{4})$/.exec(text ?? '') ?? []; return MONTH_NAMES.includes(mo) ? `${y}-${pad(MONTH_NAMES.indexOf(mo) + 1)}-${pad(d)}` : undefined; };
 function renderApply(view) {
   document.title = 'ÇAP / Yan Dal / Yatay Geçiş · BOUN Intelligence';
   const A = DATA.apply ?? {}, news = A.news ?? [], tr = A.transfer ?? {}, Q = A.quota ?? {};
@@ -2985,6 +3111,9 @@ function renderApply(view) {
     ? Q.yatay.rows.map(r => ({ f: r[0], p: trT(r[1]), from: r[2], k2: r[3], k3: r[4], gno: r[5], yks: r[6], kredi: r[7], tno: r[8], diger: r[9], belge: r[10], iletisim: r[11] }))
     : (tr.rows ?? []);
   const majors = [...new Set([...capRows.flatMap(r => [r[1], ...r[2]]), ...(Q.yatay?.rows ?? []).map(r => r[1])])].filter(x => x && !/^tüm/i.test(x)).sort((a, b) => a.localeCompare(b, 'tr'));
+  // If the saved major is not in this semester's list, the filter starts off. The record is kept, so the choice comes back when
+  // the list has it again.
+  if (!majors.includes(st.m)) st.m = '';
   const facs = [...new Set([...capRows, ...ydRows].map(r => r[0]).concat(yRows.map(r => r.f)))].filter(Boolean);
   const chips = h('div', { class: 'chips scrollx' }), facChips = h('div', { class: 'chips scrollx', style: 'margin-top:8px' });
   const out = h('div'), qBox = h('div');
@@ -3001,7 +3130,7 @@ function renderApply(view) {
     facChips.replaceChildren(...[['', 'Bütün fakülteler'], ...facs.map(f => [f, f.replace(' Fakültesi', '')])].map(([f, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(st.f === f), onclick: () => { st.f = f; draw(); } }, l)));
     const list = news.filter(x => !st.k || x[3] === st.k);
     const today = isoIST();
-    const fresh = list.filter(x => /koşul|kontenjan|başvuru/i.test(x[1]) && !/sonuç|kabul/i.test(x[1]) && isoDiff(today, x[0]) <= 120).slice(0, 6);
+    const fresh = list.filter(x => /koşul|kontenjan|başvuru/i.test(x[1]) && !/sonuç|kabul/i.test(x[1]) && isoDiff(today, x[0]) <= 120 && !(lastDay(x[5]) < today)).slice(0, 6);
     const results = list.filter(x => !fresh.includes(x)).slice(0, 12);
     const card = ([d, t, u, k, pdfs, when]) => h('article', { class: 'card applycard' },
       h('div', { class: 'ahead' }, h('span', { class: 'pill' }, KIND[k]), h('span', { class: 'muted' }, fmtISO(d, { day: 'numeric', month: 'long', year: 'numeric' }))),
@@ -3166,14 +3295,14 @@ const MEALS = [['k', 'Kahvaltı', 1], ['o', 'Öğle yemeği', 2], ['a', 'Akşam 
 const DIETS = [['', 'Normal'], ['v', 'Vegan'], ['p', 'Paket']];
 let yemekTimer = null;
 const campIn = c => ({ Kuzey: "Kuzey'de", Güney: "Güney'de", Kilyos: "Kilyos'ta", Kandilli: "Kandilli'de", Hisar: "Hisar'da", 'Anadolu Hisarı': "Anadolu Hisarı'nda" })[c] ?? `${c} kampüsünde`;
-const yemekFile = () => VERI['yemek'] ??= fetch(`veri/yemek.json?v=${DATA.yv || ''}`).then(r => r.ok ? r.json() : null).catch(() => null);
+const yemekFile = () => loadOnce(`veri/yemek.json?v=${DATA.yv || ''}`);
 function renderYemek(view) {
   document.title = 'Yemek · BOUN Intelligence';
   const box = h('div', { id: 'yemekPage' }, h('p', { class: 'muted' }, 'Menü yükleniyor…'));
   add(view, h('h1', { class: 'title', style: 'margin-top:28px' }, 'Yemek'), box);
   yemekFile().then(Y => {
     if (!document.getElementById('yemekPage')) return;
-    if (!Y) return box.replaceChildren(h('p', { class: 'muted' }, 'Menü şu an yüklenemedi. ', h('a', { href: YEMEK_URL, target: '_blank', rel: 'noopener' }, 'Yemekhane sitesine bak ↗')));
+    if (!Y) return box.replaceChildren(h('p', { class: 'muted' }, 'Menü şu an yüklenemedi. ', h('a', { href: YEMEK_URL, target: '_blank', rel: 'noopener' }, 'Yemekhane sitesine bak ↗')), retryButton());
     drawYemek(box, Y);
   });
 }
@@ -3291,15 +3420,14 @@ function renderCalendar(view) {
   const srcKeys = Object.keys(DATA.news?.items ?? {}).filter(k => DATA.news.items[k].length);
   const st = { k: '', s: '', sel: today, mo: today.slice(0, 7), q: '' };
   const shown = () => evs.filter(e => !st.k || e.k === st.k);
-  // Month picker: all months that have an event or an announcement in the calendar; changing the month also brings that month's
-  // announcements.
+  // Announcements of the picked source (all sources if none is picked): the month picker also shows that month's announcements.
   const allNews = () => (st.s ? [st.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k]));
   const moName = mo => fmtISO(mo + '-15', { month: 'long', year: 'numeric' });
-  // Months without gaps: from 12 months ago (the announcement archive) to the last month in the academic calendar
+  // Months without gaps: from the first event we have (at least 12 months ago, the announcement archive) to the last one
   const MONTHS = (() => {
     const last = evs.reduce((m, e) => e.b.slice(0, 7) > m ? e.b.slice(0, 7) : m, today.slice(0, 7));
-    const out = []; let mo = isoAdd(today.slice(0, 7) + '-15', -365).slice(0, 7);
-    while (mo <= last && out.length < 40) { out.push(mo); mo = isoAdd(mo + '-15', 31).slice(0, 7); }
+    const out = []; let mo = [isoAdd(today.slice(0, 7) + '-15', -365), ...evs.map(e => e.a)].sort()[0].slice(0, 7);
+    while (mo <= last) { out.push(mo); mo = isoAdd(mo + '-15', 31).slice(0, 7); }
     return out;
   })();
   const setMo = mo => { st.mo = mo; drawGrid(); if (srcKeys.length) drawNews(); applyView(); };
@@ -3334,7 +3462,8 @@ function renderCalendar(view) {
     const rows = [];
     for (let w = 0; w < weeks; w++) {
       const ws = isoAdd(start0, w * 7), we = isoAdd(ws, 6);
-      const inWeek = list.filter(e => e.a <= we && e.b >= ws);
+      // Periods longer than two weeks (applications) go last, otherwise they fill the rows and hide the events of the day.
+      const long = e => isoDiff(e.b, e.a) > 14, inWeek = list.filter(e => e.a <= we && e.b >= ws).sort((x, y) => long(x) - long(y));
       const lanes = [], placed = [], more = Array(7).fill(0);
       for (const e of inWeek) {
         const c0 = Math.max(0, isoDiff(e.a, ws)), c1 = Math.min(6, isoDiff(e.b, ws));
@@ -3436,6 +3565,12 @@ function renderCalendar(view) {
 }
 
 // =====================================================================
+// Start. A saved choice counts until its semester is over, otherwise the semester students plan for. It is set here because
+// planTerm() uses functions that are defined above.
+{
+  const saved = store.get('bi-term');
+  state.term = TERMS.includes(saved) && saved >= planTerm() ? saved : planTerm();
+}
 shell();
 addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
 route();

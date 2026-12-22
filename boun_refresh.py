@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """BOUN Intelligence: the scraper that refreshes the site's data.
 
-GitHub Actions runs this file, which is in the root of the repository, every day (.github/workflows/refresh.yml).
-The Python 3.8+ standard library is enough; pdfplumber (pip install pdfplumber) is only needed to read the quota PDFs for
-double majors (ÇAP), minors and internal transfers. Without it those tables stay as they were and the rest still works.
+GitHub Actions runs this file, which is in the root of the repository, every day and every two hours
+(.github/workflows/refresh.yml).
+The Python 3.8+ standard library is enough; pdfplumber (pip install pdfplumber) is only needed to read PDFs: the quota tables
+for double majors (ÇAP), minors and internal transfers, the HSS course lists and the offices in syllabi. Without it those
+stay as they were and the rest still works.
 
   python3 boun_refresh.py index.html                      # fetch the semester open for registration in BUIS + the current one, update the HTML
   python3 boun_refresh.py index.html --term 2027/2028-1   # specific semester(s); --term can be given more than once
   python3 boun_refresh.py index.html --keep               # do not delete the other semesters in the file
-  python3 boun_refresh.py index.html --offices            # + scan the staff profiles for instructor offices (~20 min)
-  python3 boun_refresh.py index.html --syllabus           # + scan the sections' syllabus links (a few minutes)
+  python3 boun_refresh.py index.html --offices            # + scan the staff profiles for instructor offices (~1 hour)
+  python3 boun_refresh.py index.html --syllabus           # + scan the sections' syllabus links and quotas (~1 hour)
   python3 boun_refresh.py index.html --notes-all          # re-read every Bounot note (normally only new ones are read)
   python3 boun_refresh.py index.html --no-notes           # do not look at Bounot at all
   python3 boun_refresh.py index.html --only-news          # refresh only the official announcements (fast; runs every two hours)
@@ -29,10 +31,12 @@ import datetime as dt
 import html as H
 import io
 import json
+import random
 import re
 import shutil
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
@@ -41,12 +45,29 @@ from pathlib import Path
 from unicodedata import combining, normalize
 
 BASE = 'https://registration.boun.edu.tr/scripts/'
-# Split so these markers never appear verbatim inside this script, which itself lives in the HTML.
+# Split so that these markers never appear verbatim in this file.
 OPEN = '<scr' + 'ipt id="bi-data" type="application/json">'
 CLOSE = '</scr' + 'ipt>'
 
 
 # ---------------------------------------------------------------- network
+
+MAX_FAILS = 20   # this many failed requests in a row mean the site is down
+
+
+def blocked(error):
+    return getattr(error, 'code', None) in (403, 429)
+
+
+def must_stop(error, streak):
+    """Should a long scan end after this error: the site blocked us, or MAX_FAILS requests in a row failed (streak counts them)."""
+    return blocked(error) or streak >= MAX_FAILS
+
+
+def warn(text):
+    """Log line that GitHub also shows as a warning on the page of the run, for sources the whole site depends on."""
+    print(f'::warning::{text}', file=sys.stderr)
+
 
 def get(url, data=None, tries=3):
     body = data and urllib.parse.urlencode(data).encode()
@@ -54,8 +75,8 @@ def get(url, data=None, tries=3):
         try:
             with urllib.request.urlopen(url, data=body, timeout=60) as r:
                 return r.read().decode('iso8859-9')  # the registration site returns Turkish Latin-5 text
-        except Exception:
-            if attempt == tries - 1:
+        except Exception as e:
+            if attempt == tries - 1 or blocked(e):
                 raise
             time.sleep(2 * (attempt + 1))
 
@@ -66,8 +87,8 @@ def get_bytes(url, tries=3):
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
                 return r.read()
-        except Exception:
-            if attempt == tries - 1:
+        except Exception as e:
+            if attempt == tries - 1 or blocked(e):
                 raise
             time.sleep(2 * (attempt + 1))
 
@@ -82,8 +103,8 @@ def get_utf8(url, tries=3):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read().decode('utf-8', 'replace')
-        except Exception:
-            if attempt == tries - 1:
+        except Exception as e:
+            if attempt == tries - 1 or blocked(e):
                 raise
             time.sleep(2 * (attempt + 1))
 
@@ -92,7 +113,7 @@ def parse_note(page):
     """Bounot note page -> [title, course code, instructor, upload date] ('' if there is no instructor).
     "Ders" (course) can appear in the title too, so the course code is taken as the single word right before
     "Bölüm" (department)."""
-    t = re.sub(r'<(script|style)\b.*?</\1\s*>', '', page, flags=re.S | re.I)  # (tag name in one place: the script is embedded in the HTML)
+    t = re.sub(r'<(script|style)\b.*?</\1\s*>', '', page, flags=re.S | re.I)  # (the tag name is written only once)
     t = re.sub(r'\s+', ' ', H.unescape(re.sub(r'<[^>]+>', ' ', t)))
     a = t.find('Not Başlığı ')
     t = t[a:t.find('Dosya İçeriği', a)] if a >= 0 else ''
@@ -107,6 +128,8 @@ def fetch_notes(old, full=False, delay=1.2):
     """{path: [title, course, instructor, date]}; path = 'note/337/math111-...'. Only notes that are new in the sitemap
     are read."""
     paths = [u.split('bounot.com/', 1)[1] for u in re.findall(r'<loc>([^<]+)</loc>', get_utf8(BOUNOT + 'sitemap.xml')) if '/note/' in u]
+    if not paths:   # a maintenance page can also answer 200: an empty list would delete every stored note
+        raise ValueError('sitemap boş geldi')
     out, new = {}, 0
     for p in paths:
         if p in old and not full:
@@ -114,9 +137,13 @@ def fetch_notes(old, full=False, delay=1.2):
             continue
         try:
             rec = parse_note(get_utf8(BOUNOT + p))
-            if rec[0]:
-                out[p], new = rec, new + 1
-        except Exception:
+            if not rec[0]:   # another page came instead of the note, or the page layout changed
+                raise ValueError('not bilgisi yok')
+            out[p], new = rec, new + 1
+        except Exception as e:
+            if blocked(e):
+                raise
+            print(f'  Bounot notu okunamadı: {p} ({e})', file=sys.stderr)
             if p in old:
                 out[p] = old[p]
         time.sleep(delay)
@@ -186,15 +213,27 @@ def final_rooms(raw, rooms):
     return out
 
 
-def fetch_finals(rooms):
-    """Final and E/mazeret (make-up) exam schedule (one page + one page). The matching rooms are added to each row."""
-    out = {}
+def fetch_finals(rooms, old):
+    """Final and make-up exam schedule (one page each). The matching classrooms are added to every row.
+    An empty list (e.g. a maintenance page) does not replace a stored list, unless the page has moved on to a new semester."""
+    term, lists = '', {}
     for k, url in (('rows', FINALS), ('ex', FINALS + '?p=ex')):
-        term, rows = parse_finals(get_utf8(url))
-        out.setdefault('term', term)
-        out[k] = [r + [final_rooms(r[5], rooms)] for r in rows]
+        page = get_utf8(url)
+        if '</html>' not in page:
+            raise ValueError('yarım sayfa geldi')
+        page_term, rows = parse_finals(page)
+        term = term or page_term
+        if page_term and page_term != term:   # one of the two pages can move on to the new semester before the other
+            rows = []
+        lists[k] = [r + [final_rooms(r[5], rooms)] for r in rows]
         time.sleep(1)
-    return out
+    if not any(lists.values()):
+        term = term or old.get('term', '')
+    for k, name in (('rows', 'sınav'), ('ex', 'E/mazeret')):
+        if not lists[k] and old.get(k) and term == old['term']:
+            print(f'  final programı: {name} listesi boş geldi; eski liste korunuyor', file=sys.stderr)
+            lists[k] = old[k]
+    return {'term': term, **lists}
 
 
 REQS = 'https://registration.bogazici.edu.tr/scripts/prerequisitecheck.asp'
@@ -278,7 +317,9 @@ def fetch_transfer(today=None):
             url = f'{ADAYLAR}Arsiv/{m}{yy}/Kurum_Ici_Yatay_Gecis/iktisat'
             try:
                 page = get_utf8(url, tries=1)
-            except Exception:
+            except Exception as e:
+                if blocked(e):
+                    return {}
                 continue
             finally:
                 time.sleep(0.4)
@@ -286,6 +327,9 @@ def fetch_transfer(today=None):
             if rows:
                 return {'t': title, 'url': url, 'rows': rows}
     return {}
+
+
+CONTENT_BOX = 'inner-page__content-description'   # every bogazici.edu.tr announcement and program page has it
 
 
 def fetch_apply_news(prev=(), delay=0.8):
@@ -297,8 +341,11 @@ def fetch_apply_news(prev=(), delay=0.8):
     for q in ('Çift Ana Dal', 'Yan Dal', 'Yatay Geçiş'):
         try:
             items = parse_announcements(get_utf8('https://bogazici.edu.tr/tr/announcements?Keyword=' + urllib.parse.quote(q)))
-        except Exception:
-            items = []
+            if not items:
+                raise ValueError('liste boş geldi')
+        except Exception as e:
+            print(f'  "{q}" duyuruları okunamadı ({e}); eldekiler korunuyor', file=sys.stderr)
+            items = [x[:3] for x in prev]
         time.sleep(delay)
         for d, t, u in items:
             if u in seen or not re.search(r'(?i)çift ana dal|çap|yan dal|yatay geçiş', t):
@@ -308,13 +355,16 @@ def fetch_apply_news(prev=(), delay=0.8):
     out.sort(key=lambda x: x[0], reverse=True)
     res = []
     for d, t, u in out[:24]:
-        pdfs, when = [], ''
-        if u in known:
+        pdfs, when = [], None   # None: the page could not be read, the next run tries again
+        if u in known and known[u][5] is not None:
             res.append([d, t, u, known[u][3], [x for x in known[u][4] if x[1].startswith('http')], known[u][5]])
             continue
         try:
             page = get_utf8(u)
-            body = page[page.find('inner-page__content-description'):]
+            start = page.find(CONTENT_BOX)
+            if start < 0:
+                raise ValueError('beklenmeyen sayfa')
+            body = page[start:]
             body = body[:body.find('Güncel Duyurular')] if 'Güncel Duyurular' in body else body[:30000]
             for href, txt in re.findall(r'<a [^>]*href="([^"]+\.(?:pdf|xlsx?|docx?))"[^>]*>(.*?)</a>', body, re.S | re.I):
                 if href.startswith('http') and href not in [x[1] for x in pdfs]:  # skip relative/broken links
@@ -322,8 +372,8 @@ def fetch_apply_news(prev=(), delay=0.8):
             ay = r'(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)'
             m = re.search(rf'(\d{{1,2}}(?:\s+{ay})?(?:\s+\d{{4}})?\s*[-–]\s*\d{{1,2}}\s+{ay}\s+\d{{4}})\s+tarihleri arasında', _clean(body))
             when = re.sub(r'\s*[-–]\s*', ' – ', m.group(1)) if m else ''
-        except Exception:
-            pass
+        except Exception as e:
+            print(f'  duyuru okunamadı, sonraki çalışmada yeniden denenecek: {u} ({e})', file=sys.stderr)
         time.sleep(delay)
         kind = 'cap' if re.search(r'(?i)çift ana dal|çap', t) else 'yandal' if re.search(r'(?i)yan dal', t) else 'yatay'
         res.append([d, t, u, kind, pdfs, when])
@@ -502,7 +552,7 @@ def fetch_quotas(news, prev=None):
         cands.sort(key=lambda x: x[0], reverse=True)
         old = prev.get(kind)
         for src in cands[:3]:
-            if old and old.get('src', [None] * 4)[3] == src[3] and old.get('rows'):
+            if old and old.get('src', [None] * 4)[2:4] == src[2:4] and old.get('rows'):   # the same file name in a new announcement is a new file
                 out[kind] = {'src': src, 'rows': old['rows']}
                 break
             try:
@@ -523,7 +573,7 @@ def fetch_quotas(news, prev=None):
 # Course history (who taught it in which semester since 2019/20) and course descriptions.
 # Not embedded in index.html: veri/dersler/<DEPT>.json (opening a course page downloads only that department)
 # and veri/hocalar.json (instructor -> courses taught and their semesters). Past semesters are scanned once;
-# the Monday run rescans the current semesters, adds any missing semester and refreshes the descriptions.
+# the Monday run rescans the current semesters (watched ones are rescanned every day), adds any missing semester and refreshes the descriptions.
 # ---------------------------------------------------------------------
 HIST_FROM = 2019
 short_term = lambda t: f'{t[2:4]}/{t[7:9]}-{t[-1]}'          # 2019/2020-1 -> 19/20-1
@@ -551,27 +601,61 @@ def parse_hist(page):
     return out
 
 
-def scan_history_term(term, workers=4):
+def dept_links(term):
+    """Links of the semester's department pages. Half a list or another page is an error, because departments missing from it would be deleted."""
     sel = get(BASE + 'schdepsel.asp', {'semester': term})
-    deps = sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel)))
-    if not deps:
-        return None
+    if 'Course Schedule' not in sel or '</html>' not in sel:
+        raise ValueError('beklenmeyen bölüm listesi')
+    return sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel)))
 
-    def one(q):
-        for i in range(3):
-            try:
-                return parse_hist(get(BASE + H.unescape(q)))
-            except Exception:
-                time.sleep(3 * (i + 1))
-        return None
+
+def dept_page(link):
+    """Schedule page of a department. Under load registration sometimes returns half a page or another page: it is requested again
+    a few times, slowly, and then it is an error, so that a partial list never replaces the stored data. The page of a department
+    without courses stops after the title. A page cut off early looks the same, so it is accepted only if every try is empty."""
+    always_empty = True
+    for wait in (0, 3, 6):
+        time.sleep(wait)
+        page = get(BASE + H.unescape(link))
+        if 'Code.Sec' in page and '</html>' in page:
+            return page
+        always_empty = always_empty and 'Course Schedule' in page and not _clean(page.partition('Course Schedule')[2])
+    if not always_empty:
+        raise ValueError(f'beklenmeyen bölüm sayfası: {link}')
+    return page
+
+
+def dept_pages(links, workers, budget=10 * 60):
+    """Pages of all departments, in the order of links. The first page that cannot be read ends the scan (so does running out of
+    budget seconds), because without it the semester would be incomplete."""
+    deadline, stop = time.time() + budget, []
+
+    def one(link):
+        if stop:
+            raise stop[0]
+        try:
+            if time.time() > deadline:
+                raise TimeoutError('süre doldu')
+            return dept_page(link)
+        except Exception as e:
+            stop.append(e)
+            raise
     with ThreadPoolExecutor(workers) as ex:
-        pages = list(ex.map(one, deps))
-    if any(p is None for p in pages):
-        return None  # a half-finished semester is not written
+        return list(ex.map(one, links))
+
+
+def scan_history_term(term, budget=10 * 60):
+    """Courses of the semester: {course.section: [name, instructor]}. None if it is empty or a page cannot be read, so that half a
+    semester never replaces the stored one."""
+    try:
+        pages = [parse_hist(page) for page in dept_pages(dept_links(term), 4, budget)]
+    except Exception as e:
+        print(f'  ders geçmişi: {term} ({e})', file=sys.stderr)
+        return None
     res = {}
     for p in pages:
         res.update(p)
-    return res
+    return res or None
 
 
 # Some departments write course codes in mixed case ("ChE 110"): the letter part is case-insensitive and upper-cased later.
@@ -655,20 +739,43 @@ def parse_desc(page):
     return out
 
 
-def fetch_descriptions(delay=0.6):
-    """Course descriptions from all undergraduate and graduate program pages (~110 pages)."""
-    out = {}
-    for kind, idx_url in [('lisans', PROGRAMS), ('lisansustu', 'https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302')]:
-        ids = sorted(set(re.findall(rf'/tr/pages/{kind}-programlari/(\d+)', get_utf8(idx_url))), key=int)
-        for i in ids:
+def program_page(kind, i):
+    """Page of an undergraduate (lisans) or graduate (lisansustu) program. A maintenance or cut-off page is an error."""
+    page = get_utf8(f'https://bogazici.edu.tr/tr/pages/{kind}-programlari/{i}')
+    if CONTENT_BOX not in page or '</html>' not in page:
+        raise ValueError('beklenmeyen sayfa')
+    return page
+
+
+def program_ids(kind, url):
+    """Page numbers of the programs in the list at url."""
+    ids = sorted(set(re.findall(rf'/tr/pages/{kind}-programlari/(\d+)', get_utf8(url))), key=int)
+    if not ids:
+        raise ValueError(f'{kind} programlarının listesi boş geldi')
+    return ids
+
+
+def fetch_descriptions(old, delay=0.6):
+    """Course descriptions from every undergraduate and graduate program page (~110 pages). The longest text of a course wins.
+    If even one page cannot be read, the old descriptions stay too: we do not know which page a missing course came from."""
+    out, failed = {}, False
+
+    def add(found):
+        for k, v in found.items():
+            if k not in out or len(v[5]) > len(out[k][5]):
+                out[k] = v
+    for kind, list_url in [('lisans', PROGRAMS), ('lisansustu', 'https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302')]:
+        for i in program_ids(kind, list_url):
             time.sleep(delay)
             try:
-                d = parse_desc(get_utf8(f'https://bogazici.edu.tr/tr/pages/{kind}-programlari/{i}'))
-            except Exception:
-                continue
-            for k, v in d.items():
-                if k not in out or len(v[5]) > len(out[k][5]):
-                    out[k] = v
+                add(parse_desc(program_page(kind, i)))
+            except Exception as e:
+                if blocked(e):
+                    raise
+                print(f'  ders açıklamaları: {kind} programı {i} okunamadı ({e})', file=sys.stderr)
+                failed = True
+    if failed:
+        add(old)
     return out
 
 
@@ -805,7 +912,7 @@ def archive_terms(vdir, old, fresh):
 
 def update_history(vdir, data, rescan=(), descs=False):
     """Scans the missing semesters (and those in rescan), refreshes the descriptions if asked, and writes the files.
-    Returns the version hash."""
+    Returns what write_history returns, the version hash first."""
     terms, titles, desc, syl = read_history(vdir, with_syl=True)
     # The syllabi of these semesters go into the archive too (when a semester ends, they stay on the course page as past syllabi)
     for t, td in data.get('terms', {}).items():
@@ -847,7 +954,7 @@ def update_history(vdir, data, rescan=(), descs=False):
         print(f'  ders geçmişi: {t} {len(per)} ders', file=sys.stderr)
     if descs or not desc:
         try:
-            desc = fetch_descriptions() or desc
+            desc = fetch_descriptions(desc) or desc
             print(f'  ders açıklamaları: {len(desc)}', file=sys.stderr)
         except Exception as e:
             print(f'  ders açıklamaları okunamadı ({e})', file=sys.stderr)
@@ -887,8 +994,9 @@ def parse_curriculum(page):
                 continue
             cr = re.match(r'^(\d+(?:[.,]\d+)?)', r[2] or '')
             code = re.sub(r'\s+', ' ', r[0].replace('*', '')).strip()
-            # Some departments write the code in mixed case ("ChE 110"): it is upper-cased
-            ok = re.match(r'^([A-Za-z]{2,5}) ?(\w{3})$', code)
+            # Some departments write the code in mixed case ("ChE 110"): it is upper-cased. Without a digit in the last three characters
+            # it is not a code (so that "Science" in an elective row is not read as "SCIE NCE").
+            ok = re.match(r'^([A-Za-z]{2,5}) ?(?!\D{3})(\w{3})$', code)
             courses.append([f'{ok.group(1).upper()} {ok.group(2).upper()}' if ok else '', r[1] or r[0], float(cr.group(1).replace(',', '.')) if cr else 0])
         if not courses:
             continue
@@ -932,22 +1040,24 @@ def clean_curricula(curr, terms):
     return out
 
 
-def fetch_curricula(delay=0.6):
-    """Semester-by-semester curricula of all undergraduate programs:
-    {program: [[semester, [[code, name, credits]]]]} (~45 pages)."""
-    index = get_utf8(PROGRAMS)
-    ids = sorted(set(re.findall(r'/tr/pages/lisans-programlari/(\d+)', index)), key=int)
-    out = {}
-    for i in ids:
+def fetch_curricula(old, delay=0.6):
+    """Curriculum of every undergraduate program by semester: {program: [[semester, [[code, name, credits]]]]} (~45 pages).
+    If even one page cannot be read, the old curricula stay too (a program that was removed leaves when every page is read)."""
+    out, failed = {}, False
+    for i in program_ids('lisans', PROGRAMS):
         time.sleep(delay)
         try:
-            progs = parse_curriculum(get_utf8(f'https://bogazici.edu.tr/tr/pages/lisans-programlari/{i}'))
-        except Exception:
+            progs = parse_curriculum(program_page('lisans', i))
+        except Exception as e:
+            if blocked(e):
+                raise
+            print(f'  müfredat: program {i} okunamadı ({e})', file=sys.stderr)
+            failed = True
             continue
         for name, sems in progs:
             if name and sems:
                 out[name] = sems
-    return out
+    return {**old, **out} if failed else out
 
 
 MEKIK = 'https://mekik.bogazici.edu.tr/'
@@ -1103,18 +1213,26 @@ def parse_event(page):
 def fetch_calendar(old, delay=0.8):
     """{id: [title, start, end, type, path]}: all academic calendar events in the sitemap (~200 pages, ~4 min)."""
     sm = get_utf8(TAKVIM + 'tr/site/events')
+    if '</urlset>' not in sm:
+        raise ValueError('yarım ya da başka bir sayfa geldi')
     out = {}
     for u, i in re.findall(r'<loc>\s*(https://akademiktakvim\.bogazici\.edu\.tr/[^<\s]+/(\d+))\s*</loc>', sm):
         try:
             ev = parse_event(get_utf8(u))
-        except Exception:
+        except Exception as e:
+            if blocked(e):
+                raise
             ev = None
         if ev:
             out[i] = ev + [u.split('bogazici.edu.tr/', 1)[1]]
         elif i in old:
             out[i] = old[i]
         time.sleep(delay)
-    return out
+    # The calendar site removes an event the day after it ends. Ended events are kept, for the past months in the calendar and because
+    # the site works out from the last day of classes and the finals whether classes are in session.
+    today = dt.date.today().isoformat()
+    ended = {i: ev for i, ev in old.items() if i not in out and (ev[2] or ev[1]) < today}
+    return {**ended, **out} if out else {}
 
 
 def parse_announcements(page):
@@ -1264,8 +1382,7 @@ def parse_page(page, sink):
 
 
 def term_data(term):
-    sel = get(BASE + 'schdepsel.asp', {'semester': term})
-    deps = sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel)))
+    deps = dept_links(term)
     query = lambda q: urllib.parse.parse_qs(urllib.parse.urlsplit(H.unescape(q)).query)
     dept_names = {}
     for q in deps:  # variants such as "... WITH THESIS" share the same short code; keep the shortest name
@@ -1273,13 +1390,23 @@ def term_data(term):
         code, name = a['kisaadi'][0].strip(), a['bolum'][0].strip().title()
         if code not in dept_names or len(name) < len(dept_names[code]):
             dept_names[code] = name
-    with ThreadPoolExecutor(12) as ex:
-        pages = list(ex.map(lambda q: get(BASE + H.unescape(q)), deps))
+    pages = dept_pages(deps, 12)
     sink = {'rooms': set(), 'courses': {}, 'meets': set(), 'ex': defaultdict(list)}
     depts = defaultdict(set)
     for q, page in zip(deps, pages):
         depts[dept_names[query(q)['kisaadi'][0].strip()]] |= parse_page(page, sink)
+    if deps and not sink['courses']:
+        raise ValueError('bölümler listede ama hiçbirinin dersi gelmedi')
     return pack(sink, depts)
+
+
+def warn_lost_depts(term, new, old):
+    """Logs the department codes that had courses before and have none now. The courses may really have been removed, or registration
+    may have returned an empty page for the department. In that case the next run brings them back."""
+    codes = lambda data: {c.split(' ')[0] for c in data.get('courses', {})}
+    lost = sorted(codes(old) - codes(new))
+    if lost:
+        print(f'  {term}: önceki veride dersi olan şu bölümlerin hiç dersi gelmedi: {", ".join(lost)}', file=sys.stderr)
 
 
 SYL = BASE + 'schedule/coursedescription.asp'
@@ -1309,9 +1436,10 @@ def syllabus_link(term, code):
     url = syllabus_url(term, code)
     page = get(url)
     a = page.find('CONTENT')
-    if a < 0:  # under load, registration sometimes returns another page or half a page: count it as an error so that the old link is kept
+    end = page.find('CONTENT', a + 10)
+    if a < 0 or end < 0:  # under load registration sometimes returns another page or half a page: an error, so the old link stays
         raise ValueError('beklenmeyen sayfa')
-    body = page[a:page.find('CONTENT', a + 10)]
+    body = page[a:end]
     if 'No Syllabus' in body:
         return ''
     for href, text in re.findall(r'<a[^>]*href=["\']?([^"\' >]+)[^>]*>(.*?)</a>', body, re.S | re.I):
@@ -1402,7 +1530,7 @@ def parse_dept_quota(page):
     "..., if any, for <section>" heading.)"""
     if 'No Such Course' in page:
         raise NoSuchSection
-    if 'Quota Information' not in page or 'if any, for' not in page:
+    if 'Quota Information' not in page or 'if any, for' not in page or '</html>' not in page.lower():
         raise ValueError('beklenmeyen kontenjan sayfası')
     a = page.find('Departmental Quotas')
     if a < 0:
@@ -1419,22 +1547,20 @@ def parse_dept_quota(page):
 
 
 def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6):
-    """Department quotas of the sections:
-    {'d': [department names], 's': {section: [[department index (-1 = ALL), status, state]]}}.
-    Only the sections in todo are requested (all of them if it is not given); the others, and those that cannot be
-    read, keep their old records.
-    Returns the result and three counts: (result, could not be read, not in registration, left for later because of
-    time or a block).
-    Stops if registration does not answer for 30 sections in a row (block, maintenance), if none of the first 60
-    sections exist (the semester's quotas are not published yet) or if the time (deadline) runs out. The rest is
-    completed in the next run."""
+    """Department quotas of the sections: {'d': [department names], 's': {section: [[department index (-1 = ALL), status, state]]}}.
+    Only the sections in todo are requested (all of them if it is not given); the others and those that cannot be read keep their old record.
+    Returns (result, number not readable, not in registration, left for later because of time or a block).
+    Stops when registration blocks us or does not answer (must_stop), when none of the first 60 sections exist (the quotas of the
+    semester are not published yet) and at the deadline. The order is random so that the same sections are not left out every time."""
     todo = list(codes if todo is None else todo)
-    streak, ok, gone = [0], [0], [0]
+    streak, ok, gone, stop = [0], [0], [0], []
 
     def one(code):
-        if streak[0] >= 30 or (gone[0] >= 60 and not ok[0]) or (deadline and time.time() > deadline):
+        if stop or (gone[0] >= 60 and not ok[0]):
             return code, 'later'
         for i in range(3):
+            if deadline and time.time() > deadline:
+                return code, 'later'
             try:
                 rows = parse_dept_quota(get(quota_page_url(term, code)))
                 streak[0] = 0
@@ -1444,12 +1570,19 @@ def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6
                 streak[0] = 0
                 gone[0] += 1
                 return code, 'gone'
-            except Exception:
+            except Exception as e:
+                error = e
+                if blocked(e):
+                    break
                 time.sleep(2 * (i + 1))
         streak[0] += 1
+        if must_stop(error, streak[0]):
+            stop.append(error)
         return code, None
     with ThreadPoolExecutor(workers) as ex:
-        res = dict(ex.map(one, todo))
+        res = dict(ex.map(one, random.sample(todo, len(todo))))
+    if stop:
+        print(f'  kontenjan taraması durdu ({stop[0]})', file=sys.stderr)
     oldn = (old or {}).get('d', [])
     olds = {c: [[oldn[i] if i >= 0 else 'ALL', st, k] for i, st, k in rows] for c, rows in (old or {}).get('s', {}).items()}
     got = {}
@@ -1467,13 +1600,13 @@ def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6
     return {'d': names, 's': out}, vals.count(None), vals.count('gone'), vals.count('later')
 
 
-def update_dept_quotas(vdir, fresh, full=False, budget=20 * 60):
-    """veri/kota/<semester>.json: with full (Mondays), all sections are read again; on other days, only those without a
-    record (sections that could not be read or were left over in the previous run, a newly opened semester). The total
-    time for all semesters is limited to budget seconds, so a run never hits the workflow's timeout. The file of a
-    finished semester is deleted."""
+def update_dept_quotas(vdir, fresh, full=(), budget=20 * 60):
+    """veri/kota/<semester>.json: every section of the semesters in full is read again, in the others only those without a record (a
+    new semester or section, or one that could not be read before). A section that cannot be read or is not reached keeps its old
+    record until the next full scan. The total time for all semesters is limited to budget seconds. The newest semester is read
+    first, so if time runs out, the one that stays old is the ending semester. The file of a semester that left the list is deleted."""
     deadline = time.time() + budget
-    for k, v in fresh.items():
+    for k, v in sorted(fresh.items(), reverse=True):
         codes = list(v.get('courses', {}))
         if not codes:
             continue
@@ -1482,7 +1615,7 @@ def update_dept_quotas(vdir, fresh, full=False, budget=20 * 60):
             old = json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
         except Exception:
             old = None
-        todo = codes if full or not old else [c for c in codes if c not in old.get('s', {})]
+        todo = codes if k in full or not old else [c for c in codes if c not in old.get('s', {})]
         if not todo:
             print(f'  {k}: bölüm kontenjanları tamam ({len(old["s"])} şube)', file=sys.stderr)
             continue
@@ -1496,7 +1629,7 @@ def update_dept_quotas(vdir, fresh, full=False, budget=20 * 60):
             f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         print(f'  {k}: bölüm kontenjanları {len(q["s"])}/{len(codes)} şube ({len(todo)} istendi'
               + (f', {failed} okunamadı' if failed else '') + (f', {gone} registration\'da yok' if gone else '')
-              + (f', {later} sonraki çalışmaya' if later else '') + ')', file=sys.stderr)
+              + (f', {later} sonraya kaldı' if later else '') + ')', file=sys.stderr)
     for f in (vdir / 'kota').glob('*.json') if (vdir / 'kota').exists() else []:
         if f.stem.replace('-', '/', 1) not in fresh:
             f.unlink()   # finished semester: registration deletes its quota pages
@@ -1506,17 +1639,31 @@ def quota_file(vdir, term):
     return vdir / 'kota' / (term.replace('/', '-') + '.json')   # 2026/2027-2 -> veri/kota/2026-2027-2.json
 
 
-def fetch_syllabi(term, codes, workers=8):
-    """Syllabus links of all sections: {section: url}. One request per section (~3000 requests, a few minutes)."""
+def fetch_syllabi(term, codes, budget=30 * 60):
+    """Syllabus links of a semester, one request per section (~3000 requests).
+    Returns (sections read {section: url, '' if it has no syllabus}, number not readable, number left for later). It stops when
+    registration blocks us or does not answer, and after budget seconds, so a slow registration cannot use up the time of the
+    whole run. The order is random so that the same sections are not left out every time."""
+    deadline, streak, stop = time.time() + budget, [0], []
+
     def one(code):
+        if stop or time.time() > deadline:
+            return code, 'later'
         try:
-            return code, syllabus_link(term, code)
-        except Exception:
+            link = syllabus_link(term, code)
+        except Exception as e:
+            streak[0] += 1
+            if must_stop(e, streak[0]):
+                stop.append(e)
             return code, None
-    with ThreadPoolExecutor(workers) as ex:
-        res = list(ex.map(one, codes))
-    failed = sum(1 for _, u in res if u is None)
-    return {c: u for c, u in res if u}, failed
+        streak[0] = 0
+        return code, link
+    with ThreadPoolExecutor(8) as ex:
+        res = dict(ex.map(one, random.sample(codes, len(codes))))
+    if stop:
+        print(f'  syllabus taraması durdu ({stop[0]})', file=sys.stderr)
+    vals = list(res.values())
+    return {c: u for c, u in res.items() if u not in (None, 'later')}, vals.count(None), vals.count('later')
 
 
 def pack(sink, depts):
@@ -1600,12 +1747,18 @@ def parse_profile(page):
 
 
 def profile(i):
+    """Profile with this number, or None if the number has no person. For an empty number the site also answers 200, with a site page
+    without a person. A page without the site's footer is not a page of the site (a block, maintenance) and counts as not readable."""
     time.sleep(0.5)   # to go easy on bogazici.edu.tr (at most 2 requests at the same time)
     try:
         with urllib.request.urlopen(f'https://bogazici.edu.tr/en/personel/x/{i}', timeout=30) as r:
             page = r.read().decode('utf-8', 'replace')
-    except Exception:
-        return None
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    if '<footer' not in page:
+        raise ValueError('beklenmeyen sayfa')
     return parse_profile(page)
 
 
@@ -1623,18 +1776,17 @@ ROLE_TAIL = {'BOLUM', 'BASKANI', 'DEKAN', 'DEKANI', 'YARDIMCISI', 'MUDUR', 'MUDU
 
 
 def match_name(parts, roster):
-    """Parts of a profile name -> the single matching name in registration, or None. Titles at the start and job titles at
-    the end are dropped; if nothing is found, it tries again ignoring single-letter initials ("FATİH F.YILMAZ") on both
-    sides. With more than one candidate there is no match."""
+    """Parts of the profile name -> (the single matching name in registration or None, is it exact). Titles at the start and job
+    titles at the end are dropped (not when the name matches with the title, e.g. the surname "Dean"). If nothing matches,
+    single-letter initials ("FATİH F.YILMAZ") are ignored on both sides. More than one candidate means no match."""
     parts = list(parts)
     while parts and parts[0] in TITLES:
         parts = parts[1:]
-    while parts and parts[-1] in ROLE_TAIL:
+    while parts and parts[-1] in ROLE_TAIL and tuple(parts) not in roster['full']:
         parts = parts[:-1]
-    names = roster['full'].get(tuple(parts), ())
-    if not names:
-        names = roster['short'].get(tuple(x for x in parts if len(x) > 1), ())
-    return names[0] if len(names) == 1 else None
+    exact = roster['full'].get(tuple(parts), ())
+    names = exact or roster['short'].get(tuple(x for x in parts if len(x) > 1), ())
+    return (names[0] if len(names) == 1 else None), bool(exact)
 
 
 def name_roster(instructors):
@@ -1646,14 +1798,22 @@ def name_roster(instructors):
     return {'full': full, 'short': short}
 
 
+def match_profiles(profiles, instructors):
+    """[(instructor, profile)]. If a profile has exactly the same name, one that only fits without its initial ("Ali T. Kaya" next to
+    "Ali Kaya") is another person and is left out."""
+    roster, exact, short = name_roster(instructors), defaultdict(list), defaultdict(list)
+    for p in profiles:
+        name, is_exact = match_name(name_parts(p['name']), roster)
+        if name:
+            (exact if is_exact else short)[name].append(p)
+    return [(name, p) for name, found in {**short, **exact}.items() for p in found]
+
+
 def match_links(profiles, instructors):
     """AVESIS and CV links in the profiles -> {'a': {instructor: AVESIS}, 'c': {instructor: CV}}. An instructor who gets
     different links is skipped."""
-    roster, got = name_roster(instructors), {'a': defaultdict(set), 'c': defaultdict(set)}
-    for p in profiles:
-        n = match_name(name_parts(p['name']), roster)
-        if not n:
-            continue
+    got = {'a': defaultdict(set), 'c': defaultdict(set)}
+    for n, p in match_profiles(profiles, instructors):
         if p.get('avesis'):
             got['a'][n].add(p['avesis'][0])
         if p.get('cv'):
@@ -1662,25 +1822,50 @@ def match_links(profiles, instructors):
 
 
 def match_offices(profiles, instructors):
-    roster, candidates = defaultdict(list), defaultdict(set)
-    for name in instructors:
-        roster[name_parts(name)].append(name)
-    for p in profiles:
-        if not re.search(r'\d', p['office']):
-            continue
-        parts = name_parts(p['name'])
-        while parts and parts[0] in TITLES:
-            parts = parts[1:]
-        names = roster.get(parts, ())
-        if len(names) == 1:
-            candidates[names[0]].add(p['office'])
+    candidates = defaultdict(set)
+    for name, p in match_profiles(profiles, instructors):
+        if re.search(r'\d', p['office']):
+            candidates[name].add(p['office'])
     return {n: next(iter(r)) for n, r in sorted(candidates.items()) if len(r) == 1}
 
 
-def fetch_profiles(ids=range(1, 8501)):
+def fetch_profiles(ids=range(1, 8501), budget=90 * 60):
+    """(profiles, number of pages that could not be read or not reached in budget seconds). If the site blocks us or is down, the
+    scan ends there and that error is raised."""
     print(f'  {len(ids)} profil taranıyor (yavaş, ~1 saat)...', file=sys.stderr)
+    deadline, streak, failed, stop = time.time() + budget, [0], [], []
+
+    def one(i):
+        if stop:
+            return None
+        if time.time() > deadline:
+            failed.append(i)
+            return None
+        try:
+            person = profile(i)
+        except Exception as e:
+            failed.append(i)
+            streak[0] += 1
+            if must_stop(e, streak[0]):
+                stop.append(e)
+            time.sleep(5)   # so that a short outage does not use up MAX_FAILS at once
+            return None
+        streak[0] = 0
+        return person
     with ThreadPoolExecutor(2) as ex:
-        return [p for p in ex.map(profile, ids) if p]
+        people = [p for p in ex.map(one, ids) if p]
+    if stop:
+        raise stop[0]
+    return people, len(failed)
+
+
+def keep_unread(old, new, failed):
+    """The result of the profile scan replaces the old one, and an instructor who left drops out. If some pages could not be read we
+    cannot know who left, and if nothing came out the layout of the site has changed: then the new records are added on top of the
+    old ones and nobody is deleted."""
+    if old and not new:
+        print('  profillerde beklenen bilgi çıkmadı; eski liste korunuyor', file=sys.stderr)
+    return {**old, **new} if failed or not new else new
 
 
 # ---------------------------------------------------------------- semesters and HTML
@@ -1695,9 +1880,22 @@ def buis_terms():
     values = [v for _, v in opts]
     chosen = [v for sel, v in opts if sel]
     if not chosen:
-        return None
-    i = values.index(chosen[0])
-    return sorted(values[i:i + 2])
+        raise ValueError('seçili dönem yok')
+    pair = values[values.index(chosen[0]):][:2]
+    if len(pair) < 2:   # the list always goes on with older semesters
+        raise ValueError('yarım dönem listesi')
+    return sorted(pair)
+
+
+def current_terms(data):
+    """Semesters in BUIS. If it cannot be read, the semesters we already have stay: a guess from the date can drop a full semester from
+    the site. The guess is only used when there is no semester at all (the first run)."""
+    try:
+        return buis_terms()
+    except Exception as e:
+        kept = sorted(data.get('terms', {}))
+        warn(f'BUIS dönem listesi okunamadı ({e})' + ('; eldeki dönemler korunuyor' if kept else ''))
+        return kept or guess_terms()
 
 
 # ---------------------------------------------------------------- course registration period: watch mode
@@ -1705,7 +1903,7 @@ def buis_terms():
 # While a semester is "watched", the check that runs every two hours (--only-news --watch) also refreshes its schedule,
 # and the daily run refreshes its syllabus links and instructor history (normally weekly) every day.
 WATCH_DAYS = 14            # a semester stays watched if its data changed within this many days
-REG_WINDOW = (-3, 10)      # if the days left until academic registration / add-drop starts are in this range, all semesters are watched
+REG_WINDOW = (-3, 10)      # all semesters are watched from 10 days before academic registration or add-drop starts until 3 days after it ends
 PROBE_DEPTS = ('MATH', 'EC', 'CMPE', 'HIST')   # a few large departments, for a cheap check on a semester that has no hours yet
 
 
@@ -1738,7 +1936,7 @@ def watched_terms(data, terms, today=None):
                 recent = (today - dt.date.fromisoformat(tchg[t])).days <= WATCH_DAYS
             except ValueError:
                 pass
-        if not cur.get('m') or recent or reg:
+        if not cur.get('m') or recent or (reg and t == max(terms)):
             out.append(t)
     return out
 
@@ -1746,11 +1944,10 @@ def watched_terms(data, terms, today=None):
 def term_has_hours(term):
     """Looks at a few department pages for a semester thought to have no hours yet (much cheaper than fetching the whole
     semester)."""
-    sel = get(BASE + 'schdepsel.asp', {'semester': term})
-    deps = [q for q in sorted(set(re.findall(r"sch\.asp\?[^\"']*", sel))) if re.search(r'kisaadi=(%s)&' % '|'.join(PROBE_DEPTS), q)]
+    deps = [q for q in dept_links(term) if re.search(r'kisaadi=(%s)&' % '|'.join(PROBE_DEPTS), q)]
     for q in deps:
         sink = {'rooms': set(), 'courses': {}, 'meets': set(), 'ex': defaultdict(list)}
-        parse_page(get(BASE + H.unescape(q)), sink)
+        parse_page(dept_page(q), sink)
         if any(m[4] for m in sink['meets']):
             return True
     return False
@@ -1764,12 +1961,24 @@ def term_signature(t):
 
 
 # ---------------------------------------------------------------- offices from the syllabi
-OFFICE_LINE = re.compile(r'(?i)\b(?:office|ofis)(?!\s*hours?)(?:\s*(?:room|no\.?|number))?\s*[:：]\s*([^\n|]{2,40})')
+# The office can be on the next line, unless that line is a field of its own ("Location: ...").
+OFFICE_LINE = re.compile(r'(?i)\b(?:office|ofis)(?!\s*hours?)(?:\s*(?:room|no\.?|number))?\s*[:：][^\S\n]*(?:\n\s*(?![^\n\d:：]*[:：]))?([^\n|]{2,40})')
 SYL_OFFICE_BATCH = 1200    # at most this many new syllabus files are downloaded in one run; the rest wait for the next run
+SYL_READER = 2             # raise it when reading offices improves: the files without an office are read once more
+
+
+def can_read_pdf():
+    """Is pdfplumber installed. GitHub Actions installs it, a computer that runs this by hand may not have it."""
+    try:
+        import pdfplumber
+    except ImportError as e:
+        print(f'  PDF syllabuslar okunmuyor ({e})', file=sys.stderr)
+        return False
+    return True
 
 
 def syllabus_text(data, url):
-    """Text of the first pages of a PDF (if pdfplumber is installed) or DOCX syllabus; '' if it cannot be read."""
+    """Text of a syllabus: the first two pages of a PDF (if pdfplumber is installed) or a whole DOCX; '' if it cannot be read."""
     low = url.lower()
     try:
         if low.endswith('.pdf'):
@@ -1778,8 +1987,13 @@ def syllabus_text(data, url):
                 return '\n'.join((p.extract_text() or '') for p in pdf.pages[:2])
         if low.endswith('.docx'):
             import zipfile
-            xml = zipfile.ZipFile(io.BytesIO(data)).read('word/document.xml').decode('utf-8', 'replace')
-            return H.unescape(re.sub(r'<[^>]+>', ' ', xml.replace('</w:p>', '\n')))
+            from xml.etree import ElementTree
+            # Word splits a line into pieces (w:t) but keeps the spaces inside them, so nothing is put between the pieces.
+            # A tab becomes two spaces, which is how office_from_text tells columns apart.
+            breaks = {'p': '\n', 'br': '\n', 'tab': '  '}
+            doc = ElementTree.fromstring(zipfile.ZipFile(io.BytesIO(data)).read('word/document.xml'))
+            tags = [(el.tag.rsplit('}', 1)[-1], el.text or '') for el in doc.iter()]
+            return ''.join(text if tag == 't' else breaks.get(tag, '') for tag, text in tags)
     except Exception:
         return ''
     return ''
@@ -1791,10 +2005,12 @@ def syllabus_text(data, url):
 SYL_OFFICE_BUILDINGS = {
     'WASHBURN HALL': 'İB', 'WASHBURNHALL': 'İB', 'JOHN FREELY HALL': 'JF', 'JOHN FREELY': 'JF', 'PERKINS HALL': 'M',
     'ANDERSON HALL': 'TB', 'SLOANE HALL': 'SH', 'HAMLIN HALL': 'HH', 'NATUK BIRKAN': 'NB', 'NATUK BİRKAN': 'NB',
-    'KARE BLOK': 'KB', 'NEW HALL': 'NH', 'YENİ BİNA': 'NH', 'ETA-B': 'ETB', 'ETA / B': 'ETB', 'ETA B': 'ETB', 'ETAB': 'ETB',
-    'HKB': 'HB', 'HKC': 'HC', 'IB': 'İB', 'İİBF': 'İB', 'IIBF': 'İB',
+    'KARE BLOK': 'KB', 'NEW HALL': 'NH', 'YENİ BİNA': 'NH', 'ETA-B': 'ETB', 'ETA / B': 'ETB', 'ETA B': 'ETB', 'ETAB': 'ETB', 'ET B': 'ETB',
+    'HKB': 'HB', 'HKC': 'HC', 'IB': 'İB', 'İİBF': 'İB', 'IIBF': 'İB', 'BIM': 'BİM',
 }
-SYL_OFFICE_CODES = ['ETB', 'GKM', 'KB', 'TB', 'İB', 'JF', 'BM', 'NB', 'SH', 'HH', 'EF', 'NH', 'KP', 'YD', 'HA', 'HB', 'HC', 'HD', 'HE', 'M']
+# Every code in BUILDINGS of app.js must be here too (selftest checks it)
+SYL_OFFICE_CODES = ['ETB', 'GKM', 'KB', 'TB', 'İB', 'JF', 'BM', 'BME', 'BİM', 'NB', 'SH', 'HH', 'EF', 'NH', 'KP', 'YD', 'KYD', 'YYD', 'VB', 'SA',
+                    'HA', 'HB', 'HC', 'HD', 'HE', 'M']
 
 
 def office_code(raw):
@@ -1803,7 +2019,8 @@ def office_code(raw):
     for k, v in sorted(SYL_OFFICE_BUILDINGS.items(), key=lambda kv: -len(kv[0])):
         t = re.sub(r'(?<![A-ZÇĞİÖŞÜ])' + re.escape(k) + r'(?![A-ZÇĞİÖŞÜ])', v, t)
     t = re.sub(r'NORTH CAMPUS|SOUTH CAMPUS|KUZEY KAMPÜS|GÜNEY KAMPÜS|ROOM|OFFICE|\bNO\b\.?|#|,', ' ', t)
-    m = re.search(r'(?<![A-ZÇĞİÖŞÜ])(' + '|'.join(SYL_OFFICE_CODES) + r')\s*-?\s*(\d{2,4})\s?([A-Z](?![A-Z]))?((?:-[A-Z])?)', t)
+    # A two-digit number followed by :00, .00 or -16 is an hour and not a room ("Sa 10:00", "M 14-16").
+    m = re.search(r'(?<![A-ZÇĞİÖŞÜ])(' + '|'.join(SYL_OFFICE_CODES) + r')\s*-?\s*(\d{3,4}|\d{2}(?!\s*[:.–-]\s*\d{1,2}\b))\s?([A-Z](?![A-Z]))?((?:-[A-Z])?)', t)
     if not m:
         return ''
     code = m.group(1)
@@ -1821,27 +2038,51 @@ def office_from_text(text):
     return ''
 
 
-def offices_from_syllabi(terms, cache):
-    """Instructor offices from the sections' syllabus files: {instructor: office}. cache = {url: office or ''} (the same
-    file is read once)."""
-    todo = []
+def syllabus_cache(src):
+    """The {url: office or ''} record in offices_src (each file is read once). If an older reader wrote it, the files without an office
+    are forgotten and read once more."""
+    if src.get('sylv') != SYL_READER:
+        src['sylo'] = {url: office for url, office in src.get('sylo', {}).items() if office}
+        src['sylv'] = SYL_READER
+    return src['sylo']
+
+
+def offices_from_syllabi(terms, cache, budget=15 * 60):
+    """Instructor offices from the syllabus files of the sections: ({instructor: office}, files read, files left for the next run).
+    cache (syllabus_cache) only holds files that were really read: a file that failed to download does not count as "no office"."""
+    pdf_ok, todo, streak, deadline = can_read_pdf(), [], 0, time.time() + budget
     for t in terms.values():
         for code, url in t.get('syl', {}).items():
-            if url not in cache:
+            if url not in cache and (pdf_ok or not url.lower().endswith('.pdf')):
                 todo.append(url)
+    random.shuffle(todo)   # a file that always fails must not hold back the same files on every run
     for url in todo[:SYL_OFFICE_BATCH]:
-        try:
-            cache[url] = office_from_text(syllabus_text(get_bytes(url), url))
-        except Exception:
-            cache[url] = ''
+        if time.time() > deadline:
+            break
         time.sleep(0.3)
+        try:
+            data = get_bytes(url, tries=1)   # if it fails, the next run tries again
+            if data.lstrip()[:1] == b'<':   # when registration blocks us it answers 200 with a warning page
+                raise ValueError('belge değil')
+        except Exception as e:
+            if getattr(e, 'code', None) == 404:   # deleted (some deleted files answer 200 with an error page, that looks like a block, so they are asked again)
+                cache[url] = ''
+                continue
+            print(f'  syllabus dosyası inmedi ({e}): {url}', file=sys.stderr)
+            streak += 1
+            if must_stop(e, streak):
+                break
+            continue
+        streak = 0
+        cache[url] = office_from_text(syllabus_text(data, url))
+    left = sum(url not in cache for url in todo)
     found = defaultdict(Counter)
     for t in terms.values():
         for code, url in t.get('syl', {}).items():
             p = t['courses'].get(code, [None] * 4)[3]
             if cache.get(url) and isinstance(p, int) and p >= 0:
                 found[t['people'][p]][cache[url]] += 1
-    return {name: c.most_common(1)[0][0] for name, c in found.items()}, len(todo[:SYL_OFFICE_BATCH]), max(0, len(todo) - SYL_OFFICE_BATCH)
+    return {name: c.most_common(1)[0][0] for name, c in found.items()}, len(todo) - left, left
 
 
 def guess_terms(today=None):
@@ -2044,12 +2285,8 @@ def embed_exchange(page, path, out):
 def watch_refresh(data, today=None):
     """Fetches the schedules of the watched semesters again; if something changed, data['terms'] and data['tchg'] are updated."""
     today = today or dt.date.today()
-    try:
-        terms = buis_terms() or guess_terms()
-    except Exception:
-        terms = guess_terms()
     changed = False
-    for t in watched_terms(data, terms, today):
+    for t in watched_terms(data, current_terms(data), today):
         cur = data.get('terms', {}).get(t)
         try:
             if not (cur or {}).get('m') and not term_has_hours(t):
@@ -2061,9 +2298,10 @@ def watch_refresh(data, today=None):
             continue
         if not new['m'] and (cur or {}).get('m'):
             continue
+        warn_lost_depts(t, new, cur or {})
         new['syl'] = {c: u for c, u in (cur or {}).get('syl', {}).items() if c in new['courses']}
         if term_signature(new) != term_signature(cur):
-            data.setdefault('terms', {})[t] = new
+            data['terms'] = dict(sorted({**data.get('terms', {}), t: new}.items()))
             data.setdefault('tchg', {})[t] = today.isoformat()
             changed = True
             print(f'  takip: {t} güncellendi ({len(new["courses"])} şube, {len(new["m"])} ders saati)', file=sys.stderr)
@@ -2081,7 +2319,7 @@ def main(argv=None):
     ap.add_argument('--profiles-raw', type=Path, help='daha önce taranmış profil listesi (JSON: [{name, office, cv, avesis}]); taramadan ofis ve linkleri günceller')
     ap.add_argument('--burehber', type=Path, help='{"AD SOYAD": "oda"} JSON; profillere göre önceliklidir')
     ap.add_argument('--profiles', type=Path, help='{"AD SOYAD": "oda"} JSON; profil eşleşmelerinin yerine geçer')
-    ap.add_argument('--syllabus', action='store_true', help='şubelerin syllabus linklerini tara (yavaş, birkaç dakika)')
+    ap.add_argument('--syllabus', action='store_true', help='şubelerin syllabus linklerini ve kontenjanlarını tara (yavaş, ~1 saat)')
     ap.add_argument('--notes-all', action='store_true', help="Bounot notlarının hepsini baştan oku (~7 dk)")
     ap.add_argument('--no-notes', action='store_true', help="Bounot'a bakma, eldeki not listesini koru")
     ap.add_argument('--only-news', action='store_true', help='sadece resmi duyuruları yenile (ders verisine dokunmaz)')
@@ -2125,11 +2363,7 @@ def main(argv=None):
 
     terms = args.term
     if not terms:
-        try:
-            terms = buis_terms()
-        except Exception:
-            terms = None
-        terms = terms or guess_terms()
+        terms = current_terms(data)
         print('dönemler:', ', '.join(terms), file=sys.stderr)
     watch = set(watched_terms(data, terms))
     if watch:
@@ -2143,7 +2377,7 @@ def main(argv=None):
         except Exception as e:
             # If registration does not answer at that moment (timeout etc.), the whole run should not stop:
             # this semester keeps its old data, and announcements, meals, shuttles etc. are still refreshed.
-            print(f'  {t} okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
+            warn(f'{t} okunamadı ({e}); eski veri korunuyor')
             if t in old:
                 fresh[t] = old[t]
             continue
@@ -2157,24 +2391,27 @@ def main(argv=None):
         if not v['m'] and old.get(k, {}).get('m'):
             print(f'  {k}: sitede veri yok, eski veri korunuyor', file=sys.stderr)
             fresh[k] = old[k]
+        warn_lost_depts(k, fresh[k], old.get(k, {}))
 
-    # Syllabus links: scanned with --syllabus; without it, the old links in the file are kept (for sections that still exist).
+    # Syllabus links: scanned with --syllabus and for watched semesters; otherwise the old links in the file are kept (for sections that still exist).
     for k, v in fresh.items():
         if v is old.get(k):
             continue
         if (args.syllabus or k in watch) and v['courses']:
             print(f'  {k}: syllabus linkleri taranıyor ({len(v["courses"])} şube)...', file=sys.stderr)
-            v['syl'], failed = fetch_syllabi(k, list(v['courses']))
-            print(f'  {len(v["syl"])} şubede syllabus var' + (f', {failed} sayfa okunamadı' if failed else ''), file=sys.stderr)
-            if failed:  # keep the old link for those that could not be read
-                for c, u in old.get(k, {}).get('syl', {}).items():
-                    v['syl'].setdefault(c, u) if c in v['courses'] else None
+            found, failed, later = fetch_syllabi(k, list(v['courses']))
+            syl = {**old.get(k, {}).get('syl', {}), **found}   # sections that failed or are left for later keep their old link
+            v['syl'] = {c: syl[c] for c in v['courses'] if syl.get(c)}
+            print(f'  {len(v["syl"])} şubede syllabus var' + (f', {failed} sayfa okunamadı' if failed else '')
+                  + (f', {later} şube sonraya kaldı' if later else ''), file=sys.stderr)
         else:
             v['syl'] = {c: u for c, u in old.get(k, {}).get('syl', {}).items() if c in v['courses']}
 
     # Department quotas (the planner's "my department can take it" filter): all on Mondays, missing ones on other days; 20 min
     # at most.
-    update_dept_quotas(path.parent / 'veri', fresh, full=args.syllabus)
+    # Every Monday, and every day around registration for the watched semester: departments enter their quotas until the last day.
+    daily = watch if registration_soon(data.get('cal', {})) else ()
+    update_dept_quotas(path.parent / 'veri', fresh, full=set(fresh) if args.syllabus else daily)
 
     # Which semesters' data changed today: watch mode looks at this date.
     tchg = dict(data.get('tchg', {}))
@@ -2186,27 +2423,32 @@ def main(argv=None):
     if args.profiles:
         src['profiles'] = json.loads(args.profiles.read_text(encoding='utf-8'))
     if args.offices or args.profiles_raw:
-        profs = json.loads(args.profiles_raw.read_text(encoding='utf-8')) if args.profiles_raw else fetch_profiles()
-        src['profiles'] = match_offices(profs, everyone)
-        print(f'  {len(src["profiles"])} profil ofisi eşleşti', file=sys.stderr)
-        # AVESIS and CV links on the instructor pages: all instructors of this semester and of the past (veri/hocalink.json,
-        # downloaded when the page opens)
         vd = path.parent / 'veri'
+        load = lambda name: json.loads((vd / name).read_text(encoding='utf-8')) if (vd / name).exists() else {}
         try:
-            past = set(json.loads((vd / 'hocalar.json').read_text(encoding='utf-8'))['p'])
-        except Exception:
-            past = set()
-        links = match_links(profs, everyone | past)
-        (vd / 'hocalink.json').write_text(json.dumps(links, ensure_ascii=False, separators=(',', ':'), sort_keys=True), encoding='utf-8')
-        print(f'  profil linkleri: {len(links["a"])} AVESIS, {len(links["c"])} CV', file=sys.stderr)
+            past, old_links = set(load('hocalar.json').get('p', ())), load('hocalink.json')
+            profs, failed = (json.loads(args.profiles_raw.read_text(encoding='utf-8')), 0) if args.profiles_raw else fetch_profiles()
+            if not profs:
+                raise ValueError('hiç profil bulunamadı')
+            offices = {**match_offices(profs, past), **match_offices(profs, everyone)}
+            # AVESIS and CV links on the instructor pages: every instructor of this semester and the past (veri/hocalink.json, downloaded when a page opens)
+            links = match_links(profs, everyone | past)
+            print(f'  profillerden {len(offices)} ofis, {len(links["a"])} AVESIS ve {len(links["c"])} CV linki çıktı'
+                  + (f', {failed} sayfa okunamadı' if failed else ''), file=sys.stderr)
+            offices = keep_unread(src.get('profiles', {}), offices, failed)
+            links = {k: keep_unread(old_links.get(k, {}), new, failed) for k, new in links.items()}
+            (vd / 'hocalink.json').write_text(json.dumps(links, ensure_ascii=False, separators=(',', ':'), sort_keys=True), encoding='utf-8')
+            src['profiles'] = offices
+        except Exception as e:
+            print(f'  hoca profilleri okunamadı ({e}); eski ofisler ve linkler korunuyor', file=sys.stderr)
     if args.burehber:
         src['burehber'] = json.loads(args.burehber.read_text(encoding='utf-8'))
     # "Office:" lines in the syllabi: they fill in the office of instructors who have no profile and no entry in the hand-made
     # list.
     if args.syllabus or watch:
         try:
-            cache = src.setdefault('sylo', {})
-            src['syllabus'], read, left = offices_from_syllabi(fresh, cache)
+            found, read, left = offices_from_syllabi(fresh, syllabus_cache(src))
+            src['syllabus'] = {**src.get('syllabus', {}), **found}   # an office read in an earlier semester stays until a newer one is found
             print(f'  syllabus ofisleri: {len(src["syllabus"])} hoca ({read} dosya okundu' + (f', {left} sonraki çalışmaya' if left else '') + ')',
                   file=sys.stderr)
         except Exception as e:
@@ -2218,11 +2460,11 @@ def main(argv=None):
         cal = fetch_calendar(cal) or cal
         print(f'  akademik takvim: {len(cal)} etkinlik', file=sys.stderr)
     except Exception as e:
-        print(f'  akademik takvim okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
+        warn(f'akademik takvim okunamadı ({e}); eski liste korunuyor')
     news = fetch_news(news)
     finals = data.get('finals', {})
     try:
-        finals = fetch_finals(sorted(set().union(*(v['rooms'] for v in fresh.values())))) or finals
+        finals = fetch_finals(sorted(set().union(*(v['rooms'] for v in fresh.values()))), finals)
         print(f'  final programı: {len(finals.get("rows", []))} sınav, {len(finals.get("ex", []))} E/mazeret', file=sys.stderr)
     except Exception as e:
         print(f'  final programı okunamadı ({e}); eski program korunuyor', file=sys.stderr)
@@ -2255,7 +2497,7 @@ def main(argv=None):
     curr = data.get('curr', {})
     if args.syllabus or not curr:  # curricula rarely change: refreshed once a week (Monday)
         try:
-            curr = fetch_curricula() or curr
+            curr = fetch_curricula(curr) or curr
             print(f'  müfredat: {len(curr)} program', file=sys.stderr)
         except Exception as e:
             print(f'  müfredat okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
@@ -2281,7 +2523,7 @@ def main(argv=None):
         print(f'  geçmiş dönemler yazılamadı ({e})', file=sys.stderr)
 
     # Course history and descriptions are in the veri/ folder (not embedded in index.html). Monday: the current semesters are
-    # rescanned and the descriptions refreshed; other days: a scan only if a semester is missing (e.g. a new one has opened).
+    # rescanned and the descriptions refreshed; other days: only watched and missing semesters are scanned.
     hv = data.get('hv', '')
     try:
         hv = update_history(path.parent / 'veri', {'terms': fresh}, rescan=set(fresh) if args.syllabus else watch & set(fresh), descs=args.syllabus)
@@ -2345,6 +2587,63 @@ def selftest():
     for raw, want in [('Washburn Hall, 501', 'İB 501'), ('ETAB-608', 'ET B608'), ('Room TB #140 B', 'TB 140B'), ('North Campus BM16C', 'BM 16C'),
                       ('TB 140B Class Room: TB 130', 'TB 140B'), ('KB 331-L', 'KB 331-L'), ('CMPE Building, 2nd Floor', ''), ('KB 3, Chemistry', '')]:
         assert office_code(raw) == want, (raw, office_code(raw), want)
+    # Every building code of the site (app.js) is recognised in syllabi too. Short codes do not clash with hours and day names.
+    app = (Path(__file__).parent / 'app.js').read_text(encoding='utf-8')
+    site_codes = re.findall(r"(\w+)'?: \[", re.search(r'const BUILDINGS = \{(.*?)\n\};', app, re.S)[1])
+    for code in site_codes:
+        room = 'ET B203' if code == 'ET' else f'{code} 203'
+        assert office_code(room) == room, f'{code} app.js BUILDINGS listesinde var, SYL_OFFICE_CODES listesinde yok'
+    assert {'BM', 'BME', 'BİM', 'KYD'} <= set(site_codes), site_codes
+    assert office_code('BM 38 - 2nd floor') == office_code('BM 38 - 7084') == 'BM 38'
+    for raw in ('Salı 10:00', 'Sa 10:00-12:00', 'Sa 14–16', 'Sa 10 - 12', 'M 14-16', 'MUSA 104', 'randevu ile, vb.'):
+        assert office_code(raw) == '', (raw, office_code(raw))
+    # Word file: read even if a line is split into pieces, and "Office Hours" is not an office.
+    import zipfile
+    def word(*paragraphs):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, 'w') as z:
+            z.writestr('word/document.xml', '<w:document xmlns:w="w">' + ''.join(
+                '<w:p>' + ''.join('<w:r><w:tab/></w:r>' if run == '\t' else f'<w:r><w:t>{run}</w:t></w:r>' for run in runs) + '</w:p>' for runs in paragraphs) + '</w:document>')
+        return out.getvalue()
+    for doc, want in [(word(['Of', 'fice: ', 'KB ', '331', '-L'], ['Office Hours: Mon']), 'KB 331-L'), (word(['Office:', '\t', 'TB 140', '\t', 'TB 130 WWW']), 'TB 140'),
+                      (word(['Office:'], ['Wash', 'burn Hall, 501']), 'İB 501'), (word(['Office', ' Hours: ', 'TB 130 10:00']), ''),
+                      (word(['Office:'], ['Location: ', 'NH ', '101']), ''), (b'bozuk', '')]:
+        assert office_from_text(syllabus_text(doc, 'EC__10101.DOCX')) == want, (syllabus_text(doc, 'EC__10101.DOCX'), want)
+    # Syllabus files are read once: one that fails waits for the next run, a block (403) stops the scan, and a file that an older
+    # reader found no office in is read again.
+    st = {'x': {'people': ['A', 'B', 'C'], 'courses': {f'X {i}.01': ['', '', '', i] for i in range(3)}, 'syl': {f'X {i}.01': f'{i}.docx' for i in range(3)}}}
+    files = {'0.docx': word(['Office: KB 331']), '1.docx': OSError('kopuk'), '2.docx': word(['Syllabus'])}
+    def fake_bytes(url, tries=3):
+        if isinstance(files[url], Exception):
+            raise files[url]
+        return files[url]
+    real_bytes, real_sleep = globals()['get_bytes'], time.sleep
+    globals()['get_bytes'], time.sleep = fake_bytes, (lambda s: None)
+    try:
+        src = {'sylo': {'2.docx': '', '3.docx': 'TB 1'}}
+        assert offices_from_syllabi(st, syllabus_cache(src)) == ({'A': 'KB 331'}, 2, 1)
+        assert src == {'sylo': {'0.docx': 'KB 331', '2.docx': '', '3.docx': 'TB 1'}, 'sylv': SYL_READER}, src
+        files['1.docx'] = files['0.docx']
+        assert offices_from_syllabi(st, syllabus_cache(src)) == ({'A': 'KB 331', 'B': 'KB 331'}, 1, 0)
+        for bad in (b'<html>Alert ! Close</html>', urllib.error.HTTPError('', 403, 'engel', {}, None)):   # a warning page or a block is not a file without an office
+            files, cache = dict.fromkeys(files, bad), {}
+            assert offices_from_syllabi(st, cache) == ({}, 0, 3) and not cache, cache
+        assert offices_from_syllabi(st, {}, budget=-1) == ({}, 0, 3)
+    finally:
+        globals()['get_bytes'], time.sleep = real_bytes, real_sleep
+    # Calendar: an event that ended stays after the site removes it, a cancelled one does not. Without an answer the caller keeps the old list.
+    day = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
+    old_cal = {'1': ['Finaller', day(-9), day(-1), '', 'x'], '2': ['İptal', day(5), '', '', 'x']}
+    real = {name: globals()[name] for name in ('get_utf8', 'parse_event')}
+    real_sleep, time.sleep = time.sleep, lambda s: None
+    try:
+        globals().update(get_utf8=lambda url: '<loc>https://akademiktakvim.bogazici.edu.tr/tr/x/4</loc></urlset>', parse_event=lambda page: ['Yeni', day(1), '', ''])
+        assert sorted(fetch_calendar(old_cal)) == ['1', '4']
+        globals()['get_utf8'] = lambda url: '</urlset>'
+        assert fetch_calendar(old_cal) == {}
+    finally:
+        globals().update(real)
+        time.sleep = real_sleep
     cal = {'1': ['Akademik kayıt sisteminin açılışı (10:00)', '2027-01-13', '', 'Kayıt', 'x']}
     assert registration_soon(cal, dt.date(2027, 1, 8)) and not registration_soon(cal, dt.date(2026, 12, 13))
     d = {'terms': {'2026/2027-1': {'m': [1]}, '2026/2027-2': {'m': []}}, 'tchg': {'2026/2027-1': '2026-12-01'}, 'cal': cal}
@@ -2366,10 +2665,10 @@ def selftest():
     qp = ("Quota Information, if any, for TRM 223.01 <b>Max. Classroom Capacity:</b> 71<td>Departmental Quotas:</td><tr class='schtd'><td><p>ALL&nbsp;</td><td><p>UNDERGRADUATE&nbsp;</td>"
           "<td><p>Consent Of Instructor&nbsp;</td><td><p>1&nbsp;</td></tr><tr class='schtd'><td><p>TOURISM MANAGEMENT&nbsp;</td>"
           "<td><p>UNDERGRADUATE&nbsp;</td><td><p>Unlimited&nbsp;</td><td><p>60&nbsp;</td></tr><tr class='schtd'><td><p>TOURISM MANAGEMENT&nbsp;</td>"
-          "<td><p>OZELLISANS&nbsp;</td><td><p>0&nbsp;</td><td><p>0&nbsp;</td></tr></table>")
+          "<td><p>OZELLISANS&nbsp;</td><td><p>0&nbsp;</td><td><p>0&nbsp;</td></tr></table></HTML>")
     assert parse_dept_quota(qp) == [['ALL', 'U', 'c'], ['TOURISM MANAGEMENT', 'U', 'u'], ['TOURISM MANAGEMENT', 'O', '0']], parse_dept_quota(qp)
-    assert parse_dept_quota('Quota Information ... Restriction(s), if any, for <b>CMPE 150.01</b> <b>Max. Classroom Capacity:</b> 40') == []
-    for bad, exc in (('Quota Information No Such Course In This Semester...', NoSuchSection), ('<b>Alert</b>', ValueError)):
+    assert parse_dept_quota('Quota Information ... Restriction(s), if any, for <b>CMPE 150.01</b> <b>Max. Classroom Capacity:</b> 40 </HTML>') == []
+    for bad, exc in (('Quota Information No Such Course In This Semester...', NoSuchSection), ('<b>Alert</b>', ValueError), (qp[:-60], ValueError)):   # the last one is cut off
         try:
             parse_dept_quota(bad)
             raise AssertionError(bad)
@@ -2381,7 +2680,7 @@ def selftest():
     def qpage(code, rows):
         return (f"Quota Information ... Restriction(s), if any, for <strong>{code}</strong> Departmental Quotas:"
                 + ''.join(f"<tr class='schtd'><td><p>{a}&nbsp;</td><td><p>{b}&nbsp;</td><td><p>{c}&nbsp;</td><td><p>0&nbsp;</td></tr>" for a, b, c in rows)
-                + '</tbody></table>')
+                + '</tbody></table></HTML>')
     T = '2026/2027-1'
     pages = {'CMPE 300.01': qpage('CMPE 300.01', [('COMPUTER ENGINEERING', 'UNDERGRADUATE', 'Unlimited')]),
              'AD 501.01': qpage('AD 501.01', [('MANAGEMENT', 'MASTER', 'Consent Of Instructor'), ('MANAGEMENT', 'OZELLISANS', 'Consent Of Instructor')]),
@@ -2414,10 +2713,10 @@ def selftest():
             assert sorted(asked) == ['HIST 105.01', 'MIS 233.01'] and 'MIS 233.01' in q['s'] and len(q['s']) == 5, (asked, q)
             # Monday (full): all are requested again. If the time is already up, no request is sent and the file is not damaged.
             asked.clear()
-            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full=True)
+            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full={T})
             assert len(asked) == 6, asked
             asked.clear()
-            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full=True, budget=0)
+            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full={T}, budget=0)
             assert not asked and len(json.loads(quota_file(vd, T).read_text(encoding='utf-8'))['s']) == 5
             # Semester whose quotas are not published: given up after ~60 requests, no file is written.
             asked.clear()
@@ -2427,11 +2726,62 @@ def selftest():
                 pages[c] = 'Quota Information No Such Course In This Semester...'
             update_dept_quotas(vd, {T: {'courses': fall}, '2026/2027-2': {'courses': many}})
             assert 60 <= len(asked) - 1 <= 80 and not quota_file(vd, '2026/2027-2').exists(), len(asked)   # only HIST 105 in fall
+            assert asked[-1] == 'HIST 105.01', asked[-1]   # the new semester is scanned first, so if time runs out the ending one stays old
             # Finished semester: its file is deleted.
             update_dept_quotas(vd, {'2026/2027-2': {'courses': {}}})
             assert not quota_file(vd, T).exists()
+        # Syllabus scan: sections without a syllabus (''), not readable and not reached in time are kept apart.
+        syl = {'EC 101.01': 'CONTENT <a href="x/EC__10101.PDF">Syllabus</a> CONTENT', 'EC 102.01': 'CONTENT No Syllabus CONTENT', 'EC 203.01': 'Alert !'}
+        globals()['get'] = lambda url: next(p for c, p in syl.items() if syllabus_url(T, c) == url)
+        assert fetch_syllabi(T, list(syl)) == ({'EC 101.01': BASE + 'schedule/x/EC__10101.PDF', 'EC 102.01': ''}, 1, 0), fetch_syllabi(T, list(syl))
+        assert fetch_syllabi(T, list(syl), budget=-1) == ({}, 0, 3)
+        syl['EC 102.01'] = 'CONTENT <table><tr><td>Cour'   # half a page is not "no syllabus"
+        assert fetch_syllabi(T, list(syl))[1:] == (2, 0)
+        def refuse(url):
+            raise urllib.error.HTTPError(url, 403, 'engel', {}, None)
+        globals()['get'] = refuse   # blocked: the scan stops, the sections it did not reach are left for later
+        assert fetch_syllabi(T, [f'X {i}.01' for i in range(100, 400)])[2] > 250
+        # Course history: if time runs out, half a semester is not written.
+        globals()['get'] = lambda url, data=None: ('Course Schedule<a href="sch.asp?kisaadi=EC">EC</a><tr><td>Code.Sec</td><td>Name</td><td>Instr.</td></tr>'
+                                                   '<tr class="schtd"><td>EC101.01</td><td>MICRO</td><td>ADA LOVELACE</td></tr></html>')
+        assert scan_history_term(T) == {'EC 101.01': ['MICRO', 'ADA LOVELACE']} and scan_history_term(T, budget=-1) is None
     finally:
         globals()['get'], time.sleep = real_get, real_sleep
+    # A partial or wrong answer never replaces stored data (no network). Department page: complete, without courses, cut off, another page.
+    full = '<html>Course Schedule<table><tr><td>Code.Sec</td></tr></table></html>'
+    empty, cut, other = full[:full.index('<table')], full[:-len('</html>')], '<html>Alert ! Close</html>'
+    real = {name: globals()[name] for name in ('get', 'get_utf8')}
+    time.sleep = lambda s: None
+    try:
+        for answers, want in (([full], full), ([other, cut, full], full), ([empty] * 3, empty), ([cut] * 3, None), ([empty, other, empty], None), ([empty + 'Query timeout expired'] * 3, None)):
+            globals()['get'] = lambda url, left=iter(answers): next(left)
+            try:
+                got = dept_page('sch.asp')
+            except ValueError:
+                got = None
+            assert got == want, (answers, got)
+        globals()['get'] = lambda url, data=None: full.replace('Code.Sec', '<a href="sch.asp?kisaadi=EC&bolum=ECONOMICS">EC</a>') if data else empty
+        try:
+            term_data('2026/2027-2')   # every department page empty: the semester is not wiped
+            raise AssertionError('boş dönem kabul edildi')
+        except ValueError:
+            pass
+        globals()['get'] = lambda url: other   # BUIS cannot be read: the semesters we have stay
+        assert current_terms({'terms': {'2026/2027-2': {}, '2026/2027-1': {}}}) == ['2026/2027-1', '2026/2027-2']
+        globals()['get_utf8'] = lambda url: other   # final exam schedule: an empty list for the same semester does not delete the old one
+        finals = {'term': '2026/2027-1', 'rows': [['x']], 'ex': []}
+        assert fetch_finals([], finals) == finals
+        assert fetch_apply_news([['2026-12-01', 'Çift Ana Dal', 'https://x/1', 'cap', [], '']])[0][2] == 'https://x/1'   # an empty search result keeps the stored ones
+        globals()['get_utf8'] = lambda url: '/tr/pages/lisans-programlari/55' if url == PROGRAMS else other   # the program's page is down: it keeps its curriculum
+        assert fetch_curricula({'Fizik': [1]}) == {'Fizik': [1]}
+        globals()['get_utf8'] = lambda url: '<small>2026/2027-2</small></html>'   # a new semester started: the old list is dropped
+        assert fetch_finals([], finals) == {'term': '2026/2027-2', 'rows': [], 'ex': []}
+        # Bounot: a note whose page is broken stays, a note that left the sitemap drops out.
+        globals()['get_utf8'] = lambda url: '<loc>https://www.bounot.com/note/1/a</loc>' if url.endswith('.xml') else other
+        assert fetch_notes({'note/1/a': ['A'], 'note/2/b': ['B']}, full=True) == ({'note/1/a': ['A']}, 0)
+    finally:
+        globals().update(real)
+        time.sleep = real_sleep
     # Old semester page: no "Quota" column, the columns are found from the header.
     old = ('<tr><td>Code.Sec</td><td>Desc.</td><td>Name</td><td>Cr.</td><td>Ects</td><td>Instr.</td><td>Days</td><td>Hours</td>'
            '<td>Course Delivery Method</td><td>Final Exam Location</td><td>Rooms</td><td>Exam</td><td>Sl.</td><td>Required for Dept.(*)</td><td>Departments</td></tr>'
@@ -2455,6 +2805,34 @@ def selftest():
     lk = match_links([pr, {'name': 'Fatih Yılmaz', 'cv': ['c.pdf'], 'avesis': []}, {'name': 'Ali Kaya', 'cv': ['k.pdf'], 'avesis': []}],
                      {'DİLEK ALTUN', 'FATİH F.YILMAZ', 'ALİ KAYA', 'ALİ R.KAYA'})
     assert lk == {'a': {'DİLEK ALTUN': 'https://avesis.bogazici.edu.tr/dilek.altun'}, 'c': {'ALİ KAYA': 'k.pdf', 'DİLEK ALTUN': pr['cv'][0], 'FATİH F.YILMAZ': 'c.pdf'}}, lk
+    # Offices are matched with the same rule as links. A namesake with an initial ("Ali T. Kaya") neither takes nor deletes Ali Kaya's office.
+    of = match_offices([pr, {'name': 'Fatih Yılmaz', 'office': 'KB 331'}, {'name': 'Dr. Ali Kaya', 'office': 'TB 240'}, {'name': 'Ali T. Kaya', 'office': 'EF 12'},
+                        {'name': 'James Dean', 'office': 'JF 501'}, {'name': 'Can Er', 'office': 'KB 11'}, {'name': 'Can Er', 'office': 'KB 12'}],
+                       {'DİLEK ALTUN', 'FATİH F.YILMAZ', 'ALİ KAYA', 'JAMES DEAN', 'CAN ER'})
+    assert of == {'ALİ KAYA': 'TB 240', 'DİLEK ALTUN': 'ETA 210', 'FATİH F.YILMAZ': 'KB 331', 'JAMES DEAN': 'JF 501'}, of
+    # Profile scan: a number without a person is not an error, unreadable pages are counted, a block (403) ends the scan at once.
+    answers, asked = {1: pg, 2: '<footer></footer>', 3: urllib.error.HTTPError('', 404, 'yok', {}, None), 4: 'bakım'}, []
+    def fake_open(url, timeout):
+        i = int(url.rsplit('/', 1)[1])
+        asked.append(i)
+        if isinstance(answers.get(i), Exception):
+            raise answers[i]
+        return io.BytesIO(answers.get(i, '<footer></footer>').encode('utf-8'))
+    real_open, real_sleep = urllib.request.urlopen, time.sleep
+    urllib.request.urlopen, time.sleep = fake_open, (lambda s: None)
+    try:
+        assert fetch_profiles(range(1, 5)) == ([pr], 1)
+        answers[4] = urllib.error.HTTPError('', 403, 'engel', {}, None)
+        asked.clear()
+        try:
+            fetch_profiles()
+            raise AssertionError('403 taramayı durdurmadı')
+        except urllib.error.HTTPError:
+            assert len(asked) < 4000, len(asked)   # the order of the threads can change, so no exact number is expected
+    finally:
+        urllib.request.urlopen, time.sleep = real_open, real_sleep
+    assert keep_unread({'A': 1, 'B': 2}, {'A': 3}, 0) == {'A': 3} and keep_unread({'A': 1, 'B': 2}, {'A': 3}, 1) == {'A': 3, 'B': 2}
+    assert keep_unread({'A': 1}, {}, 0) == {'A': 1}
     # Curriculum: the "18/19" total row is dropped; the credits of a program with no credit column come from registration.
     cc = clean_curricula({'Ç': [[2, [['TR 106', 'Research', 3.0], ['', '18/19', 32.0], ['', 'Departmental Elective', 3.0]]]],
                           'Hukuk': [[1, [['LAW 101', 'Hukuka Giriş', 0], ['', 'Seçmeli', 0]]]]},
@@ -2552,8 +2930,10 @@ def selftest():
                                     'HIST 450': {'g': [0.0, False, False, True, False]}, 'BIO 254': {'c': ['BIO 252']}}, parse_requisites(rq)
     cp = ('<title>Fizik Bölümü</title><table><tr><td colspan="2">First Semester</td><td>Cr.</td><td>ECTS</td></tr>'
           '<tr><td>AE 111*</td><td>Critical Skills</td><td>3</td><td>3</td></tr><tr><td>HSS Elective</td><td>Humanities</td><td>3</td><td>5</td></tr>'
+          '<tr><td>Science</td><td>Science Elective Course</td><td>3</td><td>5</td></tr><tr><td>SFL RL1</td><td>Reading</td><td>1</td><td>2</td></tr>'
           '<tr><td>TOTAL</td><td></td><td>6</td><td>8</td></tr></table>')
-    assert parse_curriculum(cp) == [('Fizik', [[1, [['AE 111', 'Critical Skills', 3.0], ['', 'Humanities', 3.0]]]])], parse_curriculum(cp)
+    assert parse_curriculum(cp) == [('Fizik', [[1, [['AE 111', 'Critical Skills', 3.0], ['', 'Humanities', 3.0], ['', 'Science Elective Course', 3.0],
+                                                    ['SFL RL1', 'Reading', 1.0]]]])], parse_curriculum(cp)
     hp = ('<table><tr><th></th><th>Sabah Kahvaltısı</th><th>Öğle Yemeği</th><th>Akşam Yemeği</th></tr>'
           '<tr><td>Kuzey Kampüs</td><td>07:30 – 09:30</td><td>11:30 – 14:30</td><td>17:00 – 19:15</td></tr>'
           '<tr><td>Hisar Kampüs</td><td>Verilmemektedir</td><td>11:30 – 14:30</td><td>Verilmemektedir</td></tr></table>'

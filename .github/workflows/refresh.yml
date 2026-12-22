@@ -10,10 +10,13 @@ permissions:
 concurrency:
   group: refresh
   cancel-in-progress: false
+  queue: max   # bekleyenler sırayla çalışsın (varsayılanda yeni gelen çalışma, sırada bekleyen haftalık taramayı iptal eder)
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Ayın ilk pazartesisi en uzun çalışma, registration yavaşsa dakika olarak: syllabus linkleri 2 dönem × 30, syllabus
+    # dosyaları 15, kontenjan 20, ders geçmişi 2 × 10, profiller ~60, kalan her şey ~50. Toplam ~225, üstü pay.
+    timeout-minutes: 240
     steps:
       # ref: main → sıradaki çalışma, önceki çalışmanın az önce attığı commit'in üstünden başlar
       # (zamanlanmış çalışma kuyruğa girdiği andaki commit'e sabitlenmesin).
@@ -29,16 +32,21 @@ jobs:
         run: python3 boun_refresh.py --test
       - name: Veriyi yenile
         run: |
-          if [ "${{ github.event.schedule }}" = "30 4 * * 1" ]; then
-            # ayın ilk pazartesisi hoca profillerindeki ofisler de baştan taranır (~20 dk)
-            if [ "$(date +%d)" -le 7 ]; then OFF=--offices; else OFF=; fi
-            python3 boun_refresh.py index.html --syllabus --notes-all $OFF
-          elif [ "${{ github.event.schedule }}" = "20 */2 * * *" ]; then
-            # duyurular + takipteki (yeni açılan) dönemin ders programı
-            python3 boun_refresh.py index.html --only-news --watch
-          else
-            python3 boun_refresh.py index.html
-          fi
+          # Saatler yukarıdaki cron satırlarıyla birebir aynı olmalı. Tanınmayan saat hata verir ki yanlış tarama sessizce çalışmasın.
+          case "${{ github.event.schedule }}" in
+            '30 4 * * 1')
+              # ayın ilk pazartesisi hoca profilleri de baştan taranır (~1 saat)
+              if [ "$(date +%d)" -le 7 ]; then OFF=--offices; else OFF=; fi
+              python3 boun_refresh.py index.html --syllabus --notes-all $OFF ;;
+            '20 */2 * * *')
+              # duyurular + takipteki (yeni açılan) dönemin ders programı
+              python3 boun_refresh.py index.html --only-news --watch ;;
+            '0 4 * * *' | '')   # günlük tarama, elle başlatınca saat boş gelir
+              python3 boun_refresh.py index.html ;;
+            *)
+              echo "::error::Tanınmayan çalışma saati: ${{ github.event.schedule }}"
+              exit 1 ;;
+          esac
       - name: Değiştiyse kaydet
         run: |
           rm -f index.html.bak
