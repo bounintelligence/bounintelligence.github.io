@@ -2048,9 +2048,12 @@ def office_code(raw):
 
 
 def office_from_text(text):
-    """Office code from the "Office: KB 331" line in the syllabus text; '' if not recognized."""
+    """Office code from the "Office: KB 331" line in the syllabus text; '' if not recognized. After "Office: No office" the search
+    stops: the next office line belongs to someone else, such as the assistant."""
     for m in OFFICE_LINE.finditer(text):
         raw = re.split(r'(?i)\s{2,}|\b(?:office hours?|phone|tel|e-?mail|ext)\b', m.group(1))[0].strip(' ,;.-')
+        if re.match(r'(?i)(?:no office|none|yok)\b', raw):
+            return ''
         code = office_code(raw) if raw else ''
         if code:
             return code
@@ -2593,6 +2596,8 @@ def selftest():
     assert office_from_text('Instructor: X\nOffice: KB 331-L\nOffice Hours: Mon') == 'KB 331-L', office_from_text('Office: KB 331-L')
     assert office_from_text('Office hours: Monday 10:00') == ''
     assert office_from_text('Office: Chemistry Department') == ''
+    assert office_from_text('Instructor: X\nOffice: No office\nResearch Assistant: Y\nOffice: EF 208') == ''
+    assert office_from_text('Office: TBA\nInstructor: X\nOffice: IB 305') == 'İB 305'
     assert is_syllabus_file('https://registration.boun.edu.tr/scripts/instructor/coursedescriptions/2026-2027-1/EC__10101.PDF')
     assert not is_syllabus_file('https://registration.boun.edu.tr/scripts/schedule/coursedescription.asp?course=SOC%20101&section=01')
     assert not is_syllabus_file('http://www.bogazici.edu.tr/tr-TR/Content/Akademik/Lisans_Katalogu')
@@ -2769,7 +2774,9 @@ def selftest():
     # A partial or wrong answer never replaces stored data (no network). Department page: complete, without courses, cut off, another page.
     full = '<html>Course Schedule<table><tr><td>Code.Sec</td></tr></table></html>'
     empty, cut, other = full[:full.index('<table')], full[:-len('</html>')], '<html>Alert ! Close</html>'
-    real = {name: globals()[name] for name in ('get', 'get_utf8')}
+    real = {name: globals()[name] for name in ('get', 'get_utf8', 'warn')}
+    warned = []   # not printed: GitHub would show the test's fake failures as warnings of the run
+    globals()['warn'] = warned.append
     time.sleep = lambda s: None
     try:
         for answers, want in (([full], full), ([other, cut, full], full), ([empty] * 3, empty), ([cut] * 3, None), ([empty, other, empty], None), ([empty + 'Query timeout expired'] * 3, None)):
@@ -2796,6 +2803,7 @@ def selftest():
         for courses, want in (({}, ['2026/2027-1', '2026/2027-2']), ({'MATH 101.01': []}, ['2026/2027-2', '2026/2027-3'])):
             globals()['probe'] = lambda term, courses=courses: iter([{'courses': courses}])
             assert current_terms(have) == want
+        assert len(warned) == 5   # one for every address that could not be read
         globals()['get_utf8'] = lambda url: other   # final exam schedule: an empty list for the same semester does not delete the old one
         finals = {'term': '2026/2027-1', 'rows': [['x']], 'ex': []}
         assert fetch_finals([], finals) == finals
