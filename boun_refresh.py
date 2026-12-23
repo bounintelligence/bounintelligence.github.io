@@ -2060,6 +2060,12 @@ def office_from_text(text):
     return ''
 
 
+def mentions(text, instructor):
+    """Is any part of the instructor's name in the text? The syllabus of a section can be someone else's, with their office."""
+    words = {_fold(w) for w in re.findall(r'[^\W\d_]{3,}', instructor)}
+    return not words or any(w in _fold(text) for w in words)
+
+
 def syllabus_cache(src):
     """The {url: office or ''} record in offices_src (each file is read once). If an older reader wrote it, the files without an office
     are forgotten and read once more."""
@@ -2073,8 +2079,11 @@ def offices_from_syllabi(terms, cache, budget=15 * 60):
     """Instructor offices from the syllabus files of the sections: ({instructor: office}, files read, files left for the next run).
     cache (syllabus_cache) only holds files that were really read: a file that failed to download does not count as "no office"."""
     pdf_ok, todo, streak, deadline = can_read_pdf(), [], 0, time.time() + budget
+    owner = {}
     for t in terms.values():
         for code, url in t.get('syl', {}).items():
+            p = t['courses'].get(code, [None] * 4)[3]
+            owner[url] = t['people'][p] if isinstance(p, int) and p >= 0 else ''
             if url not in cache and (pdf_ok or not url.lower().endswith('.pdf')):
                 todo.append(url)
     random.shuffle(todo)   # a file that always fails must not hold back the same files on every run
@@ -2096,7 +2105,8 @@ def offices_from_syllabi(terms, cache, budget=15 * 60):
                 break
             continue
         streak = 0
-        cache[url] = office_from_text(syllabus_text(data, url))
+        text = syllabus_text(data, url)
+        cache[url] = office_from_text(text) if mentions(text, owner[url]) else ''
     left = sum(url not in cache for url in todo)
     found = defaultdict(Counter)
     for t in terms.values():
@@ -2598,6 +2608,7 @@ def selftest():
     assert office_from_text('Office: Chemistry Department') == ''
     assert office_from_text('Instructor: X\nOffice: No office\nResearch Assistant: Y\nOffice: EF 208') == ''
     assert office_from_text('Office: TBA\nInstructor: X\nOffice: IB 305') == 'İB 305'
+    assert mentions('Gizem S\u0327eng\u0308or', 'GİZEM ŞENGÖR ERÖNCEL') and mentions('Office: KB 331', 'A') and not mentions('Reydan Yaşar', 'ASLIHAN NASIR')
     assert is_syllabus_file('https://registration.boun.edu.tr/scripts/instructor/coursedescriptions/2026-2027-1/EC__10101.PDF')
     assert not is_syllabus_file('https://registration.boun.edu.tr/scripts/schedule/coursedescription.asp?course=SOC%20101&section=01')
     assert not is_syllabus_file('http://www.bogazici.edu.tr/tr-TR/Content/Akademik/Lisans_Katalogu')
