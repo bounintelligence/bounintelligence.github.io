@@ -34,7 +34,7 @@ Finding related sources for course selection in one place was challenging, and s
 
 **ÇAP, Minor and Internal Transfer.** The announcements and requirements for double majors (ÇAP), minors (yan dal) and internal transfers (yatay geçiş). I also added the direct phone numbers and e-mail addresses of the people you can contact.
 
-**Erasmus/Exchange.** International Office announcements and the school's Exchange and Erasmus partner schools, with filters. The Exchange list also has the schools that were partners before, with the departments they were open to, their last conditions and the scores of the students who went. For each school I tried to add its QS and Times Higher Education world rankings, its quota, how many students went there in past years and with what scores, the cost of living, scholarship and housing information, and any extra language requirements. I also summarized the stories on https://www.bounpassport.com for the schools that have one and added them to the site.
+**Erasmus/Exchange.** International Office announcements and the school's Exchange and Erasmus partner schools, with filters. Both lists also have the schools that were partners before, with the departments they were open to, their last conditions and the scores of the students who went. For each school I tried to add its QS and Times Higher Education world rankings, its quota, how many students went there in past years and with what scores, the cost of living, scholarship and housing information, and any extra language requirements. I also summarized the stories on https://www.bounpassport.com for the schools that have one and added them to the site.
 
 ## Keeping it up to date and how it works
 
