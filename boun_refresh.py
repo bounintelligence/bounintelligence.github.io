@@ -4,8 +4,8 @@
 GitHub Actions runs this file, which is in the root of the repository, every day and every two hours
 (.github/workflows/refresh.yml).
 The Python 3.8+ standard library is enough; pdfplumber (pip install pdfplumber) is only needed to read PDFs: the quota tables
-for double majors (ÇAP), minors and internal transfers, the HSS course lists and the offices in syllabi. Without it those
-stay as they were and the rest still works.
+for double majors (ÇAP), minors and internal transfers, the HSS course lists, the Exchange and Erasmus placement lists and the
+offices in syllabi. Without it those stay as they were and the rest still works.
 
   python3 boun_refresh.py index.html                      # fetch the semester open for registration in BUIS + the current one, update the HTML
   python3 boun_refresh.py index.html --term 2027/2028-1   # specific semester(s); --term can be given more than once
@@ -28,6 +28,7 @@ Past exams and lecture notes: the public note pages in bounot.com's sitemap (rob
 """
 import argparse
 import datetime as dt
+import hashlib
 import html as H
 import io
 import json
@@ -41,6 +42,7 @@ import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 from pathlib import Path
 from unicodedata import combining, normalize
 
@@ -2327,12 +2329,356 @@ def embed_exchange(page, path, out):
     i = x.rfind('</main>')
     x = x[:i] + EXCHANGE_SCORE + x[i:] if i >= 0 and 'id="scTitle"' not in x else x
     x = x.replace('</body>', EXCHANGE_BRIDGE + '</body>', 1) if '</body>' in x else x.replace('</html>', EXCHANGE_BRIDGE + '</html>', 1)
-    import hashlib
-    Path(out).write_text(x, encoding='utf-8')
-    v = hashlib.sha1(x.encode()).hexdigest()[:10]
+    return save_guide(page, x, out)
+
+
+def save_guide(page, text, out):
+    """Writes the guide; returns index.html with the guide's new version number."""
     if not X_META.search(page):
         raise SystemExit('index.html içinde <meta name="bi-exchange"> etiketi yok')
+    Path(out).write_text(text, encoding='utf-8')
+    v = hashlib.sha1(text.encode()).hexdigest()[:10]
     return X_META.sub(f'<meta name="bi-exchange" content="veri/exchange.html?v={v}">', page, count=1)
+
+
+# ---------------------------------------------------------------- Exchange and Erasmus placement lists
+# The International Office announces every placement with PDF lists: Exchange has one ruled table for everybody, Erasmus has
+# one list for the placed and one for the unplaced applicants, without ruling lines. The lists are found through the
+# announcements, read by their header row and stored in the guide's own data ("Geçmiş yerleştirmeler").
+# Student numbers are only used in memory to tell the rows apart; they are never written or logged.
+PLC_DAYS = 60      # a results announcement is followed this long: it can be read late, and the office sometimes corrects a list
+PLC_LOST = 0.02    # a list is rejected if a larger share of it than this cannot be read or is missing
+GUIDE_DATA = re.compile(r'(<script type="application/json" id="data">)(.*?)(</script>)', re.S)
+PLC_COLS = [('id', r'STUDENT ID|OGRENCI NO'), ('pts', r'POINTS|PUAN'), ('dbl', r'DOUBLE MAJOR|CIFT ANA ?DAL|\bCAP\b'),
+            ('level', r'STATUS|SEVIYE'), ('code', r'AGREEMENT|ERASMUS (CODE|KODU)'), ('sem', r'SEMESTER|DONEM'), ('ctry', r'COUNTRY|ULKE'),
+            ('res', r'SONUC'), ('fac', r'FACULTY|FAKULTE'), ('dept', r'DEPARTMENT|BIRIM|BOLUM'), ('uni', r'UNIVERSITY|KURUM')]
+STUDENT_ID = re.compile(r'\d{8,12}')
+PLC_NONE = re.compile(r'NOT (NOMINATED|PLACED)|YERLESEMEDI|KAZANAMADI')
+# Spellings in the lists that are neither the guide's department key nor its Turkish name.
+DEPT_ALIAS = {'LAW': 'LAW PR.', 'ÇEVİRİBİLİMİ': 'TRANSLATION AND INTERPRETING STUDIES', 'DİLBİLİMİ': 'LINGUISTICS',
+              'MAKİNA MÜHENDİSLİĞİ': 'MECHANICAL ENGINEERING', 'ELEKTRONİK MÜHENDİSLİĞİ': 'ELECTRICAL & ELECTRONICS ENGINEERING',
+              'TÜRKİYE CUMHURİYETİ TARİHİ': 'ATATURK INSTITUTE FOR MODERN TURKISH HISTORY',
+              'ATATÜRK İLKELERİ': 'ATATURK INSTITUTE FOR MODERN TURKISH HISTORY'}
+COUNTRY_TR = {'U.S.A': 'ABD', 'USA': 'ABD', 'UNITED STATES': 'ABD', 'CANADA': 'Kanada', 'MEXICO': 'Meksika', 'BRAZIL': 'Brezilya', 'CHILE': 'Şili',
+              'ARGENTINA': 'Arjantin', 'COLOMBIA': 'Kolombiya', 'PERU': 'Peru', 'AUSTRALIA': 'Avustralya', 'NEW ZEALAND': 'Yeni Zelanda',
+              'CHINA': 'Çin', 'HONG KONG': 'Hong Kong', 'MACAU': 'Makao', 'TAIWAN': 'Tayvan', 'JAPAN': 'Japonya', 'KOREA': 'Güney Kore',
+              'SOUTH KOREA': 'Güney Kore', 'SINGAPORE': 'Singapur', 'MALAYSIA': 'Malezya', 'INDONESIA': 'Endonezya', 'THAILAND': 'Tayland',
+              'VIETNAM': 'Vietnam', 'PHILIPPINES': 'Filipinler', 'INDIA': 'Hindistan', 'NEPAL': 'Nepal', 'PAKISTAN': 'Pakistan',
+              'KAZAKHSTAN': 'Kazakistan', 'UZBEKISTAN': 'Özbekistan', 'KYRGYZSTAN': 'Kırgızistan', 'MONGOLIA': 'Moğolistan',
+              'AZERBAIJAN': 'Azerbaycan', 'GEORGIA': 'Gürcistan', 'RUSSIAN FEDERATION': 'Rusya', 'RUSSIA': 'Rusya', 'UKRAINE': 'Ukrayna',
+              'IRAN': 'İran', 'ISRAEL': 'İsrail', 'JORDAN': 'Ürdün', 'LEBANON': 'Lübnan', 'QATAR': 'Katar', 'OMAN': 'Umman',
+              'UNITED ARAB EMIRATES': 'BAE', 'EGYPT': 'Mısır', 'MOROCCO': 'Fas', 'TUNISIA': 'Tunus', 'SOUTH AFRICA': 'Güney Afrika',
+              'UNITED KINGDOM': 'Birleşik Krallık', 'SWITZERLAND': 'İsviçre', 'TURKEY': 'Türkiye', 'KOSOVO': 'Kosova', 'ALBANIA': 'Arnavutluk',
+              'SERBIA': 'Sırbistan', 'MONTENEGRO': 'Karadağ', 'NORTH MACEDONIA': 'Kuzey Makedonya', 'BOSNIA-HERZEGOVINA': 'Bosna-Hersek',
+              'BOSNIA AND HERZEGOVINA': 'Bosna-Hersek'}
+
+
+def placement_result(title):
+    """Which results an announcement title is about: ('ex' or 'er', round), or None if it is not a placement result."""
+    t = _fold(title)
+    if (re.search(r'GRANT|HIBE|INTERNSHIP|TRAINEESHIP|STAJ|STAFF|PERSONEL|TEACHING|COMMITMENT|TAAHHUT|KA171|SESSION|CALL FOR', t)
+            or not re.search(r'RESULT|SONUC|PLACEMENT|YERLESTIRME', t)):
+        return None
+    prog = 'er' if 'ERASMUS' in t else 'ex' if re.search(r'EXCHANGE|DEGISIM', t) else None
+    rnd = 3 if re.search(r'THIRD|3RD|UCUNCU', t) else 2 if re.search(r'SECOND|2ND|IKINCI', t) else 1
+    return prog and (prog, rnd)
+
+
+def placement_year(text, date):
+    """First academic year in a text, as the guide writes it ('2027–28'), or None. A year that does not fit the date of the
+    announcement does not count."""
+    for a, b in re.findall(r'\b(20\d\d) ?[-–/] ?(20\d\d)\b', text):
+        if int(b) == int(a) + 1 and 0 <= int(a) - int(date[:4]) <= 1:
+            return f'{a}–{b[2:]}'
+    return None
+
+
+def header_columns(cells):
+    """Header row of a placement list -> {field: column index}; {} for any other row."""
+    cols = {}
+    for i, c in enumerate(cells):
+        field = next((f for f, pat in PLC_COLS if re.search(pat, _fold(c))), None)
+        if field:
+            cols.setdefault(field, i)
+    known = {'id', 'dept', 'pts'} <= set(cols) and ('uni' in cols or 'res' in cols)
+    return cols if known else {}
+
+
+def drawn_rows(pdf, header):
+    """Student rows of a placement list, as lists of cells. header: the boxes of the header cells. Only the header is sure
+    to have ruling lines, and long texts run into the next column, so the characters are followed in the order in which
+    they were drawn (cell by cell). A cell belongs to the column whose header it starts under."""
+
+    def new_cell(ch, prev):
+        if not prev or abs(ch['top'] - prev['top']) > 1:
+            return True
+        if ch.get('mcid') is not None:   # a tagged PDF (Exchange) numbers its cells
+            return ch['mcid'] != prev.get('mcid')
+        return abs(ch['x0'] - prev['x1']) > 0.04 * ch['size']   # otherwise (Erasmus) the characters of a cell touch each other
+
+    lefts = [c[0] for c in header if c]
+    rows = []
+    for page in pdf.pages:
+        cells, prev = [], None
+        for ch in page.chars:
+            if new_cell(ch, prev):
+                cells.append([ch['x0'], ch['top'], ch['size'], ''])
+            cells[-1][3] += ch['text']
+            prev = ch
+        students = [(top, [[] for _ in lefts]) for _, top, _, text in cells if STUDENT_ID.fullmatch(text.strip())]
+        for x, top, size, text in cells:
+            near = min(students, key=lambda s: abs(s[0] - top), default=None)
+            if near and abs(near[0] - top) < 0.9 * size:
+                col = max((i for i, left in enumerate(lefts) if left <= x + 1), default=0)
+                near[1][col].append((top, text))
+        for _, row in students:   # pieces on the same line belong together; a wrapped line starts a new word
+            rows.append([_c(' '.join(''.join(text for t, text in part if t == line) for line in sorted({t for t, _ in part}))) for part in row])
+    return rows
+
+
+def parse_placement_pdf(data):
+    """Placement list PDF -> (rows, number of students in the list). A row: {id, dept, dbl, level, pts, uni, code, sem, ctry};
+    an empty uni means not placed. A PDF that is not a placement list gives ([], 0)."""
+    import pdfplumber
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        cols = {}
+        for table in pdf.pages[0].find_tables():
+            titles = [_c(c) for c, box in zip(table.extract()[0], table.rows[0].cells) if box]
+            cols = header_columns(titles)
+            if cols:
+                break
+        else:
+            return [], 0
+        rows = drawn_rows(pdf, table.rows[0].cells)
+        total = sum(1 for page in pdf.pages for w in page.extract_words() if STUDENT_ID.fullmatch(w['text']))
+    out, faculties = [], {r[cols['fac']] for r in rows if 'fac' in cols} - {''}
+    for r in rows:
+        x = {f: r[i] for f, i in cols.items()}
+        if x.get('fac') == '':   # a program name that ends right where the faculty starts
+            x['fac'] = max((f for f in faculties if x['dept'].endswith(f) and x['dept'] != f), key=len, default='')
+            x['dept'] = x['dept'][:len(x['dept']) - len(x['fac'])].strip()
+        pts = re.fullmatch(r'(\d{1,3})(?:[.,](\d+))?', x['pts'])
+        if not pts or not x['dept']:
+            continue
+        sem = _fold(x.get('sem', ''))
+        out.append({'id': x['id'], 'dept': x['dept'], 'dbl': x.get('dbl', ''), 'level': placement_level(x), 'pts': round(float(f'{pts[1]}.{pts[2] or 0}'), 2),
+                    'uni': '' if PLC_NONE.search(_fold(x.get('uni', ''))) else x.get('uni', '').strip(' *'), 'code': x.get('code', ''),
+                    'sem': 'G' if re.search('FALL|GUZ', sem) else 'B' if re.search('SPRING|BAHAR', sem) else '', 'ctry': x.get('ctry', '')})
+    return out, max(total, len(rows))
+
+
+def placement_level(x):
+    """L (undergraduate), YL (master's) or D (doctorate). Exchange lists have a status column; in Erasmus lists the level
+    is a part of the program's name."""
+    t = _fold(x.get('level') or x['dept'])
+    if re.search(r'PHD|DOCTOR|DOKTORA|\(DR\)', t):
+        return 'D'
+    graduate = not x.get('level') and 'ENSTITU' in _fold(x.get('fac', '')) and 'PR.' not in t
+    return 'YL' if graduate or re.search(r'MASTER|YUKSEK LISANS|\(YL\)|TEZLI|TEZSIZ', t) else 'L'
+
+
+def _words(s, drop):
+    """A name reduced to its folded words, for comparing different spellings of it."""
+    return ' '.join(w for w in re.findall(r'[A-Z0-9]+', _fold(re.sub(r'\(.*?\)', ' ', s))) if w not in drop)
+
+
+DEPT_DROP = {'VE', 'AND', 'PR', 'P', 'TEZLI', 'TEZSIZ', 'BOLUMU'}
+UNI_DROP = {'THE', 'OF', 'AT', 'AND', 'UNIVERSITY', 'UNIV', 'UNIVERSITAS', 'UNIVERSITI'}
+
+
+def dept_lookup(guide):
+    """{reduced name: department key}, from the guide's own department lists: the keys, their Turkish names and what is
+    written in brackets after a Turkish name ('eski adı ...')."""
+    names = {**{d['k']: d['tr'] for d in guide['depts'] + guide['eras']['depts']}, **guide['plcDepts']}
+    used = Counter(guide['plcData']['depts'][r[3]] for plc in (guide['plcData'], guide['eras']['plc']) for r in plc['rows'] if r[0] < 4)
+    out = {_words(raw, DEPT_DROP): key for raw, key in DEPT_ALIAS.items()}
+    # old lists left more than one key for some departments: the one used most in the last lists counts
+    for key in sorted(names, key=lambda k: (-used[k], k)):
+        turkish = names[key]
+        for name in [key, turkish] + [re.sub('^eski adı ', '', x) for x in re.findall(r'\((.*?)\)', turkish)]:
+            out.setdefault(_words(name, DEPT_DROP), key)
+    return out
+
+
+def same_school(a, b):
+    """Are two reduced school names the same up to a typing mistake ('SUNGYUNKWAN' and 'SUNGKYUNKWAN')."""
+    return a == b or SequenceMatcher(None, a, b).ratio() >= 0.95
+
+
+def exchange_school(rec, guide):
+    """The guide's partner entry of an Exchange placement, or None. If a school has more than one agreement, the one that is
+    open to the student's department or double major counts."""
+    by_code = {r['code']: r for r in guide['rows']}
+    if rec['code'] in by_code:
+        return by_code[rec['code']]
+    name = _words(rec['uni'], UNI_DROP)
+    country = COUNTRY_TR.get(rec['ctry'].upper(), rec['ctry'])
+    found = [r for r in guide['rows'] if r['country'] == country and same_school(_words(r['name'], UNI_DROP), name)]
+    level = {'L': 'L', 'YL': 'Y', 'D': 'D'}[rec['level']]
+    for dept in (rec['dept'], rec['dbl']):
+        key = f'{dept}|{level}'
+        fit = [r for r in found if (r['all'] or key in r['inc']) and key not in r['exc']]
+        if fit:
+            return fit[0]
+    return found[0] if found else None
+
+
+def erasmus_school(rec, guide):
+    """The guide's Erasmus school with the code in the list ('IRL DUBLIN01' and 'IRLDUBLIN01' are the same), or None."""
+    code = rec['code'].replace(' ', '')
+    return next((i for i in guide['eras']['inst'] if i['ec'].replace(' ', '') == code), None)
+
+
+def merge_placements(guide, prog, year, rnd, recs):
+    """Puts one placement list into the guide's data; an older version of the same list is replaced."""
+    plc, depts = guide['plcData'] if prog == 'ex' else guide['eras']['plc'], guide['plcData']['depts']
+    if year not in plc['years']:
+        years = sorted(plc['years'] + [year], reverse=True)
+        moved = [years.index(y) for y in plc['years']]
+        for r in plc['rows']:
+            r[0] = moved[r[0]]
+        plc['years'] = years
+    y = plc['years'].index(year)
+    ids = {(r[8], '' if r[8] else _words(plc['unis'][r[7]], UNI_DROP)): r[7] for r in plc['rows'] if r[7] >= 0}
+    plc['rows'] = [r for r in plc['rows'] if r[:2] != [y, rnd]]
+    known = dept_lookup(guide)
+
+    def dept(raw):
+        if not raw:
+            return ''
+        base = re.sub(r'\((İngilizce|Türkçe|Yl|Dr|Tezli|Tezsiz)\)', ' ', raw, flags=re.I)
+        key = known.get(_words(base, DEPT_DROP)) or _c(base).replace('i', 'İ').upper()
+        if key not in guide['plcDepts']:
+            guide['plcDepts'][key] = tr_title(raw) if re.search('[ÇĞİÖŞÜçğıöşü]', raw) else raw.title()
+        if key not in depts:
+            depts.append(key)
+        return key
+
+    def uni(rec):
+        """(index in the list of schools, partner code) of a placement."""
+        if not rec['uni']:
+            return -1, ''
+        s = exchange_school(rec, guide) if prog == 'ex' else erasmus_school(rec, guide)
+        if s:
+            code, name, country = s['code' if prog == 'ex' else 'ec'], s['name'], s['country']
+        else:
+            by_prefix = {i['ec'].split(' ')[0]: i['country'] for i in guide['eras']['inst']}
+            country = COUNTRY_TR.get(rec['ctry'].upper()) or (prog == 'er' and by_prefix.get(rec['code'].split(' ')[0])) or rec['ctry'].title()
+            code, name = '', rec['uni'] if prog == 'ex' else rec['uni'].title()
+        key = (code, '' if code else _words(name, UNI_DROP))
+        if key not in ids:
+            ids[key] = len(plc['unis'])
+            plc['unis'].append(name)
+            plc['ctry'].append(country)
+        return ids[key], code
+
+    for rec in recs:
+        rec = {**rec, 'dept': dept(rec['dept']), 'dbl': dept(rec['dbl'])}
+        school, code = uni(rec)
+        plc['rows'].append([y, rnd, rec['level'], depts.index(rec['dept']), depts.index(rec['dbl']) if rec['dbl'] else -1, rec['pts'],
+                            rec['sem'] if school >= 0 else '', school, code, 0])
+
+
+def announced_counts(text):
+    """(applicants, placed) that the announcement itself mentions, or None."""
+    m = (re.search(r'total of (\d+) applications.*?(\d+) were placed', text)
+         or re.search(r'başvuru yapmış olan (\d+) katılımcıdan (\d+) katılımcı', text))
+    return m and (int(m[1]), int(m[2]))
+
+
+def announcement_body(url):
+    """The text of an announcement (HTML), without the site's menu and the list of other announcements."""
+    page = get_utf8(url)
+    if CONTENT_BOX not in page:
+        raise ValueError('beklenmeyen sayfa')
+    return re.split('Güncel Duyurular|Other Announcements', page[page.index(CONTENT_BOX):])[0]
+
+
+def read_placements(body, url):
+    """Reads the lists linked in an announcement -> (rows, digest of the PDFs). Raises ValueError if they cannot be trusted."""
+    links = [(_clean(txt), urllib.parse.urljoin(url, H.unescape(href)))
+             for href, txt in re.findall(r'<a [^>]*href="([^"]+\.pdf)"[^>]*>(.*?)</a>', body, re.S | re.I)]
+    links = [(txt, href) for txt, href in dict((h, (t, h)) for t, h in links).values()
+             if re.search(r'\.(bogazici|boun)\.edu\.tr$', urllib.parse.urlparse(href).hostname or '')]
+    # "Güncel" lists follow the placement for months (withdrawals, waiting list); the guide shows the placement itself.
+    first = [x for x in links if not re.search('GUNCEL', _fold(urllib.parse.unquote(' '.join(x))))]
+    digest, recs, total = hashlib.sha1(), {}, 0
+    for _, href in (first or links)[:6]:
+        data = get_bytes(urllib.parse.quote(href, safe="%/:=&?~#+!$,;'@()*[]"))
+        rows, n = parse_placement_pdf(data)
+        if n:
+            digest.update(data)
+            total += n
+            for r in rows:
+                recs.setdefault(r['id'], r)
+    recs = list(recs.values())
+    if not recs:
+        raise ValueError('yerleştirme listesi bulunamadı')
+    placed = sum(1 for r in recs if r['uni'])
+    for name, got, want in [('okunan satır', len(recs), total)] + [
+            (name, got, want) for name, got, want in zip(('başvuru', 'yerleşen'), (len(recs), placed), announced_counts(_clean(body)) or ())]:
+        if abs(got - want) > PLC_LOST * want:
+            raise ValueError(f'{name} sayısı tutmuyor ({got}, beklenen {want})')
+    return recs, digest.hexdigest()[:10]
+
+
+def has_placements(guide, prog, year, rnd):
+    plc = guide['plcData'] if prog == 'ex' else guide['eras']['plc']
+    return year in plc['years'] and any(r[:2] == [plc['years'].index(year), rnd] for r in plc['rows'])
+
+
+def add_placements(guide, item, recheck):
+    """The guide with the lists of one results announcement added, or None if there is nothing new in it."""
+    date, title, url = item
+    prog, rnd = placement_result(title)
+    source = guide.get('plcSrc', {})   # {list: its announcement (link, date), digest of its PDFs, number of students}, for lists added here
+    body, year = '', placement_year(title, date)
+    if not year:
+        body = announcement_body(url)
+        year = placement_year(_clean(body), date)
+        if not year:
+            raise ValueError('akademik yıl bulunamadı')
+    key = f'{prog} {year} {rnd}'
+    old = source.get(key)
+    if has_placements(guide, prog, year, rnd) and not (old and recheck and date >= old['d']):   # an older announcement of a list no longer counts
+        return None
+    recs, digest = read_placements(body or announcement_body(url), url)
+    if old and old['sha'] == digest:
+        return None
+    if old and len(recs) < 0.9 * old['n']:
+        raise ValueError(f'liste küçülmüş ({old["n"]} yerine {len(recs)} kayıt)')
+    new = json.loads(json.dumps(guide))   # a list that fails halfway must not leave anything behind
+    merge_placements(new, prog, year, rnd, recs)
+    new['plcSrc'] = {**source, key: {'u': url, 'd': date, 'sha': digest, 'n': len(recs)}}
+    print(f'  yerleştirme: {key}. tur {"yenilendi" if old else "eklendi"} ({len(recs)} başvuru, {sum(1 for r in recs if r["uni"])} yerleşen)',
+          file=sys.stderr)
+    return new
+
+
+def refresh_placements(page, guide_path, news, recheck=False, today=None):
+    """Adds new Exchange and Erasmus placement results to the guide (veri/exchange.html); returns index.html, with the
+    guide's new version number if something was added. A list that is already in the guide is left alone; with recheck (the
+    daily run) the lists added here are compared with the office's PDFs and replaced if the office changed them."""
+    today = today or dt.date.today()
+    recent = sorted(x for x in news if x[0] and 0 <= (today - dt.date.fromisoformat(x[0])).days <= PLC_DAYS and placement_result(x[1]))
+    if not recent:
+        return page
+    try:
+        text = guide_path.read_text(encoding='utf-8')
+        before = guide = json.loads(GUIDE_DATA.search(text)[2])
+    except Exception as e:
+        warn(f'Exchange rehberi okunamadı ({e}); yerleştirmeler eklenmedi')
+        return page
+    for item in recent:
+        try:
+            guide = add_placements(guide, item, recheck) or guide
+        except Exception as e:
+            # GitHub shows the warning of the daily run; the runs in between only log it
+            (warn if recheck else lambda t: print(f'  {t}', file=sys.stderr))(f'yerleştirme listesi eklenemedi: {item[1]} ({e})')
+    if guide is before:
+        return page
+    blob = json.dumps(guide, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    return save_guide(page, GUIDE_DATA.sub(lambda m: m[1] + blob + m[3], text, count=1), guide_path)
 
 
 def watch_refresh(data, today=None):
@@ -2375,7 +2721,7 @@ def main(argv=None):
     ap.add_argument('--syllabus', action='store_true', help='şubelerin syllabus linklerini ve kontenjanlarını tara (yavaş, ~1 saat)')
     ap.add_argument('--notes-all', action='store_true', help="Bounot notlarının hepsini baştan oku (~7 dk)")
     ap.add_argument('--no-notes', action='store_true', help="Bounot'a bakma, eldeki not listesini koru")
-    ap.add_argument('--only-news', action='store_true', help='sadece resmi duyuruları yenile (ders verisine dokunmaz)')
+    ap.add_argument('--only-news', action='store_true', help='sadece resmi duyuruları ve yeni açıklanan Exchange/Erasmus yerleştirmelerini yenile (ders verisine dokunmaz)')
     ap.add_argument('--watch', action='store_true', help='--only-news ile: takipteki (yeni açılan) dönemlerin ders programını ve sınav döneminde final programını da yenile')
     ap.add_argument('--exchange', type=Path, help='yeni Exchange rehberi HTML dosyasını göm (veri çekmeden)')
     ap.add_argument('--test', action='store_true', help='ağsız testleri çalıştır')
@@ -2394,9 +2740,10 @@ def main(argv=None):
         return
     data, _, _ = read_data(page)
     if args.only_news:
-        # every two hours: general announcements + ÇAP/minor/transfer announcements; a new quota PDF is turned into text and then
-        # into a table. With --watch also the schedules of the watched semesters and, around the exams, the exam schedule.
+        # every two hours: general announcements, new Exchange/Erasmus placement results, ÇAP/minor/transfer announcements; a new
+        # quota PDF is turned into text and then into a table. With --watch also the schedules of the watched semesters and, around the exams, the exam schedule.
         news = fetch_news(data.get('news', {}))
+        new_page = refresh_placements(page, path.parent / 'veri' / 'exchange.html', news['items'].get('intl', []))
         apply_ = dict(data.get('apply', {}))
         try:
             an = fetch_apply_news(apply_.get('news', [])) or apply_.get('news', [])
@@ -2408,9 +2755,9 @@ def main(argv=None):
             terms_changed = watch_refresh(data)
             if exams_near(finals):
                 finals = refresh_finals(data.get('terms', {}), finals)
-        if terms_changed or news != data.get('news') or apply_ != data.get('apply') or finals != data.get('finals', {}):
+        if new_page != page or terms_changed or news != data.get('news') or apply_ != data.get('apply') or finals != data.get('finals', {}):
             data['news'], data['apply'], data['finals'] = news, apply_, finals
-            path.write_text(write_data(page, data), encoding='utf-8')
+            path.write_text(write_data(new_page, data), encoding='utf-8')
         print(f'duyurular: {sum(map(len, news["items"].values()))} kayıt; kontenjan tabloları: '
               + ', '.join(f'{k} {len(v["rows"])}' for k, v in apply_.get('quota', {}).items()), file=sys.stderr)
         return
@@ -2517,6 +2864,7 @@ def main(argv=None):
     except Exception as e:
         warn(f'akademik takvim okunamadı ({e}); eski liste korunuyor')
     news = fetch_news(news)
+    page = refresh_placements(page, path.parent / 'veri' / 'exchange.html', news['items'].get('intl', []), recheck=True)
     finals = refresh_finals(fresh, data.get('finals', {}))
 
     reqs = data.get('req', {})
@@ -3013,9 +3361,92 @@ def selftest():
           ' Tuz</p>\n</div>')
     assert parse_dish(dp) == [457, 'Dana Kuşbaşı; Arpa Şehriye; Tuz'], parse_dish(dp)
     assert parse_dish('<h2>Ayran</h2>') == [None, '']
+    selftest_placements()
     assert guess_terms(dt.date(2027, 3, 1)) == ['2026/2027-2', '2026/2027-3']
     assert guess_terms(dt.date(2027, 9, 1)) == ['2027/2028-1', '2027/2028-2']
     print('tüm testler geçti')
+
+
+def selftest_placements():
+    """Exchange and Erasmus placement lists, with made-up students and schools."""
+    from tempfile import TemporaryDirectory
+    from types import SimpleNamespace as NS
+    T = 'Exchange Program Placement Results for Outgoing Students 2028–2029'
+    results = {T: ('ex', 1), 'Second Exchange Placement Results': ('ex', 2), '2027-2028 Erasmus+ Öğrenci Öğrenim Hareketliliği Başvuru Sonuçları': ('er', 1),
+               'Grant Results for 2027-2028 Erasmus+ Student Mobility': None, 'Erasmus+ Öğrenci Staj Hareketliliği Sonuçları': None,
+               'Exchange Program Online Commitment Form Student List': None, 'Call for Online Applications for 2027–2028 Exchange Program': None}
+    assert {t: placement_result(t) for t in results} == results, {t: placement_result(t) for t in results}
+    assert placement_year(T, '2027-12-20') == '2028–29' and placement_year('2026-1-TR01, 2027-2028', '2027-03-01') == '2027–28'
+    assert placement_year(T, '2026-01-01') is None and placement_year('2028-2030', '2028-01-01') is None
+
+    # A long program name runs into the next column; the cells still come out whole because they are drawn one after the other
+    def draw(cells, top, tagged):
+        for n, (x, text) in enumerate(cells):
+            for c in text:
+                yield {'text': c, 'x0': x, 'x1': x + 2, 'top': top, 'size': 4, 'mcid': n if tagged else None}
+                x += 2
+    header = [(0, 0, 0, 0), (30, 0, 0, 0), (50, 0, 0, 0), (70, 0, 0, 0)]
+    lines = [[(1, '2099000001'), (31, 'Bilgisayar Mühendisliği'), (51, 'Güz'), (71, '91,5')], [(1, '2099000002'), (31, 'Tarih'), (71, '80')]]
+    for tagged in (True, False):
+        chars = [c for i, cells in enumerate([[(1, 'Öğrenci No')]] + lines) for c in draw(cells, i * 6, tagged)]
+        assert drawn_rows(NS(pages=[NS(chars=chars)]), header) == [['2099000001', 'Bilgisayar Mühendisliği', 'Güz', '91,5'], ['2099000002', 'Tarih', '', '80']]
+    assert header_columns(['Oğrenci No', 'Birim', 'Fakülte', 'Erasmus Kodu', 'Yerleştiği Kurum', 'Yerleştiği Yer Ülke', 'Tercih Dönem', 'Puan']) == {
+        'id': 0, 'dept': 1, 'fac': 2, 'code': 3, 'uni': 4, 'ctry': 5, 'sem': 6, 'pts': 7}
+    assert header_columns(['Student ID', 'Status', 'Department', 'Faculty', 'Double Major', 'University Points', 'Nominated University', 'Nominated Semester']) == {
+        'id': 0, 'level': 1, 'dept': 2, 'fac': 3, 'dbl': 4, 'pts': 5, 'uni': 6, 'sem': 7}
+    assert header_columns(['Student ID', 'Department']) == {}
+    levels = {('', 'Tarih Pr.', 'Fen Fakültesi'): 'L', ('', 'Tarih (Yl) (Tezli)', ''): 'YL', ('', 'Tarih (Dr)', ''): 'D', ('PHD', 'HISTORY', ''): 'D',
+              ('', 'Çevre Bilimleri', 'Çevre Bilimleri Enstitüsü'): 'YL', ('UNDERGRADUATE', 'HISTORY', ''): 'L'}
+    assert {k: placement_level(dict(zip(('level', 'dept', 'fac'), k))) for k in levels} == levels
+
+    partner = lambda code, name, *inc: {'code': code, 'name': name, 'country': 'Kanada', 'all': False, 'inc': list(inc), 'exc': []}
+    names = {'HISTORY': 'Tarih', 'TARİH P': 'Tarih P', 'MANAGEMENT': 'İşletme', 'LAW PR.': 'Hukuk'}
+    guide = {'rows': [partner('1', 'Kuzey University', 'HISTORY|L'), partner('2', 'Kuzey University', 'MANAGEMENT|L')], 'depts': [{'k': 'HISTORY', 'tr': 'Tarih'}],
+             'plcDepts': names, 'plcData': {'years': ['2027–28'], 'depts': list(names), 'unis': ['Kuzey University'], 'ctry': ['Kanada'], 'rows': [[0, 1, 'L', 0, -1, 90.0, 'G', 0, '1', 0]]},
+             'eras': {'depts': [], 'inst': [{'ec': 'NL DELFT99', 'name': 'Delft', 'country': 'Hollanda'}], 'plc': {'years': ['2026–27'], 'unis': [], 'ctry': [], 'rows': []}}}
+    rec = lambda i, dept, pts, uni='', code='', dbl='', ctry='CANADA': {'id': i, 'dept': dept, 'dbl': dbl, 'level': 'L', 'pts': pts, 'uni': uni, 'code': code, 'sem': 'B', 'ctry': ctry}
+    recs = [rec('a', 'LAW', 70.0), rec('b', 'MANAGEMENT', 95.5, 'University of Kuzey'), rec('c', 'LAW', 80.0, 'Kuzey University', dbl='HISTORY'),
+            rec('d', 'YENİ BÖLÜM', 75.0, 'Güney College', ctry='JAPAN')]
+    g = json.loads(json.dumps(guide))
+    merge_placements(g, 'ex', '2028–29', 1, recs)
+    P = g['plcData']
+    assert (P['years'], P['unis'], P['ctry']) == (['2028–29', '2027–28'], ['Kuzey University', 'Kuzey University', 'Güney College'], ['Kanada', 'Kanada', 'Japonya']), P
+    assert P['rows'] == [[1, 1, 'L', 0, -1, 90.0, 'G', 0, '1', 0], [0, 1, 'L', 3, -1, 70.0, '', -1, '', 0], [0, 1, 'L', 2, -1, 95.5, 'B', 1, '2', 0],
+                         [0, 1, 'L', 3, 0, 80.0, 'B', 0, '1', 0], [0, 1, 'L', 4, -1, 75.0, 'B', 2, '', 0]], P['rows']
+    assert g['plcDepts']['YENİ BÖLÜM'] == 'Yeni Bölüm'
+    merge_placements(g, 'er', '2026–27', 1, [rec('a', 'Tarih Pr. (İngilizce)', 88.0, 'TU DELFT', 'NLDELFT99', ctry='Hollanda')])
+    assert (g['eras']['plc']['rows'], g['eras']['plc']['unis']) == ([[0, 1, 'L', 0, -1, 88.0, 'B', 0, 'NL DELFT99', 0]], ['Delft']), g['eras']['plc']
+
+    # The whole way: a new list is added once, a corrected one replaces it only in the daily run, and a doubtful one is refused
+    body = ('We received a total of 4 applications. Out of 4 students, 3 were placed. <a href="https://files.bogazici.edu.tr/a%20b.pdf">here</a>'
+            '<a href="https://example.com/x.pdf">x</a><a href="https://files.bogazici.edu.tr/2028_guncel.pdf">Güncel liste</a>')
+    lists = {'https://files.bogazici.edu.tr/a%20b.pdf': b'1'}
+    now = {'recs': recs}
+    real = {name: globals()[name] for name in ('get_utf8', 'get_bytes', 'parse_placement_pdf', 'warn')}
+    warned = []
+    news = [['2027-12-20', T, 'https://intl.bogazici.edu.tr/en/announcements/t/1'], ['2027-12-19', 'Erasmus+ Staff Mobility Results', 'https://y']]
+    meta = '<meta name="bi-exchange" content="veri/exchange.html?v=0">'
+    try:
+        globals().update(get_utf8=lambda url: f'<div class="{CONTENT_BOX}">{body}</div>', get_bytes=lambda url: lists[url],
+                         parse_placement_pdf=lambda data: (now['recs'], len(now['recs'])), warn=warned.append)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'exchange.html'
+            path.write_text('<script type="application/json" id="data">' + json.dumps(guide) + '</script>', encoding='utf-8')
+            run = lambda page, **k: refresh_placements(page, path, news, today=dt.date(2027, 12, 21), **k)
+            first = run(meta)
+            stored = json.loads(GUIDE_DATA.search(path.read_text(encoding='utf-8'))[2])
+            assert first != meta and stored['plcData'] == P and stored['plcSrc']['ex 2028–29 1']['n'] == 4, stored
+            assert run(first) == first and run(first, recheck=True) == first
+            lists = {k: b'2' for k in lists}
+            assert run(first) == first
+            second = run(first, recheck=True)
+            assert second != first and not warned, warned
+            news.append(['2027-12-15', T, 'https://intl.bogazici.edu.tr/en/announcements/t/0'])   # an older announcement of the same list
+            assert run(second, recheck=True) == second
+            lists, now['recs'] = {k: b'3' for k in lists}, recs[:2]
+            assert run(second, recheck=True) == second and 'başvuru sayısı tutmuyor (2, beklenen 4)' in warned[0], warned
+    finally:
+        globals().update(real)
 
 
 if __name__ == '__main__':

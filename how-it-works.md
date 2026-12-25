@@ -16,7 +16,7 @@ BOUN Intelligence is a static site on GitHub Pages. There is no backend, no data
 | `veri/dersindex.json` | Every course in the archive and the catalogs: code, name and the last term it was offered (`-1` when it has not been offered since 2019–20 and only appears in a department catalog). The top search and the Courses page search download it on the first keystroke, so courses not offered this year can be found too. |
 | `veri/kota/<YYYY-YYYY-S>.json` | For each current section, which departments may take it according to registration's quota page: department, status and whether it has quota, needs the instructor's consent or is closed. The numbers are not copied; the planner links to the live page for those. The course page uses the same file to list, under each section, the departments it is open to, those that need the instructor's consent and the graduate programs (`quotaBox()`). |
 | `veri/yemek.json` | Cafeteria hours, the daily menus and every dish's calories and ingredients, loaded when the Meals page opens. Versioned by its own hash, `yv`. |
-| `boun_refresh.py` | The scraper, around 3,000 lines. It uses only the standard library, plus `pdfplumber` for PDFs. |
+| `boun_refresh.py` | The scraper, around 3,500 lines. It uses only the standard library, plus `pdfplumber` for PDFs. |
 | `.github/workflows/refresh.yml` | The schedule that runs the scraper and commits its output. |
 
 A few design decisions shape everything else:
@@ -95,9 +95,9 @@ A course page fetches only its department's file, and an instructor page fetches
 
 | Cron | Command | What it adds |
 | --- | --- | --- |
-| `0 4 * * *` | `boun_refresh.py index.html` | The full daily run: schedules, finals, prerequisites, calendar, announcements, shuttles, new Bounot notes and any missing history semesters. |
+| `0 4 * * *` | `boun_refresh.py index.html` | The full daily run: schedules, finals, prerequisites, calendar, announcements, Exchange and Erasmus placement results, shuttles, new Bounot notes and any missing history semesters. |
 | `30 4 * * 1` | `--syllabus --notes-all` (plus `--offices` on the first Monday of the month) | Syllabus links, descriptions, curricula, a rescan of the current semesters' history, a full Bounot rescan and the staff profile office scan. |
-| `20 */2 * * *` | `--only-news --watch` | Announcements, ÇAP/minor/transfer PDFs, the schedules of watched semesters and, from 3 days before the first exam until the last one, the exam schedule. |
+| `20 */2 * * *` | `--only-news --watch` | Announcements, new Exchange and Erasmus placement results, ÇAP/minor/transfer PDFs, the schedules of watched semesters and, from 3 days before the first exam until the last one, the exam schedule. |
 
 Every run starts with `boun_refresh.py --test`, an offline test suite over the parsers, and a failing test stops the run before anything is written. A `concurrency` group keeps runs from overlapping, and `queue: max` lets waiting runs take their turn instead of being cancelled by a newer one. The job times out after 240 minutes: the first Monday run, with the staff profile scan, takes about two hours, and more when registration is slow. A cron value the workflow doesn't recognise stops the run with an error, so editing one can't silently start the wrong scan. The last step stages `index.html` and `veri/` and commits only if `git diff --cached` is not empty. The two-hourly run rewrites the file only when its data actually changed. The daily run always stamps a new build time, so it commits once a day.
 
@@ -110,6 +110,7 @@ Every run starts with `boun_refresh.py --test`, an offline test suite over the p
 - A program page that fails to load keeps its curriculum and descriptions.
 - An announcement source that fails keeps its previous list.
 - A quota PDF is matched by URL, so a PDF that was already parsed is never downloaded again.
+- A placement list is added only as a whole. It is refused if more than 2% of its rows can't be read, or if the number of applicants or placed students differs by more than 2% from what the announcement says. The next run tries again.
 
 **Networking** uses `urllib` with three attempts and linear backoff. A blocked request (HTTP 403 or 429) is not repeated, and the long registration and profile scans stop there. Registration pages are decoded as ISO-8859-9 (Turkish Latin-5). Department pages are fetched with 12 threads, syllabus pages with 8, quota pages with 6, history semesters with 4 and staff profiles with 2. Sources that are rate-sensitive, such as the calendar, announcements, Bounot and the shuttle site, are fetched one by one with a 0.7 to 1.2 second delay between requests.
 
@@ -186,7 +187,15 @@ Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.
 
 **HSS lists.** Registration publishes its HSS course lists as PDFs in the Announcements box of [its login page](https://registration.bogazici.edu.tr/buis/Login.aspx) (the new login screen reads the same box). `fetch_hss()` collects every link in that box whose title mentions HSS, and `parse_hss_pdf()` reads each new PDF once with `pdfplumber`. Every table row is one course, and `hss_code()` takes the first course code in the row's first lines, because 4-letter codes are sometimes written without a space (`FILM302`). The union of all lists is stored in `hss.codes`. The planner's HSS filter uses it.
 
-**Erasmus/Exchange guide.** The guide's data was compiled from the partner-school lists and [BOUN Passport](https://www.bounpassport.com), with QS and THE 2027 ranks added. For specialised schools that are missing from the overall tables, a subject rank is shown instead, such as QS Business & Management for Bocconi. The scraper does not rebuild the guide. `--exchange <file>` embeds a new version, escaping it and adding the theme and height bridge. On the parent page, `applyState()` reads the International Office announcements and shows whether Exchange and Erasmus applications are open, closed or not yet open. It finds the latest "Call for …" or "Applications for …" item for each program and checks it against a known deadline when there is one. A call without a known deadline counts as open for three weeks, then the label sends the student to the announcement.
+**Erasmus/Exchange guide.** The guide's data was compiled from the partner-school lists and [BOUN Passport](https://www.bounpassport.com), with QS and THE 2027 ranks added. For specialised schools that are missing from the overall tables, a subject rank is shown instead, such as QS Business & Management for Bocconi. Apart from the placement results below, the scraper does not rebuild the guide. `--exchange <file>` embeds a new version, escaping it and adding the theme and height bridge. On the parent page, `applyState()` reads the International Office announcements and shows whether Exchange and Erasmus applications are open, closed or not yet open. It finds the latest "Call for …" or "Applications for …" item for each program and checks it against a known deadline when there is one. A call without a known deadline counts as open for three weeks, then the label sends the student to the announcement.
+
+**Exchange and Erasmus placements.** `refresh_placements()` looks for results in the International Office's announcements of the last 60 days. `placement_result()` and `placement_year()` read the program, the round and the academic year from the title; grant, internship and staff results are left out. `read_placements()` downloads the linked PDFs. Exchange has one list for everybody, Erasmus has one for the placed and one for the unplaced students.
+
+- `header_columns()` recognises the columns by their titles, so their order can change from year to year.
+- Long names run over into the next column, so `drawn_rows()` doesn't cut the page at the column edges. It follows the characters in the order in which they were drawn, cell by cell.
+- `merge_placements()` turns departments and schools into the guide's own names. A school with two agreements, such as McGill, gets the one that is open to the student's department or double major. A school that isn't in the partner list is added by its name.
+
+The records go into the guide's own JSON in `veri/exchange.html`, and `plcSrc` there remembers which announcement each list came from. The two-hourly run only adds new lists. The daily run also downloads the lists it added in the last 60 days again and replaces one if the office changed it. Student numbers only tell the rows apart in memory, they are never stored or logged. The partner lists themselves (quotas, conditions) are still updated by hand, and a guide embedded with `--exchange` has to bring the older placements with it.
 
 ## Feature internals
 
@@ -226,7 +235,7 @@ Older transfer data from [adaylar.bogazici.edu.tr](https://adaylar.bogazici.edu.
 
 ## Running it yourself
 
-You need Python 3.8 or newer. Install `pdfplumber` if you want the quota PDFs and syllabus offices. Everything else runs without it.
+You need Python 3.8 or newer. Install `pdfplumber` if you want the quota PDFs, the placement lists and syllabus offices. Everything else runs without it.
 
 ```bash
 python3 boun_refresh.py --test
@@ -240,7 +249,7 @@ The second command updates `index.html` and `veri/` in place and keeps the previ
 
 | Option | Effect |
 | --- | --- |
-| `--only-news` | Only announcements and the ÇAP/minor/transfer data. Course data is left alone. |
+| `--only-news` | Only announcements, new placement results and the ÇAP/minor/transfer data. Course data is left alone. |
 | `--watch` | Together with `--only-news`, also refreshes watched semesters. |
 | `--syllabus` | Also syllabus links, syllabus offices, every section's quota page, descriptions and curricula. Takes about an hour. |
 | `--offices` | Rescans every staff profile for offices. Takes about an hour. |
