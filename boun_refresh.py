@@ -32,6 +32,7 @@ import hashlib
 import html as H
 import io
 import json
+import os
 import random
 import re
 import shutil
@@ -42,6 +43,7 @@ import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
 from unicodedata import combining, normalize
@@ -93,6 +95,62 @@ def get_bytes(url, tries=3):
             if attempt == tries - 1 or blocked(e):
                 raise
             time.sleep(2 * (attempt + 1))
+
+
+# ---------------------------------------------------------------- sources that stay unreadable
+# When a source fails, the old data stays and the run goes on. A source that is broken for good (a page with a new layout, a moved
+# address) would then go unnoticed, so every source of the daily run leaves its result in HEALTH. The failures are kept in the
+# page's data, and one that lasts turns the run red in the end: GitHub sends an e-mail about a red run.
+HEALTH = {}        # source -> why this run could not read it ('' = it was read)
+ALARM_AFTER = 2    # days after the first failure: the third daily run in a row without the source
+ALARM_AGAIN = 7    # days until the next reminder, if the source is still broken
+
+
+def unread(source, why):
+    HEALTH[source] = re.sub(r'\s+', ' ', str(why) or type(why).__name__).strip()[:150]
+
+
+@contextmanager
+def reading(source, kept='eski liste korunuyor', say=None):
+    """One source of a run. If it cannot be read, the run goes on; kept tells the log what stays instead."""
+    try:
+        yield
+        HEALTH.setdefault(source, '')
+    except Exception as e:
+        unread(source, e)
+        text = f'{source} okunamadı ({e}); {kept}'
+        say(text) if say else print(f'  {text}', file=sys.stderr)
+
+
+def filled(x):
+    """x, if there is anything in it. An empty answer from a source that always has something means that its page has changed."""
+    if not x:
+        raise ValueError('boş geldi')
+    return x
+
+
+def broken_sources(old, today=None):
+    """({source: [day of its first failure, reason, day of the last alarm]}, sentences to raise an alarm with). A source that
+    this run did not look at (weekly and monthly scans) keeps its entry."""
+    today = today or dt.date.today()
+    days = lambda since: (today - dt.date.fromisoformat(since)).days
+    out, alarm = {k: v for k, v in old.items() if k not in HEALTH}, []
+    for source, why in HEALTH.items():
+        if not why:
+            continue
+        since, _, told = old.get(source, [today.isoformat(), '', ''])
+        if days(since) >= ALARM_AFTER and (not told or days(told) >= ALARM_AGAIN):
+            told = today.isoformat()
+            alarm.append(f'{source} {days(since) + 1} gündür okunamıyor ({why})')
+        out[source] = [since, why, told]
+    return out, alarm
+
+
+def raise_alarm(alarm):
+    """Hands the alarm to the workflow. Its last step fails with it, after the data of the run has been committed."""
+    if alarm and os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+            f.write(f'alarm={"; ".join(alarm)}\n')
 
 
 BOUNOT = 'https://www.bounot.com/'
@@ -229,6 +287,8 @@ def fetch_finals(rooms, old):
             rows = []
         lists[k] = [r + [final_rooms(r[5], rooms)] for r in rows]
         time.sleep(1)
+    if not term:
+        unread('final programı', 'sayfada dönem yok')
     if not any(lists.values()):
         term = term or old.get('term', '')
     for k, name in (('rows', 'sınav'), ('ex', 'E/mazeret')):
@@ -240,12 +300,10 @@ def fetch_finals(rooms, old):
 
 def refresh_finals(terms, old):
     """The exam schedule matched to the classrooms of these semesters, or the old schedule if it cannot be read."""
-    try:
+    finals = old
+    with reading('final programı', 'eski program korunuyor'):
         finals = fetch_finals(sorted(set().union(*(t['rooms'] for t in terms.values()))), old)
-    except Exception as e:
-        print(f'  final programı okunamadı ({e}); eski program korunuyor', file=sys.stderr)
-        return old
-    print(f'  final programı: {len(finals["rows"])} sınav, {len(finals["ex"])} E/mazeret', file=sys.stderr)
+        print(f'  final programı: {len(finals["rows"])} sınav, {len(finals["ex"])} E/mazeret', file=sys.stderr)
     return finals
 
 
@@ -362,13 +420,9 @@ def fetch_apply_news(prev=(), delay=0.8):
     known = {x[2]: x for x in prev}
     seen, out = set(), []
     for q in ('Çift Ana Dal', 'Yan Dal', 'Yatay Geçiş'):
-        try:
-            items = parse_announcements(get_utf8('https://bogazici.edu.tr/tr/announcements?Keyword=' + urllib.parse.quote(q)))
-            if not items:
-                raise ValueError('liste boş geldi')
-        except Exception as e:
-            print(f'  "{q}" duyuruları okunamadı ({e}); eldekiler korunuyor', file=sys.stderr)
-            items = [x[:3] for x in prev]
+        items = [x[:3] for x in prev]
+        with reading(f'"{q}" duyuruları', 'eldekiler korunuyor'):
+            items = filled(parse_announcements(get_utf8('https://bogazici.edu.tr/tr/announcements?Keyword=' + urllib.parse.quote(q))))
         time.sleep(delay)
         for d, t, u in items:
             if u in seen or not re.search(r'(?i)çift ana dal|çap|yan dal|yatay geçiş', t):
@@ -528,7 +582,9 @@ def fetch_hss(prev=None):
     prev = prev or {}
     page = get_utf8(BUIS_LOGIN)
     a = page.find('id="duyhaber"')
-    body = page[a:page.find('</ul>', a)] if a >= 0 else ''
+    if a < 0:
+        raise ValueError('duyuru kutusu yok')
+    body = page[a:page.find('</ul>', a)]
     links = []
     for href, txt in re.findall(r"<a[^>]*href=['\"]([^'\"]+)['\"][^>]*>(.*?)</a>", body, re.S):
         title = _clean(txt)
@@ -544,6 +600,7 @@ def fetch_hss(prev=None):
             codes = sorted(parse_hss_pdf(get_bytes(url)))
         except Exception as e:
             print(f'  HSS PDF okunamadı ({e})', file=sys.stderr)
+            unread('HSS listesi', e)
             codes = []
         if codes:
             files[url] = [title, codes]
@@ -582,10 +639,12 @@ def fetch_quotas(news, prev=None):
                 got, rows = parse_quota_pdf(get_bytes(src[3]))
             except Exception as e:
                 print(f'  {kind} PDF okunamadı ({e})', file=sys.stderr)
+                unread('kontenjan tabloları', e)
                 continue
             if rows and got == kind:
                 out[kind] = {'src': src, 'rows': rows}
                 break
+            unread('kontenjan tabloları', f'{kind} PDF\'inde beklenen tablo yok')
         else:
             if old:
                 out[kind] = old
@@ -798,6 +857,8 @@ def fetch_descriptions(old, delay=0.6):
                 print(f'  ders açıklamaları: {kind} programı {i} okunamadı ({e})', file=sys.stderr)
                 failed = True
     if failed:
+        if not out:
+            unread('ders açıklamaları', 'hiçbir program sayfası okunamadı')
         add(old)
     return out
 
@@ -958,10 +1019,13 @@ def update_history(vdir, data, rescan=(), descs=False):
     # in the syllabus archive.
     want = [f'{y}/{y + 1}-{s}' for y in range(HIST_FROM, int(last[:4]) + 1) for s in (1, 2, 3) if f'{y}/{y + 1}-{s}' <= last]
     todo = [t for t in want if t not in terms or t in rescan]
+    if todo:
+        HEALTH.setdefault('geçmiş dönem taraması', '')
     for t in todo:
         got = scan_history_term(t)
         if got is None:
             print(f'  ders geçmişi: {t} okunamadı, eski hâli korunuyor', file=sys.stderr)
+            unread('geçmiş dönem taraması', f'{t} okunamadı')
             continue
         per = defaultdict(list)
         for code, (name, ins) in got.items():
@@ -976,11 +1040,9 @@ def update_history(vdir, data, rescan=(), descs=False):
         terms[t] = dict(per)
         print(f'  ders geçmişi: {t} {len(per)} ders', file=sys.stderr)
     if descs or not desc:
-        try:
-            desc = fetch_descriptions(desc) or desc
+        with reading('ders açıklamaları', 'eskileri korunuyor'):
+            desc = filled(fetch_descriptions(desc))
             print(f'  ders açıklamaları: {len(desc)}', file=sys.stderr)
-        except Exception as e:
-            print(f'  ders açıklamaları okunamadı ({e})', file=sys.stderr)
     current = {p for t in data.get('terms', {}).values() for p in t.get('people', [])}
     return write_history(vdir, terms, titles, desc, current, syl)
 
@@ -1080,6 +1142,8 @@ def fetch_curricula(old, delay=0.6):
         for name, sems in progs:
             if name and sems:
                 out[name] = sems
+    if failed and not out:
+        unread('müfredat', 'hiçbir program sayfası okunamadı')
     return {**old, **out} if failed else out
 
 
@@ -1154,11 +1218,9 @@ def fetch_yemek(vdir, today=None):
     f = Path(vdir) / 'yemek.json'
     old = json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
     today = today or dt.date.today()
-    try:
+    hours = old.get('hours', {})
+    with reading('yemek saatleri', 'eskileri korunuyor'):
         hours = parse_meal_hours(get_utf8(YEMEK_HOURS))
-    except Exception as e:
-        print(f'  yemek saatleri okunamadı ({e}); eskileri korunuyor', file=sys.stderr)
-        hours = old.get('hours', {})
     days = {d: v for d, v in old.get('days', {}).items() if d >= (today - dt.timedelta(days=1)).isoformat()}
     dishes = dict(old.get('dish', {}))
     names = {}
@@ -1166,6 +1228,8 @@ def fetch_yemek(vdir, today=None):
     for mo in (first, (first + dt.timedelta(days=32)).replace(day=1)):
         last = ((mo + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1))
         rows = json.loads(get_utf8(f'{YEMEK}json_calendar?type=3&date={mo.isoformat()}&last_date={last.isoformat()}') or '[]')
+        if rows and not any(x.get('start_date') for x in rows):
+            raise ValueError('menüde tarih yok')
         got = {}
         for x in rows:
             d = (x.get('start_date') or '')[:10]
@@ -1238,7 +1302,7 @@ def fetch_calendar(old, delay=0.8):
     sm = get_utf8(TAKVIM + 'tr/site/events')
     if '</urlset>' not in sm:
         raise ValueError('yarım ya da başka bir sayfa geldi')
-    out = {}
+    out, fresh = {}, 0
     for u, i in re.findall(r'<loc>\s*(https://akademiktakvim\.bogazici\.edu\.tr/[^<\s]+/(\d+))\s*</loc>', sm):
         try:
             ev = parse_event(get_utf8(u))
@@ -1247,10 +1311,12 @@ def fetch_calendar(old, delay=0.8):
                 raise
             ev = None
         if ev:
-            out[i] = ev + [u.split('bogazici.edu.tr/', 1)[1]]
+            out[i], fresh = ev + [u.split('bogazici.edu.tr/', 1)[1]], fresh + 1
         elif i in old:
             out[i] = old[i]
         time.sleep(delay)
+    if out and not fresh:
+        raise ValueError('hiçbir etkinlik sayfası okunamadı')
     # The calendar site removes an event the day after it ends. Ended events are kept, for the past months in the calendar and because
     # the site works out from the last day of classes and the finals whether classes are in session.
     today = dt.date.today().isoformat()
@@ -1282,7 +1348,7 @@ def fetch_news(old, delay=0.7, today=None):
     for key, name, url in NEWS_SOURCES:
         prev = old.get('items', {}).get(key, [])
         known = {x[2] for x in prev}
-        got, seen, reached = [], set(), False
+        got, seen, reached, why = [], set(), False, 'liste boş geldi'
         try:
             for n in range(1, NEWS_MAX_PAGES + 1):
                 page = parse_announcements(get_utf8(url if n == 1 else f'{url}?page={n}'))
@@ -1299,10 +1365,14 @@ def fetch_news(old, delay=0.7, today=None):
                     break
                 if deep.get(key) and n >= 2 and any(x[2] in known for x in new):
                     break              # its history is already stored; the new announcements have been reached
-        except Exception:
-            if not got:
-                items[key] = prev
-                continue
+        except Exception as e:
+            why = e
+        if not got:
+            print(f'  {name} duyuruları okunamadı ({why}); eski liste korunuyor', file=sys.stderr)
+            unread(f'{name} duyuruları', why)
+            items[key] = prev
+            continue
+        HEALTH[f'{name} duyuruları'] = ''
         if reached:
             deep[key] = True
         merged = got + [x for x in prev if x[2] not in seen]
@@ -1606,6 +1676,7 @@ def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6
         res = dict(ex.map(one, random.sample(todo, len(todo))))
     if stop:
         print(f'  kontenjan taraması durdu ({stop[0]})', file=sys.stderr)
+        unread('bölüm kontenjanları', stop[0])
     oldn = (old or {}).get('d', [])
     olds = {c: [[oldn[i] if i >= 0 else 'ALL', st, k] for i, st, k in rows] for c, rows in (old or {}).get('s', {}).items()}
     got = {}
@@ -1646,7 +1717,9 @@ def update_dept_quotas(vdir, fresh, full=(), budget=20 * 60):
             q, failed, gone, later = fetch_dept_quotas(k, codes, todo, old, deadline)
         except Exception as e:
             print(f'  {k}: bölüm kontenjanları okunamadı ({e}); eski dosya korunuyor', file=sys.stderr)
+            unread('bölüm kontenjanları', e)
             continue
+        HEALTH.setdefault('bölüm kontenjanları', '')
         if q['s']:   # with no data at all (not published yet), no file is written: the next run tries again
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
@@ -1683,8 +1756,10 @@ def fetch_syllabi(term, codes, budget=30 * 60):
         return code, link
     with ThreadPoolExecutor(8) as ex:
         res = dict(ex.map(one, random.sample(codes, len(codes))))
+    HEALTH.setdefault('syllabus linkleri', '')
     if stop:
         print(f'  syllabus taraması durdu ({stop[0]})', file=sys.stderr)
+        unread('syllabus linkleri', stop[0])
     vals = list(res.values())
     return {c: u for c, u in res.items() if u not in (None, 'later')}, vals.count(None), vals.count('later')
 
@@ -1929,9 +2004,12 @@ def current_terms(data):
     alone would drop a full semester from the site, it is only used when there is no semester at all (the first run)."""
     for url in BUIS:
         try:
-            return buis_terms(url)
+            terms = buis_terms(url)
+            HEALTH['BUIS dönem listesi'] = ''   # one of the two addresses is enough
+            return terms
         except Exception as e:
             warn(f'BUIS dönem listesi okunamadı ({urllib.parse.urlsplit(url).hostname}: {e})')
+            unread('BUIS dönem listesi', e)
     kept = sorted(data.get('terms', {}))
     if not kept:
         return guess_terms()
@@ -2660,6 +2738,7 @@ def refresh_placements(page, guide_path, news, recheck=False, today=None):
     guide's new version number if something was added. A list that is already in the guide is left alone; with recheck (the
     daily run) the lists added here are compared with the office's PDFs and replaced if the office changed them."""
     today = today or dt.date.today()
+    HEALTH.setdefault('yerleştirme listeleri', '')
     recent = sorted(x for x in news if x[0] and 0 <= (today - dt.date.fromisoformat(x[0])).days <= PLC_DAYS and placement_result(x[1]))
     if not recent:
         return page
@@ -2668,6 +2747,7 @@ def refresh_placements(page, guide_path, news, recheck=False, today=None):
         before = guide = json.loads(GUIDE_DATA.search(text)[2])
     except Exception as e:
         warn(f'Exchange rehberi okunamadı ({e}); yerleştirmeler eklenmedi')
+        unread('yerleştirme listeleri', e)
         return page
     for item in recent:
         try:
@@ -2675,6 +2755,7 @@ def refresh_placements(page, guide_path, news, recheck=False, today=None):
         except Exception as e:
             # GitHub shows the warning of the daily run; the runs in between only log it
             (warn if recheck else lambda t: print(f'  {t}', file=sys.stderr))(f'yerleştirme listesi eklenemedi: {item[1]} ({e})')
+            unread('yerleştirme listeleri', e)
     if guide is before:
         return page
     blob = json.dumps(guide, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
@@ -2761,6 +2842,7 @@ def main(argv=None):
         print(f'duyurular: {sum(map(len, news["items"].values()))} kayıt; kontenjan tabloları: '
               + ', '.join(f'{k} {len(v["rows"])}' for k, v in apply_.get('quota', {}).items()), file=sys.stderr)
         return
+    HEALTH.clear()
     src = data.get('offices_src', {'profiles': {}, 'burehber': {}})
 
     terms = args.term
@@ -2780,9 +2862,11 @@ def main(argv=None):
             # If registration does not answer at that moment (timeout etc.), the whole run should not stop:
             # this semester keeps its old data, and announcements, meals, shuttles etc. are still refreshed.
             warn(f'{t} okunamadı ({e}); eski veri korunuyor')
+            unread('ders programı', f'{t}: {e}')
             if t in old:
                 fresh[t] = old[t]
             continue
+        HEALTH.setdefault('ders programı', '')
         v = fresh[t]
         print(f'  {len(v["rooms"])} derslik, {len(v["people"])} hoca, {len(v["courses"])} şube, {len(v["m"])} ders saati',
               file=sys.stderr)
@@ -2792,6 +2876,7 @@ def main(argv=None):
     for k, v in fresh.items():
         if not v['m'] and old.get(k, {}).get('m'):
             print(f'  {k}: sitede veri yok, eski veri korunuyor', file=sys.stderr)
+            unread('ders programı', f'{k} boş geldi')
             fresh[k] = old[k]
         warn_lost_depts(k, fresh[k], old.get(k, {}))
 
@@ -2827,7 +2912,7 @@ def main(argv=None):
     if args.offices or args.profiles_raw:
         vd = path.parent / 'veri'
         load = lambda name: json.loads((vd / name).read_text(encoding='utf-8')) if (vd / name).exists() else {}
-        try:
+        with reading('hoca profilleri', 'eski ofisler ve linkler korunuyor'):
             past, old_links = set(load('hocalar.json').get('p', ())), load('hocalink.json')
             profs, failed = (json.loads(args.profiles_raw.read_text(encoding='utf-8')), 0) if args.profiles_raw else fetch_profiles()
             if not profs:
@@ -2841,103 +2926,84 @@ def main(argv=None):
             links = {k: keep_unread(old_links.get(k, {}), new, failed) for k, new in links.items()}
             (vd / 'hocalink.json').write_text(json.dumps(links, ensure_ascii=False, separators=(',', ':'), sort_keys=True), encoding='utf-8')
             src['profiles'] = offices
-        except Exception as e:
-            print(f'  hoca profilleri okunamadı ({e}); eski ofisler ve linkler korunuyor', file=sys.stderr)
     if args.burehber:
         src['burehber'] = json.loads(args.burehber.read_text(encoding='utf-8'))
     # "Office:" lines in the syllabi: they fill in the office of instructors who have no profile and no entry in the hand-made
     # list.
     if args.syllabus or watch:
-        try:
+        with reading('syllabus ofisleri'):
             found, read, left = offices_from_syllabi(fresh, syllabus_cache(src))
             src['syllabus'] = {**src.get('syllabus', {}), **found}   # an office read in an earlier semester stays until a newer one is found
             print(f'  syllabus ofisleri: {len(src["syllabus"])} hoca ({read} dosya okundu' + (f', {left} sonraki çalışmaya' if left else '') + ')',
                   file=sys.stderr)
-        except Exception as e:
-            print(f'  syllabus ofisleri okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
     merged = {**src.get('syllabus', {}), **src.get('profiles', {}), **src.get('burehber', {})}
 
     cal, news = data.get('cal', {}), data.get('news', {})
-    try:
-        cal = fetch_calendar(cal) or cal
+    with reading('akademik takvim', say=warn):
+        cal = filled(fetch_calendar(cal))
         print(f'  akademik takvim: {len(cal)} etkinlik', file=sys.stderr)
-    except Exception as e:
-        warn(f'akademik takvim okunamadı ({e}); eski liste korunuyor')
     news = fetch_news(news)
     page = refresh_placements(page, path.parent / 'veri' / 'exchange.html', news['items'].get('intl', []), recheck=True)
     finals = refresh_finals(fresh, data.get('finals', {}))
 
     reqs = data.get('req', {})
-    try:
-        reqs = fetch_requisites() or reqs
+    with reading('ön koşullar'):
+        reqs = filled(fetch_requisites())
         print(f'  ön koşul: {len(reqs)} ders', file=sys.stderr)
-    except Exception as e:
-        print(f'  ön koşullar okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
 
     apply_ = data.get('apply', {})
-    try:
+    with reading('kontenjan tabloları', 'eski veri korunuyor'):
         news_ = fetch_apply_news(apply_.get('news', [])) or apply_.get('news', [])
-        tr_ = fetch_transfer() or apply_.get('transfer', {})
+        tr_ = apply_.get('transfer', {})
+        with reading('yatay geçiş arşivi'):
+            tr_ = filled(fetch_transfer())
         quota = fetch_quotas(news_, apply_.get('quota'))
         apply_ = {'news': news_, 'transfer': tr_, 'quota': quota}
         print(f'  ÇAP/yan dal/yatay: {len(news_)} duyuru, {len(tr_.get("rows", []))} program; PDF tabloları: '
               + ', '.join(f'{k} {len(v["rows"])}' for k, v in quota.items()), file=sys.stderr)
-    except Exception as e:
-        print(f'  ÇAP/yan dal/yatay okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
 
     hss = data.get('hss', {})
-    try:
+    with reading('HSS listesi'):
         hss = fetch_hss(hss)
         print(f'  HSS: {len(hss.get("codes", []))} ders ({len(hss.get("files", {}))} PDF)', file=sys.stderr)
-    except Exception as e:
-        print(f'  HSS listesi okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
 
     curr = data.get('curr', {})
     if args.syllabus or not curr:  # curricula rarely change: refreshed once a week (Monday)
-        try:
-            curr = fetch_curricula(curr) or curr
+        with reading('müfredat'):
+            curr = filled(fetch_curricula(curr))
             print(f'  müfredat: {len(curr)} program', file=sys.stderr)
-        except Exception as e:
-            print(f'  müfredat okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
 
     ring = data.get('ring', [])
-    try:
-        ring = fetch_shuttles() or ring
+    with reading('ring saatleri'):
+        ring = filled(fetch_shuttles())
         print(f'  ring: {len(ring)} güzergâh', file=sys.stderr)
-    except Exception as e:
-        print(f'  ring saatleri okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
 
     yv = data.get('yv', '')
-    try:
+    with reading('yemekhane', 'eski menü korunuyor'):
         yv, nd, nn = fetch_yemek(path.parent / 'veri')
         print(f'  yemekhane: {nd} günlük menü, {nn} yeni yemek, sürüm {yv}', file=sys.stderr)
-    except Exception as e:
-        print(f'  yemekhane okunamadı ({e}); eski menü korunuyor', file=sys.stderr)
 
     past = data.get('past', [])
-    try:
+    with reading('geçmiş dönemler'):
         past = archive_terms(path.parent / 'veri', old, fresh)
-    except Exception as e:
-        print(f'  geçmiş dönemler yazılamadı ({e})', file=sys.stderr)
 
     # Course history and descriptions are in the veri/ folder (not embedded in index.html). Monday: the current semesters are
     # rescanned and the descriptions refreshed; other days: only watched and missing semesters are scanned.
     hv = data.get('hv', '')
-    try:
+    with reading('ders geçmişi dosyaları', 'eskileri korunuyor'):
         hv = update_history(path.parent / 'veri', {'terms': fresh}, rescan=set(fresh) if args.syllabus else watch & set(fresh), descs=args.syllabus)
         hv = hv[0]
         print(f'  ders geçmişi: sürüm {hv}', file=sys.stderr)
-    except Exception as e:
-        print(f'  ders geçmişi güncellenemedi ({e}); eski dosyalar korunuyor', file=sys.stderr)
 
     notes = data.get('notes', {})
     if not args.no_notes:
-        try:
+        with reading('Bounot'):
             notes, new = fetch_notes(notes, full=args.notes_all)
             print(f'  Bounot: {len(notes)} not ({new} yeni/güncel okundu)', file=sys.stderr)
-        except Exception as e:
-            print(f'  Bounot okunamadı ({e}); eski liste korunuyor', file=sys.stderr)
 
+    broken, alarm = broken_sources(data.get('broken', {}))
+    if broken:
+        print('okunamayan kaynaklar: ' + ', '.join(f'{k} ({v[0]} gününden beri)' for k, v in broken.items()), file=sys.stderr)
     data = {
         'v': 2,
         'built': dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).isoformat(timespec='minutes'),
@@ -2962,10 +3028,12 @@ def main(argv=None):
         'yv': yv,  # version of veri/yemek.json (cafeteria hours and menu)
         'hv': hv,  # version of the veri/ files: the browser requests them with ?v=hv, so an old cache does not get mixed in
         'tchg': tchg,  # semester -> the day its data last changed (for watch mode)
+        'broken': broken,  # sources that could not be read lately, see broken_sources()
     }
     shutil.copyfile(path, path.with_suffix(path.suffix + '.bak'))
     path.write_text(write_data(page, data), encoding='utf-8')
     print(f'{path} güncellendi ({len(data["offices"])} ofis). Yedek: {path.name}.bak', file=sys.stderr)
+    raise_alarm(alarm)
 
 
 def selftest():
@@ -3362,6 +3430,7 @@ def selftest():
     assert parse_dish(dp) == [457, 'Dana Kuşbaşı; Arpa Şehriye; Tuz'], parse_dish(dp)
     assert parse_dish('<h2>Ayran</h2>') == [None, '']
     selftest_placements()
+    selftest_alarm()
     assert guess_terms(dt.date(2027, 3, 1)) == ['2026/2027-2', '2026/2027-3']
     assert guess_terms(dt.date(2027, 9, 1)) == ['2027/2028-1', '2027/2028-2']
     print('tüm testler geçti')
@@ -3447,6 +3516,49 @@ def selftest_placements():
             assert run(second, recheck=True) == second and 'başvuru sayısı tutmuyor (2, beklenen 4)' in warned[0], warned
     finally:
         globals().update(real)
+
+
+def selftest_alarm():
+    """A source that stays unreadable raises an alarm on the third day and then once a week, until it can be read again."""
+    from tempfile import TemporaryDirectory
+    said, day, before = [], lambda n: dt.date(2027, 3, 1) + dt.timedelta(days=n), dict(HEALTH)
+
+    def run(n, broken, *failing, skip=()):
+        HEALTH.clear()
+        for source in ('ring', 'takvim', 'profil'):
+            if source not in skip:
+                with reading(source, say=said.append):
+                    filled(source not in failing)
+        return broken_sources(broken, day(n))
+    try:
+        broken, alarms = {}, []
+        for n in range(13):   # the profiles fail on day 0 and are not read again until day 12, the calendar fails for one day
+            broken, alarm = run(n, broken, 'ring', *['takvim'] * (n == 1), *['profil'] * (n in (0, 12)), skip=() if n in (0, 12) else ('profil',))
+            alarms += [(n, a) for a in alarm]
+        assert alarms == [(2, 'ring 3 gündür okunamıyor (boş geldi)'), (9, 'ring 10 gündür okunamıyor (boş geldi)'),
+                          (12, 'profil 13 gündür okunamıyor (boş geldi)')], alarms
+        assert broken == {'ring': ['2027-03-01', 'boş geldi', '2027-03-10'], 'profil': ['2027-03-01', 'boş geldi', '2027-03-13']}, broken
+        assert run(13, broken) == ({}, []) and said[0] == 'ring okunamadı (boş geldi); eski liste korunuyor', said
+        HEALTH.clear()
+        unread('a', ValueError('iki\nsatır'))
+        with reading('a'):   # a part of the source that works does not hide the part that failed
+            pass
+        assert HEALTH == {'a': 'iki satır'}
+    finally:
+        HEALTH.clear()
+        HEALTH.update(before)
+    old = os.environ.get('GITHUB_OUTPUT')
+    try:
+        with TemporaryDirectory() as tmp:
+            os.environ['GITHUB_OUTPUT'] = str(Path(tmp) / 'out')
+            raise_alarm([])
+            assert not (Path(tmp) / 'out').exists()
+            raise_alarm(['a 3 gündür okunamıyor (x)', 'b'])
+            assert (Path(tmp) / 'out').read_text(encoding='utf-8') == 'alarm=a 3 gündür okunamıyor (x); b\n'
+    finally:
+        del os.environ['GITHUB_OUTPUT']
+        if old is not None:
+            os.environ['GITHUB_OUTPUT'] = old
 
 
 if __name__ == '__main__':

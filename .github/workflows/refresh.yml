@@ -31,6 +31,7 @@ jobs:
       - name: Testler
         run: python3 boun_refresh.py --test
       - name: Veriyi yenile
+        id: yenile
         run: |
           # Saatler yukarıdaki cron satırlarıyla birebir aynı olmalı. Tanınmayan saat hata verir ki yanlış tarama sessizce çalışmasın.
           case "${{ github.event.schedule }}" in
@@ -56,3 +57,12 @@ jobs:
           git diff --cached --quiet || git commit -m "BOUN Intelligence"
           # Bu arada başka biri push ettiyse onun üstüne al ve tekrar dene.
           git push || { git pull --rebase --quiet origin main && git push; }
+      # Bir kaynak 3 gündür okunamıyorsa çalışma burada kırmızıya düşer, GitHub da mail atar (sonra haftada bir).
+      # En sonda duruyor: okunabilen veriler yukarıda kaydedilmiş olur.
+      - name: Uzun süredir okunamayan kaynak varsa haber ver
+        if: steps.yenile.outputs.alarm != ''
+        env:
+          ALARM: ${{ steps.yenile.outputs.alarm }}
+        run: |
+          echo "::error::$ALARM"
+          exit 1
