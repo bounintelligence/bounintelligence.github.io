@@ -2676,17 +2676,20 @@ function roomNow(m, room) {
 }
 // Are classes in session? Worked out from the academic calendar: "Derslerin başlaması" (classes begin) -> classes are on;
 // the day after "Derslerin son günü" (last day of classes) and the start of "Yarıyıl sonu sınavları" (final exams) ->
-// classes are over; "(Tatil)" (holiday) days -> no classes. The latest boundary before the date decides.
+// classes are over; the day after the last exams (E/mazeret, in summer school the finals) -> the break between two semesters;
+// "(Tatil)" (holiday) days -> no classes. The latest boundary before the date decides.
 // Only boundaries of the semester on that date count, and without any, classes count as on. Rows specific to YADYOK are left out.
 function classesOn(date) {
   const evs = Object.values(DATA.cal ?? {});
   const hol = evs.find(([t, a, b]) => /\(tatil\)/i.test(t) && a <= date && date <= (b || a));
   if (hol) return { on: false, why: hol[0].replace(/\s*\(tatil\)/i, '') + ' tatili' };
-  const bounds = evs.flatMap(([t, a]) => {
+  const bounds = evs.flatMap(([t, a, b]) => {
     if (/^yadyok/i.test(t)) return [];
     if (/derslerin(in)? başlaması/i.test(t)) return [[a, true, t]];
     if (/derslerin(in)? son günü/i.test(t)) return [[isoAdd(a, 1), false, 'dersler bitti']];
-    if (/(yarıyıl|dönem) sonu sınavları/i.test(t)) return [[a, false, 'final dönemi, dersler bitti']];
+    const exams = [a, false, 'final dönemi, dersler bitti'];
+    if (/mazeret sınavları|^yaz .*dönem sonu sınavları/i.test(t)) return [exams, [isoAdd(b || a, 1), false, 'dönem arası']];
+    if (/(yarıyıl|dönem) sonu sınavları/i.test(t)) return [exams];
     return [];
   }).filter(x => x[0] >= termFrom(termOn(date)) && x[0] <= date).sort((x, y) => x[0].localeCompare(y[0]));
   const last = bounds.at(-1);

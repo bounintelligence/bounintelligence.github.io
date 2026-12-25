@@ -236,6 +236,27 @@ def fetch_finals(rooms, old):
     return {'term': term, **lists}
 
 
+def refresh_finals(terms, old):
+    """The exam schedule matched to the classrooms of these semesters, or the old schedule if it cannot be read."""
+    try:
+        finals = fetch_finals(sorted(set().union(*(t['rooms'] for t in terms.values()))), old)
+    except Exception as e:
+        print(f'  final programı okunamadı ({e}); eski program korunuyor', file=sys.stderr)
+        return old
+    print(f'  final programı: {len(finals["rows"])} sınav, {len(finals["ex"])} E/mazeret', file=sys.stderr)
+    return finals
+
+
+FINALS_SOON = 3   # days before the first exam
+
+
+def exams_near(finals, today=None):
+    """Are the exams in the schedule about to start or in progress? Their hours and rooms can still change on the same day."""
+    today = today or dt.date.today()
+    days = [r[0] for k in ('rows', 'ex') for r in finals.get(k, [])]
+    return bool(days) and min(days) <= (today + dt.timedelta(FINALS_SOON)).isoformat() and today.isoformat() <= max(days)
+
+
 REQS = 'https://registration.bogazici.edu.tr/scripts/prerequisitecheck.asp'
 
 
@@ -2355,7 +2376,7 @@ def main(argv=None):
     ap.add_argument('--notes-all', action='store_true', help="Bounot notlarının hepsini baştan oku (~7 dk)")
     ap.add_argument('--no-notes', action='store_true', help="Bounot'a bakma, eldeki not listesini koru")
     ap.add_argument('--only-news', action='store_true', help='sadece resmi duyuruları yenile (ders verisine dokunmaz)')
-    ap.add_argument('--watch', action='store_true', help='--only-news ile: takipteki (yeni açılan) dönemlerin ders programını da yenile')
+    ap.add_argument('--watch', action='store_true', help='--only-news ile: takipteki (yeni açılan) dönemlerin ders programını ve sınav döneminde final programını da yenile')
     ap.add_argument('--exchange', type=Path, help='yeni Exchange rehberi HTML dosyasını göm (veri çekmeden)')
     ap.add_argument('--test', action='store_true', help='ağsız testleri çalıştır')
     args = ap.parse_args(argv)
@@ -2374,7 +2395,7 @@ def main(argv=None):
     data, _, _ = read_data(page)
     if args.only_news:
         # every two hours: general announcements + ÇAP/minor/transfer announcements; a new quota PDF is turned into text and then
-        # into a table
+        # into a table. With --watch also the schedules of the watched semesters and, around the exams, the exam schedule.
         news = fetch_news(data.get('news', {}))
         apply_ = dict(data.get('apply', {}))
         try:
@@ -2382,11 +2403,13 @@ def main(argv=None):
             apply_.update(news=an, quota=fetch_quotas(an, apply_.get('quota')))
         except Exception as e:
             print(f'  ÇAP/yan dal/yatay okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
-        terms_changed = False
+        terms_changed, finals = False, data.get('finals', {})
         if args.watch:
             terms_changed = watch_refresh(data)
-        if terms_changed or news != data.get('news') or apply_ != data.get('apply'):
-            data['news'], data['apply'] = news, apply_
+            if exams_near(finals):
+                finals = refresh_finals(data.get('terms', {}), finals)
+        if terms_changed or news != data.get('news') or apply_ != data.get('apply') or finals != data.get('finals', {}):
+            data['news'], data['apply'], data['finals'] = news, apply_, finals
             path.write_text(write_data(page, data), encoding='utf-8')
         print(f'duyurular: {sum(map(len, news["items"].values()))} kayıt; kontenjan tabloları: '
               + ', '.join(f'{k} {len(v["rows"])}' for k, v in apply_.get('quota', {}).items()), file=sys.stderr)
@@ -2494,12 +2517,7 @@ def main(argv=None):
     except Exception as e:
         warn(f'akademik takvim okunamadı ({e}); eski liste korunuyor')
     news = fetch_news(news)
-    finals = data.get('finals', {})
-    try:
-        finals = fetch_finals(sorted(set().union(*(v['rooms'] for v in fresh.values()))), finals)
-        print(f'  final programı: {len(finals.get("rows", []))} sınav, {len(finals.get("ex", []))} E/mazeret', file=sys.stderr)
-    except Exception as e:
-        print(f'  final programı okunamadı ({e}); eski program korunuyor', file=sys.stderr)
+    finals = refresh_finals(fresh, data.get('finals', {}))
 
     reqs = data.get('req', {})
     try:
@@ -2823,6 +2841,8 @@ def selftest():
         assert fetch_curricula({'Fizik': [1]}) == {'Fizik': [1]}
         globals()['get_utf8'] = lambda url: '<small>2026/2027-2</small></html>'   # a new semester started: the old list is dropped
         assert fetch_finals([], finals) == {'term': '2026/2027-2', 'rows': [], 'ex': []}
+        globals()['get_utf8'] = lambda url: 'yarım'   # half a page: the old schedule stays
+        assert refresh_finals({}, finals) == finals
         # Bounot: a note whose page is broken stays, a note that left the sitemap drops out.
         globals()['get_utf8'] = lambda url: '<loc>https://www.bounot.com/note/1/a</loc>' if url.endswith('.xml') else other
         assert fetch_notes({'note/1/a': ['A'], 'note/2/b': ['B']}, full=True) == ({'note/1/a': ['A']}, 0)
@@ -2956,6 +2976,8 @@ def selftest():
     assert parse_finals(fp) == ('2026/2027-1', [['2026-12-12', '09:00', '12:00', 'EC 101', 'AKIN (357)', 'TÜM NEW HALL'],
                                                 ['2026-12-12', '09:00', '12:00', 'CMPE400', 'ALAGÖZ (20)', 'BMA5']]), parse_finals(fp)
     rs = ['BM A5', 'EF 106', 'EF 116', 'EF 206', 'KP 1', 'M 1170', 'M 1171', 'NH 101', 'NH 102', 'İB 102']
+    exams = {'rows': [['2026-12-12'], ['2026-12-22']], 'ex': [['2026-12-25']]}   # read every two hours from 3 days before until the last exam
+    assert [exams_near(exams, dt.date(2026, 12, d)) for d in (8, 9, 23, 25, 26)] == [False, True, True, True, False] and not exams_near({})
     assert final_rooms('EF106,116,206', rs) == ['EF 106', 'EF 116', 'EF 206'] and final_rooms('M1170,1171', rs) == ['M 1170', 'M 1171']
     assert final_rooms('TÜM NEW HALL', rs) == ['NH 101', 'NH 102'] and final_rooms('BMA5', rs) == ['BM A5'] and final_rooms('KP01', rs) == ['KP 1']
     assert final_rooms('İB102', rs) == ['İB 102'] and final_rooms('', rs) == []
