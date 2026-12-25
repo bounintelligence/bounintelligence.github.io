@@ -2718,10 +2718,11 @@ def add_placements(guide, item, recheck):
             raise ValueError('akademik yıl bulunamadı')
     key = f'{prog} {year} {rnd}'
     old = source.get(key)
-    if has_placements(guide, prog, year, rnd) and not (old and recheck and date >= old['d']):   # an older announcement of a list no longer counts
+    have = has_placements(guide, prog, year, rnd)
+    if have and not (old and recheck and date >= old['d']):   # an older announcement of a list no longer counts
         return None
     recs, digest = read_placements(body or announcement_body(url), url)
-    if old and old['sha'] == digest:
+    if have and old and old['sha'] == digest:
         return None
     if old and len(recs) < 0.9 * old['n']:
         raise ValueError(f'liste küçülmüş ({old["n"]} yerine {len(recs)} kayıt)')
