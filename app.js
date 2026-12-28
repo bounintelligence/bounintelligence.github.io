@@ -2833,7 +2833,9 @@ function gpaRun(sems, edits) {
   });
   return { per: out, best };
 }
-const f2 = x => x == null ? '—' : (Math.round(x * 100) / 100).toFixed(2);
+// SPA and GPA with three decimals, like registration; short: a number somebody typed (3.8 -> 3.80, 3.785 stays)
+const f3 = x => x == null ? '—' : (Math.round(x * 1000) / 1000).toFixed(3);
+const short3 = x => f3(x).replace(/0$/, '');
 // Reading a screenshot: Tesseract.js is loaded only when needed and reads the image in the browser (the image is not sent
 // anywhere).
 let tessLoad = null;
@@ -3045,10 +3047,10 @@ function renderGpa(view) {
       : x >= 3 ? h('span', { class: 'pill', title: 'Mezuniyette GPA 3.00–3.49 onur (normal sürede, disiplin cezası almadan)' }, 'Onur düzeyi') : null;
     add(out,
       transcript.length ? h('div', { class: 'stats' },
-        sems.length ? [h('div', null, h('b', null, f2(last.gpa)), h('span', null, 'genel GPA')),
+        sems.length ? [h('div', null, h('b', null, f3(last.gpa)), h('span', null, 'genel GPA')),
           h('div', null, h('b', null, last.totalC), h('span', null, 'GPA kredisi')),
           h('div', null, h('b', null, sems.length), h('span', null, inProgress ? 'biten dönem' : 'dönem'))] : null,
-        endGpa != null ? h('div', null, h('b', null, f2(endGpa)), h('span', null, st.future.length > 1 ? 'planın sonunda' : 'bu dönemle')) : null) : null,
+        endGpa != null ? h('div', null, h('b', null, f3(endGpa)), h('span', null, st.future.length > 1 ? 'planın sonunda' : 'bu dönemle')) : null) : null,
       // ---- This semester and the ones after it
       h('h2', { class: 'sec' }, 'Bu dönem ve sonrası', h('small', null, inProgress ? 'girilen notlar ve beklediklerin' : 'alacağın dersler ve beklediğin notlar')),
       currBox(),
@@ -3079,9 +3081,9 @@ function renderGpa(view) {
             fi === 0 ? h('button', { class: 'btn small', type: 'button', onclick: () => pullPlan(fs) }, 'Planımdaki dersleri getir') : null,
             fs.rows.length ? h('button', { class: 'btn small', type: 'button', onclick: clear, title: 'Eklediğin dersleri ve seçtiğin notları siler, transkriptteki dersler kalır' }, 'Temizle') : null),
           r.credits ? h('div', { class: 'gres' },
-            h('div', null, h('span', { class: 'muted' }, 'Dönem ortalaması'), h('b', null, f2(r.spa))),
-            h('div', null, h('span', { class: 'muted' }, 'Dönem sonunda GPA'), h('b', null, f2(r.gpa)), honor(r.gpa),
-              (fi ? plan[fi - 1]?.gpa : last?.gpa) != null && r.gpa != null ? (d => h('span', { class: d >= 0 ? 'gup' : 'gdown' }, `${d >= 0 ? '+' : ''}${f2(d)}`))(r.gpa - (fi ? plan[fi - 1].gpa : last.gpa)) : null),
+            h('div', null, h('span', { class: 'muted' }, 'Dönem ortalaması'), h('b', null, f3(r.spa))),
+            h('div', null, h('span', { class: 'muted' }, 'Dönem sonunda GPA'), h('b', null, f3(r.gpa)), honor(r.gpa),
+              (fi ? plan[fi - 1]?.gpa : last?.gpa) != null && r.gpa != null ? (d => h('span', { class: d >= 0 ? 'gup' : 'gdown' }, `${d >= 0 ? '+' : ''}${f3(d)}`))(r.gpa - (fi ? plan[fi - 1].gpa : last.gpa)) : null),
             waiting ? h('div', { class: 'muted gwait' }, `Notu seçilmeyen ${waiting} ders hesaba girmiyor.`) : null) : null);
       }),
       h('button', { class: 'gaddsem', type: 'button', onclick: () => { st.future.push({ rows: [] }); save(); draw(); } }, '+ Sonraki dönemi ekle'),
@@ -3089,15 +3091,15 @@ function renderGpa(view) {
         const tin = h('input', { class: 'input gcr', type: 'number', min: 0, max: 4, step: 0.01, value: st.target, placeholder: '3.00', onchange: e => { st.target = e.target.value; save(); draw(); } });
         const T = +st.target; const span = st.future.filter(f => f.rows.length).length > 1 ? 'planladığın dönemlerde' : nowGraded.size ? 'notu girilmeyen derslerde' : 'bu dönem';
         let msg = 'Bir hedef GPA yaz.';
-        if (T > 0) { const need = (T * (Cb + Cs) - Pb) / Cs; msg = need > 4 ? `Bu derslerle ${f2(T)} olmuyor (gereken ${f2(need)} > 4.00).` : need <= 0 ? `${span[0].toUpperCase() + span.slice(1)} ne alırsan al ${f2(T)} üstünde kalıyorsun.` : `GPA ${f2(T)} için ${span} en az ${f2(need)} ortalama gerekiyor.`; }
+        if (T > 0) { const need = Math.ceil((T * (Cb + Cs) - Pb) / Cs * 1000 - 1e-6) / 1000; msg = need > 4 ? `Bu derslerle ${short3(T)} olmuyor (gereken ${f3(need)} > 4.00).` : need <= 0 ? `${span[0].toUpperCase() + span.slice(1)} ne alırsan al ${short3(T)} üstünde kalıyorsun.` : `GPA ${short3(T)} için ${span} en az ${f3(need)} ortalama gerekiyor.`; }
         return h('article', { class: 'card gtarget' }, h('span', { class: 'muted' }, 'Hedef GPA'), tin, h('span', null, msg));
       })() : null,
       // ---- Semesters
       sems.length ? [h('h2', { class: 'sec' }, 'Dönemler', h('small', null, 'notu değiştirip "ya şöyle olsaydı" diye bakabilirsin')),
         ...[...sems].map((sm, i) => [sm, run.per[i], i]).reverse().map(([sm, r, i]) => h('article', { class: 'card gsem' },
           h('div', { class: 'gsh' }, h('b', null, sm.term || 'Son dönem (başlığı kopyalanmamış)'),
-            h('span', null, `SPA ${f2(r.spa)} · GPA ${f2(r.gpa)}`), honor(r.gpa),
-            sm.gpa != null && r.gpa != null && !editedUpTo(i) ? h('span', { class: Math.abs(sm.gpa - r.gpa) < 0.006 ? 'gok' : 'gwarn', title: 'OBİKAS\'taki GPA ile karşılaştırma' }, Math.abs(sm.gpa - r.gpa) < 0.006 ? 'OBİKAS ile aynı' : `OBİKAS: ${f2(sm.gpa)}`) : null),
+            h('span', null, `SPA ${f3(r.spa)} · GPA ${f3(r.gpa)}`), honor(r.gpa),
+            sm.gpa != null && r.gpa != null && !editedUpTo(i) ? h('span', { class: Math.abs(sm.gpa - r.gpa) < 0.006 ? 'gok' : 'gwarn', title: 'OBİKAS\'taki GPA ile karşılaştırma' }, Math.abs(sm.gpa - r.gpa) < 0.006 ? 'OBİKAS ile aynı' : `OBİKAS: ${short3(sm.gpa)}`) : null),
           h('div', { class: 'grows' }, sm.rows.map(row => {
             const key = `${sm.term}|${row.code}`, g = st.edits[key] ?? row.grade;
             const later = sems.slice(i + 1).some(s2 => s2.rows.some(x => x.code === row.code && (st.edits[`${s2.term}|${x.code}`] ?? x.grade) in GP));
