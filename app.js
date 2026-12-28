@@ -2778,6 +2778,7 @@ const GPA_PLAIN_ROW_RE = new RegExp(String.raw`^(${GPA_CODE})\s*\.?\s*\d{1,2}\s+
 // "math102 .02" -> "MATH 102", empty if the text is not a course code
 const gpaCode = text => { const code = text.replace(/\s*\.\d+\s*$/, '').trim().toUpperCase(); return GPA_CODE_RE.test(code) ? code.replace(/\s*(\w{3})$/, ' $1') : ''; };
 const numTR = x => x == null ? null : +String(x).replace(',', '.');
+const pendingGrade = g => !g || g === '-';   // the grade column is still empty
 function parseTranscript(txt) {
   const sems = []; let cur = null;
   const newSem = term => { cur = { term, gpa: null, spa: null, rows: [] }; sems.push(cur); };
@@ -2799,9 +2800,21 @@ function parseTranscript(txt) {
     if (!cur) newSem('');
     cur.rows.push({ code: gpaCode(code), name, grade: (grade || '').toUpperCase(), credit: numTR(credit) || 0, rep });
   }
+  // One record per semester, even if a new transcript was pasted next to the old one: a course with a grade wins over one
+  // without, and a semester that is over (OBİKAS wrote its GPA) wins over an earlier copy of it.
+  const byTerm = new Map();
+  for (const sm of sems.filter(x => x.rows.length).sort((a, b) => (a.gpa != null) - (b.gpa != null))) {
+    const seen = byTerm.get(sm.term);
+    if (!seen) { byTerm.set(sm.term, sm); continue; }
+    seen.gpa = sm.gpa ?? seen.gpa; seen.spa = sm.spa ?? seen.spa;
+    for (const r of sm.rows) {
+      const i = seen.rows.findIndex(x => x.code === r.code);
+      if (i < 0) seen.rows.push(r); else if (!pendingGrade(r.grade)) seen.rows[i] = r;
+    }
+  }
   // OBİKAS shows the newest semester at the top; a group whose header was not copied counts as the newest semester. Sort oldest
   // to newest for the calculation.
-  return sems.filter(x => x.rows.length).sort((a, b) => (a.term || '9999') .localeCompare(b.term || '9999'));
+  return [...byTerm.values()].sort((a, b) => (a.term || '9999') .localeCompare(b.term || '9999'));
 }
 // GPA semester by semester: for a repeated course the last grade counts; courses without a letter grade (P, W, I, T...) stay
 // out of the calculation.
@@ -2852,8 +2865,10 @@ const GPA_SAMPLE = [
 ].join('\n');
 function renderGpa(view) {
   document.title = 'GPA hesaplayıcı · BOUN Intelligence';
-  // taken: codes of the courses that had no grade yet in the transcript and were moved to "Bu dönem" (this semester). They are
-  // moved once per transcript and do not come back if the user deletes them later. Reset when a new transcript is read.
+  // future: the semester cards, "Bu dönem" (this semester) first. Its rows from the transcript have real (the grade that was
+  // entered) or open (no grade yet, the user picks the one they expect).
+  // taken: codes of the open rows. They are added once per transcript and do not come back if the user deletes them later.
+  // Reset when a new transcript is read.
   let st = { txt: '', edits: {}, future: [], target: '', taken: [], currProg: '', currPick: null };   // currProg/currPick: the selection in the box for adding from the department's program
   let currNote = '';   // "6 dönem, 36 ders eklendi" (6 semesters, 36 courses added): shown only during this visit, not saved
   // The old version's record ('bi-gno') is not read and is deleted; the new record is 'bi-gno-v2'.
@@ -2861,8 +2876,13 @@ function renderGpa(view) {
   try { st = { ...st, ...JSON.parse(store.get('bi-gno-v2') || '{}') }; } catch {}
   if (st.sim) { if (!st.future.length && st.sim.length) st.future = [{ rows: st.sim }]; delete st.sim; }
   const save = () => store.set('bi-gno-v2', JSON.stringify(st));
+  const movedHere = x => x.open && x.code && x.name;   // a course of the transcript without a grade, not changed by hand
   // Tried grades and moved courses belong to the previous transcript, a new one resets them.
-  const loadTranscript = text => { Object.assign(st, { txt: text, edits: {}, taken: [] }); save(); draw(); };
+  const loadTranscript = text => {
+    Object.assign(st, { txt: text, edits: {}, taken: [] });
+    for (const x of st.future[0]?.rows ?? []) if (x.real) x.grade = x.real;
+    save(); draw();
+  };
   // Program courses with credits (code -> credits), for courses that neither loaded semester offers
   const currCredits = new Map(Object.values(DATA.curr ?? {}).flat().flatMap(([, courses]) => courses.filter(([code]) => code).map(([code, , credit]) => [code, +credit || 0])));
   const credOf = code => { for (const t of [...TERMS].reverse()) { const k = Object.keys(DATA.terms[t].courses).find(c => baseCode(c) === code); if (k) return +DATA.terms[t].courses[k][1] || 0; } return currCredits.get(code) ?? 0; };
@@ -2890,41 +2910,52 @@ function renderGpa(view) {
   const draw = () => {
     out.replaceChildren();
     const demo = false;
-    // Courses with no grade yet (empty grade column) belong to the semester in progress: they do not stay among the past
-    // semesters as "not yok" (no grade), they move to the "Bu dönem" card as rows where you pick the grade you expect.
-    // A semester made up only of such courses leaves the list; letter marks like P, W and NC stay as they are.
-    const pendingGrade = g => !g || g === '-';
+    // The semester in progress is shown as a whole in the "Bu dönem" card, not among the past semesters: its courses with a
+    // grade come with that grade, the others wait for the grade you expect. Letter marks like P, W and NC stay as they are.
+    // It is the newest semester, as long as a course has no grade yet or OBİKAS has not written a GPA and SPA next to it.
     const transcript = parseTranscript(st.txt);
-    // A semester can appear twice when the new transcript is pasted next to the old one: the record with a grade wins.
-    const graded = new Set(transcript.flatMap(sm => sm.rows.filter(r => !pendingGrade(r.grade)).map(r => `${sm.term}|${r.code}`)));
+    const newest = transcript.at(-1);
+    const inProgress = !!newest && (newest.rows.some(r => pendingGrade(r.grade)) || (!!newest.term && newest.gpa == null && newest.spa == null));
+    const nowRows = inProgress ? newest.rows : [];
+    const nowCodes = nowRows.map(r => r.code);
+    const nowGraded = new Map(nowRows.filter(r => !pendingGrade(r.grade)).map(r => [r.code, r]));
     const pending = new Map();
     const sems = transcript.filter(sm => {
       // Semesters come oldest first and the last record of a course counts: a course graded later no longer waits.
       for (const r of sm.rows) {
         pending.delete(r.code);
-        if (pendingGrade(r.grade) && !graded.has(`${sm.term}|${r.code}`)) pending.set(r.code, { ...r, term: sm.term });
+        if (pendingGrade(r.grade)) pending.set(r.code, { ...r, term: sm.term });
       }
       sm.rows = sm.rows.filter(r => !pendingGrade(r.grade));
-      return sm.rows.length > 0;
+      return sm.rows.length > 0 && !(inProgress && sm === newest);
     });
-    const curTerm = [...pending.values()].findLast(r => r.term)?.term;
-    // A course moved here from the transcript leaves once the transcript shows its grade, otherwise the guess would replace the real
-    // grade. Courses the text does not mention stay (it may be only a part of the transcript), and so do rows added or changed
-    // by hand (a changed row loses its code or its name).
-    const movedHere = x => x.open && x.code && x.name;
-    const finished = new Set(sems.flatMap(sm => sm.rows.map(r => r.code)).filter(code => !pending.has(code)));
-    for (const fs of st.future) fs.rows = fs.rows.filter(x => !(movedHere(x) && finished.has(x.code)));
+    const curTerm = (inProgress && newest.term) || [...pending.values()].findLast(r => r.term)?.term;
+    // A course moved here from the transcript leaves once its semester is over, otherwise the guess would replace the real grade.
+    // Courses without a grade that the text does not mention stay (it may be only a part of the transcript), and so do rows added
+    // or changed by hand (a changed row loses its code or its name).
+    const finished = new Set(sems.flatMap(sm => sm.rows.map(r => r.code)).filter(code => !pending.has(code) && !nowGraded.has(code)));
+    for (const fs of st.future) fs.rows = fs.rows.filter(x => !(movedHere(x) && finished.has(x.code)) && !(x.real && !nowGraded.has(x.code)));
     // A course planned for a later semester moves to "Bu dönem" (this semester) once the transcript lists it as in progress.
-    for (const fs of st.future.slice(1)) fs.rows = fs.rows.filter(x => !pending.has(x.code));
+    for (const fs of st.future.slice(1)) fs.rows = fs.rows.filter(x => !pending.has(x.code) && !nowGraded.has(x.code));
     st.taken ??= [];
     const toAdd = [...pending.values()].filter(r => !st.taken.includes(r.code));
-    if (toAdd.length) {
+    if (toAdd.length || nowGraded.size) {
       if (!st.future.length) st.future.push({ rows: [] });
       const now = st.future[0];
       for (const r of toAdd) {
         if (!now.rows.some(x => x.code === r.code)) now.rows.push({ code: r.code, name: titleCase(r.name), credit: r.credit, grade: '', open: true });
         st.taken.push(r.code);
       }
+      for (const [code, r] of nowGraded) {
+        let x = now.rows.find(y => y.code === code);
+        if (x?.real === r.grade) continue;   // already here, maybe with a grade the user is trying out
+        if (!x) now.rows.push(x = { code });
+        const key = `${newest.term}|${code}`;   // a grade tried out when these courses were still listed among the past semesters
+        Object.assign(x, { name: titleCase(r.name), credit: r.credit, real: r.grade, grade: st.edits[key] ?? r.grade, open: false });
+        delete st.edits[key];
+      }
+      const place = x => { const i = nowCodes.indexOf(x.code); return i < 0 ? nowCodes.length : i; };   // rows added by hand come last
+      now.rows.sort((a, b) => place(a) - place(b));
       save();
     }
     const run = gpaRun(sems, st.edits);
@@ -2939,15 +2970,19 @@ function renderGpa(view) {
       let C = 0, P = 0; for (const v of cur.values()) { C += v.c; P += v.p; }
       return { spa: sc ? sp / sc : null, gpa: C ? P / C : null, credits: sc };
     });
-    // The target GPA counts every course with credits except P, including those without a grade yet. The old grade of a repeated
-    // course is left out.
-    const targetCredits = new Map();
-    st.future.forEach((fs, fi) => fs.rows.forEach((x, ri) => { if (x.credit && x.grade !== 'P') targetCredits.set(keyOf(x, fi, ri), x.credit); }));
+    // The target GPA asks for an average in the courses whose grade is not certain yet: everything in the cards with credits,
+    // except P and the grades already entered this semester. The old grade of a repeated course is left out.
+    const targetCredits = new Map(), certain = new Map(run.best);
+    st.future.forEach((fs, fi) => fs.rows.forEach((x, ri) => {
+      if (!x.credit) return;
+      if (!x.real) { if (x.grade !== 'P') targetCredits.set(keyOf(x, fi, ri), x.credit); }
+      else if (x.grade in GP) certain.set(x.code, { c: x.credit, p: x.credit * GP[x.grade] });
+    }));
     let Cs = 0; for (const c of targetCredits.values()) Cs += c;
-    let Cb = 0, Pb = 0; for (const [k, v] of run.best) if (!targetCredits.has(k)) { Cb += v.c; Pb += v.p; }
+    let Cb = 0, Pb = 0; for (const [k, v] of certain) if (!targetCredits.has(k)) { Cb += v.c; Pb += v.p; }
     // GPA is cumulative: if a grade in an earlier semester was changed, it is not compared with OBİKAS either.
     const editedUpTo = i => sems.slice(0, i + 1).some(sm => Object.keys(st.edits).some(k => k.startsWith(sm.term + '|')));
-    const endGpa = plan.at(-1)?.gpa ?? null;
+    const endGpa = plan.some(p => p.credits) ? plan.at(-1).gpa : null;
     const semLabel = i => i === 0 ? `Bu dönem${curTerm ? ` · ${curTerm}` : ''}` : i === 1 ? 'Sonraki dönem' : `${i} dönem sonra`;
     // Adding from the department's program: you pick a department and tick semesters, and each ticked semester is added in order
     // as its own semester card (if the first card is empty, the first semester goes into it). Ticked by default: the semesters
@@ -2959,7 +2994,7 @@ function renderGpa(view) {
       if (st.currProg && !DATA.curr[st.currProg]) st.currProg = '';
       const ps = st.currProg ? DATA.curr[st.currProg] : [];
       const nos = ps.map(x => x[0]);
-      if (st.currProg && !(Array.isArray(st.currPick) && st.currPick.every(n => nos.includes(n)))) st.currPick = nos.filter(n => n > sems.length);
+      if (st.currProg && !(Array.isArray(st.currPick) && st.currPick.every(n => nos.includes(n)))) st.currPick = nos.filter(n => n > sems.length + (inProgress ? 1 : 0));
       const pick = new Set(st.currPick ?? []);
       const msg = h('span', { class: 'muted gcmsg' });
       const addBtn = h('button', { class: 'btn small primary', type: 'button', disabled: !pick.size, onclick: () => {
@@ -3009,45 +3044,50 @@ function renderGpa(view) {
     const honor = x => x == null ? null : x >= 3.5 ? h('span', { class: 'pill acc', title: 'Mezuniyette GPA 3.50 ve üstü yüksek onur (normal sürede, disiplin cezası almadan)' }, 'Yüksek onur düzeyi')
       : x >= 3 ? h('span', { class: 'pill', title: 'Mezuniyette GPA 3.00–3.49 onur (normal sürede, disiplin cezası almadan)' }, 'Onur düzeyi') : null;
     add(out,
-      sems.length ? h('div', { class: 'stats' },
-        h('div', null, h('b', null, f2(last?.gpa)), h('span', null, 'genel GPA')),
-        h('div', null, h('b', null, last?.totalC ?? 0), h('span', null, 'GPA kredisi')),
-        h('div', null, h('b', null, sems.length), h('span', null, 'dönem')),
+      transcript.length ? h('div', { class: 'stats' },
+        sems.length ? [h('div', null, h('b', null, f2(last.gpa)), h('span', null, 'genel GPA')),
+          h('div', null, h('b', null, last.totalC), h('span', null, 'GPA kredisi')),
+          h('div', null, h('b', null, sems.length), h('span', null, inProgress ? 'biten dönem' : 'dönem'))] : null,
         endGpa != null ? h('div', null, h('b', null, f2(endGpa)), h('span', null, st.future.length > 1 ? 'planın sonunda' : 'bu dönemle')) : null) : null,
       // ---- This semester and the ones after it
-      h('h2', { class: 'sec' }, 'Bu dönem ve sonrası', h('small', null, 'alacağın dersler ve beklediğin notlar')),
+      h('h2', { class: 'sec' }, 'Bu dönem ve sonrası', h('small', null, inProgress ? 'girilen notlar ve beklediklerin' : 'alacağın dersler ve beklediğin notlar')),
       currBox(),
       (st.future.length ? st.future : [{ rows: [] }]).map((fs, fi) => {
         if (!st.future.length) st.future.push(fs);
         const r = plan[fi] ?? {};
+        const waiting = fs.rows.filter(x => x.credit && !x.grade).length;
+        // The transcript's own courses stay in the card, only what the user added or picked is cleared
+        const clear = () => { fs.rows = fs.rows.filter(x => x.real || movedHere(x)); for (const x of fs.rows) x.grade = x.real ?? ''; save(); draw(); };
+        const note = x => [x.code && x.name, prevHas(fi, x.code) ? 'tekrar: eski notun yerine geçer' : !x.code ? 'seçmeli' : x.open && !(x.grade in GP) ? 'beklediğin notu seç' : ''].filter(Boolean).join(' · ');
         return h('article', { class: 'card gsim' },
           h('div', { class: 'gsh' }, h('b', null, semLabel(fi)),
-            st.future.length > 1 ? h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: () => { st.future.splice(fi, 1); save(); draw(); } }, 'Dönemi sil') : null),
+            st.future.length > 1 && !(fi === 0 && inProgress) ? h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: () => { st.future.splice(fi, 1); save(); draw(); } }, 'Dönemi sil') : null),
           fs.rows.length ? h('div', { class: 'grows' }, fs.rows.map((x, i) => h('div', { class: 'grow' },
-            h('input', { class: 'input', list: 'gnoCodes', value: x.code || x.name || '', placeholder: 'Ders kodu (ör. MATH 102)', title: x.name || '',
+            h('input', { class: 'input', readOnly: !!x.real, list: x.real ? null : 'gnoCodes', value: x.code || x.name || '', placeholder: 'Ders kodu (ör. MATH 102)', title: x.name || '',
               onchange: e => {
                 const v = e.target.value.trim(); x.code = gpaCode(v); x.name = x.code ? '' : v;
                 if (x.code) x.credit = credOf(x.code) || x.credit;
                 save(); draw();
               } }),
-            h('input', { class: 'input gcr', type: 'number', min: 0, step: 1, value: x.credit || '', placeholder: 'kredi', title: 'Kredi', onchange: e => { x.credit = +e.target.value || 0; save(); draw(); } }),
-            gradeSel(x.grade, g => { x.grade = g; save(); draw(); }, x.open || !x.grade),
-            prevHas(fi, x.code) ? h('span', { class: 'muted gnote' }, 'tekrar: eski notun yerine geçer')
-              : h('span', { class: 'gnote muted' }, !x.code ? 'seçmeli' : x.open && !(x.grade in GP) ? 'transkriptten · beklediğin notu seç' : ''),
-            h('button', { class: 'btn small', type: 'button', 'aria-label': 'Sil', onclick: () => { fs.rows.splice(i, 1); save(); draw(); } }, '×')))) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders ekle, yukarıdan bölüm programını seç ya da planlayıcıdaki planını getir.'),
+            h('input', { class: 'input gcr', readOnly: !!x.real, type: 'number', min: 0, step: 1, value: x.credit || '', placeholder: 'kredi', title: 'Kredi', onchange: e => { x.credit = +e.target.value || 0; save(); draw(); } }),
+            x.real && !(x.real in GP) ? h('span', { class: 'gmark' }, x.real) : gradeSel(x.grade, g => { x.grade = g; save(); draw(); }, x.open || !x.grade),
+            h('span', { class: 'gnote muted', title: note(x) }, x.real && x.grade !== x.real ? h('span', { class: 'gedit' }, `asıl: ${x.real} · `) : null, note(x)),
+            // a course with its grade entered cannot be removed; the hidden button keeps the columns in line
+            h('button', { class: `btn small${x.real ? ' gkeep' : ''}`, type: 'button', 'aria-label': 'Sil', onclick: () => { fs.rows.splice(i, 1); save(); draw(); } }, '×')))) : h('p', { class: 'muted', style: 'margin:0' }, 'Ders ekle, yukarıdan bölüm programını seç ya da planlayıcıdaki planını getir.'),
           h('div', { class: 'gbtns' },
             h('button', { class: 'btn small', type: 'button', onclick: () => { fs.rows.push({ code: '', credit: 0, grade: 'BB' }); save(); draw(); } }, '+ Ders ekle'),
             fi === 0 ? h('button', { class: 'btn small', type: 'button', onclick: () => pullPlan(fs) }, 'Planımdaki dersleri getir') : null,
-            fs.rows.length ? h('button', { class: 'btn small', type: 'button', onclick: () => { fs.rows = []; save(); draw(); } }, 'Temizle') : null),
+            fs.rows.length ? h('button', { class: 'btn small', type: 'button', onclick: clear, title: 'Eklediğin dersleri ve seçtiğin notları siler, transkriptteki dersler kalır' }, 'Temizle') : null),
           r.credits ? h('div', { class: 'gres' },
             h('div', null, h('span', { class: 'muted' }, 'Dönem ortalaması'), h('b', null, f2(r.spa))),
             h('div', null, h('span', { class: 'muted' }, 'Dönem sonunda GPA'), h('b', null, f2(r.gpa)), honor(r.gpa),
-              (fi ? plan[fi - 1]?.gpa : last?.gpa) != null && r.gpa != null ? (d => h('span', { class: d >= 0 ? 'gup' : 'gdown' }, `${d >= 0 ? '+' : ''}${f2(d)}`))(r.gpa - (fi ? plan[fi - 1].gpa : last.gpa)) : null)) : null);
+              (fi ? plan[fi - 1]?.gpa : last?.gpa) != null && r.gpa != null ? (d => h('span', { class: d >= 0 ? 'gup' : 'gdown' }, `${d >= 0 ? '+' : ''}${f2(d)}`))(r.gpa - (fi ? plan[fi - 1].gpa : last.gpa)) : null),
+            waiting ? h('div', { class: 'muted gwait' }, `Notu seçilmeyen ${waiting} ders hesaba girmiyor.`) : null) : null);
       }),
       h('button', { class: 'gaddsem', type: 'button', onclick: () => { st.future.push({ rows: [] }); save(); draw(); } }, '+ Sonraki dönemi ekle'),
       Cs ? (() => {
         const tin = h('input', { class: 'input gcr', type: 'number', min: 0, max: 4, step: 0.01, value: st.target, placeholder: '3.00', onchange: e => { st.target = e.target.value; save(); draw(); } });
-        const T = +st.target; const span = st.future.filter(f => f.rows.length).length > 1 ? 'planladığın dönemlerde' : 'bu dönem';
+        const T = +st.target; const span = st.future.filter(f => f.rows.length).length > 1 ? 'planladığın dönemlerde' : nowGraded.size ? 'notu girilmeyen derslerde' : 'bu dönem';
         let msg = 'Bir hedef GPA yaz.';
         if (T > 0) { const need = (T * (Cb + Cs) - Pb) / Cs; msg = need > 4 ? `Bu derslerle ${f2(T)} olmuyor (gereken ${f2(need)} > 4.00).` : need <= 0 ? `${span[0].toUpperCase() + span.slice(1)} ne alırsan al ${f2(T)} üstünde kalıyorsun.` : `GPA ${f2(T)} için ${span} en az ${f2(need)} ortalama gerekiyor.`; }
         return h('article', { class: 'card gtarget' }, h('span', { class: 'muted' }, 'Hedef GPA'), tin, h('span', null, msg));
@@ -3077,7 +3117,7 @@ function renderGpa(view) {
       ta,
       h('div', { class: 'gbtns' }, h('button', { class: 'btn primary', type: 'button', onclick: () => loadTranscript(ta.value) }, 'Oku'),
         h('button', { class: 'btn small', type: 'button', onclick: () => fileIn.click(), title: 'Transkriptin ekran görüntüsünü seç ya da kutuya yapıştır' }, 'Ekran görüntüsünden oku'), fileIn,
-        h('button', { class: 'btn small', type: 'button', onclick: () => { ta.value = ''; loadTranscript(''); } }, 'Transkripti sil')),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { ta.value = ''; for (const fs of st.future) fs.rows = fs.rows.filter(x => !x.real && !movedHere(x)); loadTranscript(''); } }, 'Transkripti sil')),
       ocrMsg),
     out);
   ta.addEventListener('paste', e => {

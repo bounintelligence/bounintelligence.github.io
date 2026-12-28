@@ -232,7 +232,8 @@ The records go into the guide's own JSON in `veri/exchange.html`, and `plcSrc` t
   - For a repeated course, only the last attempt counts.
   - `P` adds credits but doesn't change the average, and `W`, `I`, `T` and the other non-letter grades are ignored.
   - Honor (3.00–3.49) and high honor (3.50 and above) are based on the cumulative GPA.
-- **Courses without a grade.** They belong to the semester in progress, so they move into the "this semester" card with a grade picker. `st.taken` remembers which courses were already imported, so the same course is never added twice.
+- **The semester in progress** is the newest one in the transcript, as long as a course in it has no grade or OBİKAS hasn't written a GPA and SPA next to it. The whole semester goes into the "this semester" card: courses with a grade come with that grade (`real` on the row), and the others wait with an empty grade picker (`open`). You can try another grade on both; the card then shows the original one. When the semester closes, it moves down to the past semesters by itself. `st.taken` remembers which ungraded courses were already imported, so a course you removed doesn't come back.
+- **The target GPA** asks for an average only in courses whose grade isn't entered yet.
 - **The grey example in the box** only shows the format to paste. It is a placeholder and never counts toward anything.
 
 **Calendar search.** The search bar on the calendar page queries the stored announcements and calendar events together, using the same folding as the main search. Every token must appear in the title, and upcoming events rank first.

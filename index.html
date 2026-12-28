@@ -934,6 +934,12 @@
   .grows { display: grid; gap: 6px; }
   .grow { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; }
   .gsim .grow { grid-template-columns: minmax(120px, 180px) 70px auto minmax(0, 1fr) auto; }
+  .gsim .grow .gnote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gsim input[readonly] { background: transparent; border-color: transparent; font-weight: 700; }
+  .gkeep { visibility: hidden; }
+  .gsim .gsel, .gmark { width: 92px; box-sizing: border-box; }
+  .gmark { padding: 0 7px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .gwait { flex-basis: 100%; font-size: 12.5px; }
   .grow .gcode { font-weight: 800; }
   .grow .gname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grow.gold { opacity: .5; }
@@ -942,7 +948,7 @@
   .gcr { width: 70px; }
   .gnote { font-size: 12px; }
   .gedit { font-size: 11.5px; color: var(--amber); font-weight: 700; }
-  .gres { display: flex; gap: 24px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--line); }
+  .gres { display: flex; gap: 6px 24px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--line); }
   .gres > div { display: flex; align-items: baseline; gap: 8px; }
   .gres b { font: 800 24px var(--sans); }
   .gup { color: var(--free); font-weight: 800; } .gdown { color: var(--hot); font-weight: 800; }
@@ -972,7 +978,8 @@
   @media (max-width: 700px) {
     .grow { grid-template-columns: 84px minmax(0, 1fr) auto; }
     .grow .muted:not(.gnote) { display: none; }
-    .gsim .grow { grid-template-columns: minmax(0, 1fr) 56px auto auto; }
+    .gsim .grow { grid-template-columns: minmax(0, 1fr) 46px 92px auto; gap: 6px; }
+    .gsim .grow .input { width: 100%; box-sizing: border-box; padding-left: 8px; padding-right: 4px; }
     .gsim .grow .gnote { display: none; }
   }
   /* Ring saatleri */
@@ -1487,6 +1494,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=bef19e0a33"></script>
+<script src="app.js?v=95af23bacf"></script>
 </body>
 </html>
