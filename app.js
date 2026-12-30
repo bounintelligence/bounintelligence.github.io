@@ -1498,15 +1498,14 @@ function renderCourse(view, arg, _q, m) {
 
 // The department's semester-by-semester curriculum (on the Courses page, opens above the list). Courses go to the course
 // page.
-function currPanel(dept) {
-  const progs = currPrograms(dept); if (!progs.length) return null;
-  const AC = allCourses(), short = p => p.replace(/^Matematik ve Fen Bilimleri Eğitimi · /, '');
+function currPanel(progs) {
+  const AC = allCourses();
   const box = h('div', { class: 'currpanel fade' });
   const draw = name => {
     const sems = currSems(name), cr = cs => cs.reduce((t, c) => t + (+c[2] || 0), 0);
     box.replaceChildren(
-      h('div', { class: 'cp-head' }, h('b', null, short(name)),
-        progs.length > 1 ? h('select', { class: 'input', 'aria-label': 'Program', onchange: e => draw(e.target.value) }, progs.map(p => h('option', { value: p, selected: p === name ? true : null }, short(p)))) : null,
+      h('div', { class: 'cp-head' }, h('b', null, progShort(name)),
+        progs.length > 1 ? h('select', { class: 'input', 'aria-label': 'Program', onchange: e => draw(e.target.value) }, progs.map(p => h('option', { value: p, selected: p === name ? true : null }, progShort(p)))) : null,
         h('span', { class: 'muted' }, `${sems.length} dönem · ${sems.reduce((t, [, cs]) => t + cr(cs), 0)} kredi`)),
       h('p', { class: 'muted cp-note' }, 'Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: ' + TERMS.map(termLong).join(' ya da ') + ' programında var. Derse tıklayınca sayfası açılır.'),
       h('div', { class: 'cp-grid' }, sems.map(([no, cs]) => h('div', { class: 'cp-sem' },
@@ -1515,7 +1514,7 @@ function currPanel(dept) {
           ? h('a', { class: 'cp-row', href: `#/ders/${enc(cd)}`, title: AC.has(cd) ? 'Şu an açılıyor' : 'Şu an açılmıyor' }, h('span', { class: `dot${AC.has(cd) ? ' on' : ''}` }), h('b', null, cd), h('span', null, nm), h('span', { class: 'cr' }, k))
           : h('div', { class: 'cp-row el' }, h('span', { class: 'dot' }), h('b', null, 'Seçmeli'), h('span', null, nm), h('span', { class: 'cr' }, k)))))));
   };
-  draw(progs.find(p => !/2\. seçenek|Senate Decision|Integrated/.test(p)) ?? progs[0]);
+  draw(mainProg(progs));
   return box;
 }
 
@@ -1529,18 +1528,15 @@ function renderCourseIndex(view, missing) {
   const out = h('div');
   const exams = h('div');
   const texts = new Map();   // code -> its search text, prepared once
-  // "Bölümün programını gör" (see the department's program): shown if a department is selected, or if only a department code is
-  // typed in the search box
+  // "Bölümün programını gör" (see the department's program): shown if a department is selected, or if the code or the name of a
+  // department is typed in the search box
   const currBox = h('div');
   let currOpen = false;
   const drawCurr = () => {
-    const typed = fold(input.value.trim());
-    const dept = pre || (/^[A-Z]{2,5}$/.test(typed) && currPrograms(typed).length ? typed : '');
-    const progs = dept ? currPrograms(dept) : [];
+    const progs = pre ? currPrograms(pre) : progsForQuery(input.value);
     if (!progs.length) { currBox.replaceChildren(); currOpen = false; return; }
-    const label = progs.length === 1 ? `${progs[0]} programını gör` : 'Bölümün programını gör';
     currBox.replaceChildren(h('button', { class: `btn currbtn${currOpen ? ' on' : ''}`, type: 'button', 'aria-expanded': String(currOpen),
-      onclick: () => { currOpen = !currOpen; drawCurr(); } }, currOpen ? 'Programı kapat' : label), ...(currOpen ? [currPanel(dept)] : []));
+      onclick: () => { currOpen = !currOpen; drawCurr(); } }, currOpen ? 'Programı kapat' : progButtonText(progs)), ...(currOpen ? [currPanel(progs)] : []));
   };
   add(view, h('p', { class: 'eyebrow', style: 'margin-top:22px' }, `${TERMS.map(t => `${TERM_NAME(t)} ${t.slice(0, 9)}`).join(' + ')} · ${AC.size} ders`),
     h('h1', { class: 'title' }, 'Dersler'), h('div', { class: 'meta' }, input), chips, currBox, out, exams);
@@ -1653,13 +1649,17 @@ function currPrograms(code) {
   return CURR_BY_CODE.get(code) ?? [];
 }
 const currSems = name => DATA.curr?.[name] ?? [];
+const progShort = name => name.replace(/^Matematik ve Fen Bilimleri Eğitimi · /, '');
+const progButtonText = progs => progs.length === 1 ? `${progShort(progs[0])} programını gör` : 'Bölümün programını gör';
+// The program that opens first when there are several
+const mainProg = progs => progs.find(p => !/2\. seçenek|Senate Decision|Integrated/.test(p)) ?? progs[0];
 // Search by department name ("işletme" -> AD, "iktisat" -> EC, "bil" -> CMPE): from the program names in the curricula
 // (program -> most frequent code) and the extra names below. The extra names are Turkish and English names for departments
 // that have no program name or are known by another name.
 const DEPT_ALIAS = {
   EC: ['İktisat', 'Economics'], AD: ['Management', 'Business Administration'], CMPE: ['Computer Engineering'], EE: ['Elektronik', 'Electrical Engineering'],
   IE: ['Industrial Engineering'], ME: ['Mechanical Engineering'], CE: ['Civil Engineering'], CHE: ['Chemical Engineering'], MATH: ['Mathematics'],
-  PHYS: ['Physics'], CHEM: ['Chemistry'], MBG: ['Molecular Biology', 'Genetik'], PSY: ['Psychology'], SOC: ['Sociology'], HIST: ['History'],
+  PHYS: ['Physics'], CHEM: ['Chemistry'], BIO: ['Molecular Biology', 'Genetik'], PSY: ['Psychology'], SOC: ['Sociology'], HIST: ['History'],
   PHIL: ['Philosophy'], POLS: ['Political Science', 'Uluslararası İlişkiler', 'International Relations'], LING: ['Linguistics'],
   MIS: ['Management Information Systems', 'MIS'], INTT: ['International Trade', 'Dış Ticaret'], TR: ['Çeviri', 'Translation'],
   HTR: ['Atatürk İlkeleri', 'İnkılap Tarihi'], TK: ['Türkçe'], LAW: ['Hukuk', 'Law'], ED: ['Eğitim', 'Education'], CET: ['Öğretim Teknolojileri'],
@@ -1682,6 +1682,51 @@ function deptsForQuery(q) {
     if (t >= 0 && (!tier.has(code) || t < tier.get(code))) tier.set(code, t);
   }
   return [...tier].sort((a, b) => a[1] - b[1]).map(([c, t]) => [c, t]);
+}
+
+// More names for the "programını gör" button, by department code or by the branch name of a SCED program. They are not used in
+// the course search, where "language" or "turkish" has to list the courses with that word in their name first.
+const PROG_ALIAS = {
+  BIO: ['Molecular Biology and Genetics', 'Biyoloji', 'MBG'], CET: ['Computer Education and Educational Technology', 'BÖTE'],
+  ED: ['Educational Sciences', 'Rehberlik ve Psikolojik Danışmanlık', 'PDR', 'Guidance and Psychological Counseling'],
+  EE: ['Electrical and Electronics Engineering'], EL: ['Western Languages and Literatures', 'İngiliz Dili ve Edebiyatı', 'İngiliz Edebiyatı', 'English Literature'],
+  FLED: ['Foreign Language Education', 'İngilizce Öğretmenliği', 'English Language Teaching'], LAW: ['Faculty of Law'], MIS: ['YBS'],
+  POLS: ['Political Science and International Relations'], PRED: ['Primary Education', 'Okul Öncesi Öğretmenliği', 'Early Childhood Education'],
+  SCED: ['Mathematics and Science Education'], TKL: ['Turkish Language and Literature', 'Türk Edebiyatı'],
+  TR: ['Translation and Interpreting Studies', 'Mütercim Tercümanlık'], TRM: ['Tourism Administration'],
+  'Chemistry Education': ['Kimya Öğretmenliği'], 'Physics Education': ['Fizik Öğretmenliği'], 'Science Education': ['Fen Bilgisi Öğretmenliği'],
+  'Primary Mathematics Education': ['İlköğretim Matematik Öğretmenliği'], 'Secondary Mathematics Education': ['Ortaöğretim Matematik Öğretmenliği'],
+  'Secondary School Mathematics Education': ['Lise Matematik Öğretmenliği'],
+};
+// "Elektrik-Elektronik Mühendisliği" -> "ELEKTRIK ELEKTRONIK MUHENDISLIGI". "ve" and "and" are left out, so that they match nothing.
+const progKey = s => fold(s).replace(/[^A-Z0-9]+/g, ' ').replace(/\b(VE|AND)\b/g, '').replace(/ +/g, ' ').trim();
+const unspaced = s => s.replace(/ /g, '');
+let PROG_NAMES = null;   // [[name as progKey, its programs]]
+function progNames() {
+  if (PROG_NAMES) return PROG_NAMES;
+  PROG_NAMES = [];
+  currPrograms('');   // builds the program -> code map
+  const put = (names, progs) => { for (const n of names) PROG_NAMES.push([progKey(n), progs]); };
+  for (const [code, progs] of CURR_BY_CODE) {
+    put([...(DEPT_ALIAS[code] ?? []), ...(PROG_ALIAS[code] ?? [])], progs);
+    for (const p of progs) {
+      const [dept, branch] = p.replace(/\s*\([^)]*\)$/, '').replace('Integrated B.S. And M.S. Program In ', '').split(' · ');
+      put([dept], progs);
+      if (branch) put([branch, ...(PROG_ALIAS[branch] ?? [])], [p]);
+    }
+  }
+  return PROG_NAMES;
+}
+// The programs of the department typed in a search box, by code ("ad") or by Turkish or English name ("işletme", "management").
+// Only the closest matches: the whole name ("kimya" is not Kimya Mühendisliği), then names that start with the text, then
+// names with a word that starts with it. The shortest name comes first.
+function progsForQuery(q) {
+  const code = fold(q.trim()), key = progKey(q), bare = unspaced(key);
+  if (/^[A-Z]{2,5}$/.test(code) && currPrograms(code).length) return currPrograms(code);
+  if (bare.length < 3) return [];
+  const rank = n => unspaced(n) === bare ? 0 : unspaced(n).startsWith(bare) ? 1 : ` ${n}`.includes(` ${key}`) ? 2 : 3;
+  const hits = progNames().map(([n, progs]) => ({ r: rank(n), n, progs })), best = Math.min(...hits.map(x => x.r));
+  return best > 2 ? [] : [...new Set(hits.filter(x => x.r === best).sort((a, b) => a.n.length - b.n.length).flatMap(x => x.progs))];
 }
 
 // Semester picker in the planner header: current and past semesters with their number of sections
@@ -2051,27 +2096,26 @@ function renderPlanner(view, _arg, _q, m) {
     }).sort((x, y) => (dOrder.get(x.prefix) ?? 1e9) - (dOrder.get(y.prefix) ?? 1e9) || rank(x) - rank(y));
   }
 
-  // "Bölümün programını gör": if the department code box has a single department and that department has a curriculum
-  // Department: from the "Bölüm kodları" (department codes) box; if that is empty and only a department code is typed in the
-  // search box (e.g. "ad"), from there
-  const prefDepts = () => {
+  // "Bölümün programını gör": the programs of the department in the "Bölüm kodları" (department codes) box, if there is only one.
+  // If that box is empty, of the department whose code or name is typed in the search box ("ad", "işletme", "management")
+  const shownProgs = () => {
     const d = [...new Set(F.pref.map(p => p.replace(/\d.*$/, "")).filter(Boolean))];
-    if (d.length) return d;
-    const q = fold(F.q.trim());
-    if (/^[A-Z]{2,5}$/.test(q) && currPrograms(q).length) return [q];
-    // If a course in the program was clicked (course code in the search box), the button of the last opened department stays
-    return lastCurrDept && /^[A-Z]{2,5}\s?\w{3}$/.test(q) ? [lastCurrDept] : [];
+    if (d.length) return d.length === 1 ? currPrograms(d[0]) : [];
+    // If a course in the program was clicked (course code in the search box), the button of the last opened program stays
+    return /^[A-Z]{2,5}\s?\d\w\w$/.test(fold(F.q.trim())) ? lastProgs : progsForQuery(F.q);
   };
-  let lastCurrDept = "";
+  let lastProgs = [];
   function syncCurrBtn(){
-    const d = prefDepts(), progs = d.length === 1 ? currPrograms(d[0]) : [];
+    const progs = shownProgs();
     $("currBtn").hidden = !progs.length;
-    if (progs.length) $("currBtn").textContent = progs.length === 1 ? `${progs[0]} programını gör` : "Bölümün programını gör";
+    if (progs.length) $("currBtn").textContent = progButtonText(progs);
   }
   function openCurr(){
-    lastCurrDept = prefDepts()[0] || ""; const progs = currPrograms(lastCurrDept); if (!progs.length) return;
-    const main = progs.find(p => !/2\. seçenek|Senate Decision|Integrated/.test(p)) ?? progs[0];
-    $("cm").hidden = false; drawCurr(main);
+    const progs = shownProgs(); if (!progs.length) return;
+    // The same programs again: the one that was picked in the window last time
+    const name = progs.join() === lastProgs.join() ? currName : mainProg(progs);
+    lastProgs = progs;
+    $("cm").hidden = false; drawCurr(name);
   }
   function closeCurr(){ $("cm").hidden = true; $("currBtn").focus(); }
   let currName = "";
@@ -2079,12 +2123,11 @@ function renderPlanner(view, _arg, _q, m) {
   function redrawCurr(){ const panel = () => $("cm").querySelector(".cm-panel"), top = panel().scrollTop; drawCurr(currName); panel().scrollTop = top; }
   function drawCurr(name){
     currName = name;
-    const progs = currPrograms(prefDepts()[0]), sems = currSems(name);
+    const progs = shownProgs(), sems = currSems(name);
     const offered = new Set(LIST.map(s => s.code)), mine = new Set(plan().items.map(i => SEC.get(i.id)?.code).filter(Boolean));
-    const short = p => p.replace(/^Matematik ve Fen Bilimleri Eğitimi · /, "");
     const total = sems.reduce((t, [, cs]) => t + cs.reduce((u, c) => u + (+c[2] || 0), 0), 0);
     $("cm").innerHTML = `<div class="cm-panel" role="dialog" aria-label="${esc(name)} ders programı">
-      <div class="cm-head"><b>${esc(short(name))}</b>${progs.length > 1 ? `<select id="pl-cmProg" aria-label="Program">${progs.map(p => `<option value="${esc(p)}"${p === name ? " selected" : ""}>${esc(short(p))}</option>`).join("")}</select>` : ""}
+      <div class="cm-head"><b>${esc(progShort(name))}</b>${progs.length > 1 ? `<select id="pl-cmProg" aria-label="Program">${progs.map(p => `<option value="${esc(p)}"${p === name ? " selected" : ""}>${esc(progShort(p))}</option>`).join("")}</select>` : ""}
         <span class="hint">${sems.length} dönem · ${total} kredi</span><button class="btn small" type="button" data-cm-close>Kapat</button></div>
       <p class="cm-note">Bölümün bogazici.edu.tr sayfasındaki dönem dönem ders planı. Yeşil nokta: bu dönem açılıyor. Bir derse tıklayınca section'ları listede gösterilir. ☆ ile dersi program oluşturma botuna aday eklersin, dönem başlığındaki ☆ o dönemin açılan bütün derslerini ekler.</p>
       <div class="cm-grid">${sems.map(([no, cs]) => {
@@ -2698,7 +2741,7 @@ function renderPlanner(view, _arg, _q, m) {
     $("selClear").onclick = () => toggleCells([...F.cells], false);
     $("resetF").onclick = () => {
       Object.assign(F, { q: "", pref: [], level: "", mode: "any" }, F_DEFAULT); F.cells.clear(); F.camps.clear();
-      $("q").value = ""; $("pref").value = ""; $("level").value = ""; lastCurrDept = ""; syncCurrBtn();
+      $("q").value = ""; $("pref").value = ""; $("level").value = ""; lastProgs = []; syncCurrBtn();
       for (const [k, v] of Object.entries(F_DEFAULT)) if (k === 'elig') $(k).value = v; else $(k).checked = v;
       syncElig();
       $("camps").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", "false"));
