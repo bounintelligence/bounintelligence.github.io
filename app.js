@@ -1121,7 +1121,7 @@ function renderTeacher(view, name, _q, m) {
       return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(m.t.courses[m.sections.get(b)?.[0]]?.[0] ?? '')),
         h('span', { class: 'x' }, secs.map(c => c.split('.').at(-1)).join(', ') + (exam ? ` · final ${exam}` : '')));
     })),
-    teacherHistory(name, new Set(taught)),
+    teacherHistory(name),
     (() => {
       // Notes of the courses they teach + notes uploaded under this instructor's name for courses they do not teach this semester
       const groups = taught.map(b => [b, notesFor(b)]).filter(([, l]) => l.length);
@@ -1230,6 +1230,8 @@ const hocaLinks = n => {
   });
   return yok;
 };
+// "2026/2027-1" -> "26/27-1", the form in the archive files
+const shortTerm = t => `${t.slice(2, 4)}/${t.slice(7)}`;
 // "19/20-1" -> "Güz 2019–20"; summer school uses the calendar year: "19/20-3" -> "Yaz okulu 2020"
 const termLabel = s => String(s).endsWith('-3') ? `Yaz okulu 20${s.slice(3, 5)}` : `${TERM_NAME(s)} 20${s.slice(0, 2)}–${s.slice(3, 5)}`;
 // Additions to the course page: the catalog description and who taught it semester by semester. The placeholders appear at
@@ -1329,23 +1331,43 @@ function renderCourseArchive(view, b, m) {
       ext.desc, reqBlock(b, m), ext.hist);
   });
 }
-// Addition to the instructor page: courses taught in past semesters (hocalar.json + the department files needed for the
-// course names).
-function teacherHistory(name, now = new Set()) {
+// Addition to the instructor page: the courses taught in each semester, newest first (hocalar.json + the department files needed for
+// the course names). The first semesters are open, the older ones come with the button.
+const HISTORY_SHOWN = 6;
+// ["01", "02", "03", "05"] -> "section 01–03, 05"
+function sectionsText(secs) {
+  const runs = [];
+  for (const s of secs) if (runs.length && +s === +runs.at(-1).at(-1) + 1) runs.at(-1).push(s); else runs.push([s]);
+  return secs.length ? `section ${runs.map(r => r.length > 2 ? `${r[0]}–${r.at(-1)}` : r.join(', ')).join(', ')}` : '';
+}
+function teacherHistory(name) {
   const box = h('div');
   hocaFile().then(async hf => {
     const list = hf?.p?.[name];
     if (!list?.length || !box.isConnected) return;
     const files = Object.fromEntries(await Promise.all([...new Set(list.map(([b]) => b.split(' ')[0]))].map(async d => [d, await deptFile(d + ' ')])));
-    const T = hf.terms, rows = list.map(([b, ...ti]) => ({ b, ti: ti.sort((x, y) => x - y) })).sort((x, y) => x.ti[0] - y.ti[0] || collator.compare(x.b, y.b));
     if (!box.isConnected) return;
-    box.replaceChildren(h('h2', { class: 'sec' }, now.size ? 'Bütün dönemlerde verdiği dersler' : 'Verdiği dersler', h('small', null, `2019–20'den bu yana · ${rows.length} ders`)),
-      h('div', { class: 'list' }, rows.map(({ b, ti }) => {
-        const c = files[b.split(' ')[0]]?.[b];
-        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, c?.d?.[0] || titleCase(c?.n || '')),
-          h('span', { class: 'x' }, `${ti.length} dönem · en son ${termLabel(T[ti[0]])}${ti.length > 1 ? ` · ilk ${termLabel(T[ti.at(-1)])}` : ''}`));
-      })),
-      h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, 'Kaynak: registration ders programı arşivi (2019–20 güzünden bu yana).'));
+    // i: place in hf.terms, 0 is the newest. hf.s has the sections in the same order as the list: "01,02|01" for the course's semesters
+    const byTerm = groupBy(list.flatMap(([b, ...terms], row) => {
+      const secs = hf.s?.[name]?.[row]?.split('|') ?? [];
+      return terms.map((i, n) => ({ b, i, secs: (secs[n] ?? '').split(',').filter(Boolean) }));
+    }), x => x.i);
+    const current = shortTerm(curTerm());
+    const blocks = [...byTerm].sort(([x], [y]) => x - y).map(([i, courses]) => {
+      const t = hf.terms[i];
+      return [h('h3', { class: 'termhead' }, termLabel(t), t === current ? h('span', { class: 'nowtag' }, 'şu an') : null, h('small', null, `${courses.length} ders`)),
+        h('div', { class: 'list' }, courses.sort((x, y) => collator.compare(x.b, y.b)).map(({ b, secs }) => {
+          const c = files[b.split(' ')[0]]?.[b];
+          return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, c?.d?.[0] || titleCase(c?.n || '')),
+            h('span', { class: 'x' }, sectionsText(secs)));
+        }))];
+    });
+    const older = blocks.slice(HISTORY_SHOWN).flat();
+    const more = older.length ? h('button', { class: 'btn', type: 'button', style: 'margin-top:18px', onclick: () => { more.replaceWith(...older); older[0].scrollIntoView({ block: 'nearest' }); } },
+      `Daha eski ${blocks.length - HISTORY_SHOWN} dönemi göster`) : null;
+    box.replaceChildren(); add(box, h('h2', { class: 'sec' }, 'Dönem dönem verdiği dersler', h('small', null, `2019–20'den bu yana ${blocks.length} dönem · ${list.length} farklı ders`)),
+      ...blocks.slice(0, HISTORY_SHOWN), more,
+      h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:12px' }, 'Kaynak: registration ders programı arşivi (2019–20 güzünden bu yana).'));
   });
   return box;
 }
@@ -1401,6 +1423,42 @@ function quotaBox(rows, q) {
     ug.every(r => r[2] === '0') ? h('div', { class: 'muted qline' }, 'Lisans öğrencilerine kota yok') : null,
     line('Lisansüstü:', [...names(gr), ...(gr.some(r => r[0] < 0) ? ['bütün bölümler'] : [])].flat())];
 }
+// Changes in the sections of a course, from veri/degisim/<semester>.json: { since, c: { section: [[day, what, old, new], ...] } }.
+// The scraper writes it, see note_changes() in boun_refresh.py.
+const changeText = (name, known, old, now) => !old ? `${name} ${known}: ${now}` : !now ? `${name} kaldırıldı, eskisi ${old}` : `${name} değişti: ${old} yerine ${now}`;
+// "M3 M4 Th2" -> "Pzt 11:00–12:50, Per 10:00–10:50"
+function hoursText(hours) {
+  const dayNo = d => DAYS.findIndex(([k]) => k === d);
+  const ms = [...hours.matchAll(/([A-Z][a-z]?)(\d+)/g)].map(([, d, s]) => ({ d, s: +s })).sort((x, y) => dayNo(x.d) - dayNo(y.d) || x.s - y.s);
+  return joinHours(ms, x => x.d).map(r => `${DAYSHORT[r.d] ?? r.d} ${start(r.a)}–${end(r.b)}`).join(', ');
+}
+const examText = d => examInfo(d)?.text ?? d;
+const CHANGES = {
+  s: (old, now) => now ? 'açıldı' : 'kapandı',
+  h: (old, now) => changeText('saati', 'açıklandı', hoursText(old), hoursText(now)),
+  r: (old, now) => changeText('dersliği', 'belli oldu', old, now),
+  i: (old, now) => changeText('hocası', 'belli oldu', personName(old), personName(now)),
+  f: (old, now) => changeText('finali', 'açıklandı', examText(old), examText(now)),
+  x: (old, now) => {   // "LAB W5 | P.S. T3": only the kinds whose options differ
+    const [a, b] = [old, now].map(x => x.split(' | ').filter(Boolean)), changed = [...a.filter(o => !b.includes(o)), ...b.filter(o => !a.includes(o))];
+    return `${[...new Set(changed.map(o => o.replace(/ \S*\d.*$/, '')))].join(' ve ') || 'LAB/P.S.'} saatleri değişti`;
+  },
+};
+const CHANGES_SHOWN = 8;
+function changeList(b, file) {
+  const seen = Object.entries(file?.c ?? {}).filter(([c]) => baseCode(c) === b)
+    .flatMap(([c, list]) => [...groupBy(list, r => r[0])].map(([day, rs]) => ({ c, day, text: rs.map(([, what, old, now]) => CHANGES[what]?.(old, now)).filter(Boolean).join(', ') })))
+    .sort((x, y) => y.day.localeCompare(x.day) || collator.compare(x.c, y.c));
+  if (!seen.length) return [];
+  // The same change in several sections on one day (16 new sections) is one row
+  const rows = [...groupBy(seen, r => `${r.day} ${r.text}`).values()].map(([r, ...same]) => !same.length ? r
+    : { ...r, c: `${same.length + 1} section`, text: `${[r, ...same].map(x => x.c.split('.')[1]).join(', ')}: ${r.text}` });
+  const table = list => h('div', { class: 'flist' }, list.map(r => [h('b', { class: 'fcode' }, r.c), h('div', null, r.text, h('span', { class: 'muted' }, ` · ${fmtISO(r.day)}`))]));
+  const older = rows.slice(CHANGES_SHOWN);
+  return [h('h2', { class: 'sec' }, 'Değişiklikler', h('small', null, `${fmtISO(file.since)} sonrası`)),
+    h('article', { class: 'card section fade' }, table(rows.slice(0, CHANGES_SHOWN)),
+      older.length ? h('details', { class: 'chgmore' }, h('summary', null, `Daha eski ${older.length} değişiklik`), table(older)) : null)];
+}
 function renderCourse(view, arg, _q, m) {
   const b = baseCode(arg);
   const ac = b ? allCourses().get(b) : null;
@@ -1418,6 +1476,8 @@ function renderCourse(view, arg, _q, m) {
     if (!q) return;
     for (const el of view.querySelectorAll('.qbox[data-q]')) { const rows = q.s[el.dataset.q]; if (rows) el.replaceChildren(...[quotaBox(rows, q)].flat(Infinity).filter(Boolean)); }
   });
+  const changes = h('div');
+  veri(`degisim/${m.term.replace('/', '-')}.json`).then(file => changes.replaceChildren(...changeList(b, file)));
   add(view,
     h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
     h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
@@ -1451,6 +1511,7 @@ function renderCourse(view, arg, _q, m) {
         h('div', { class: 'qbox', 'data-q': c }, m.t.dep?.[c] ? h('div', { class: 'muted qline' }, `Alabilen bölümler: ${m.t.dep[c]}`) : null),
         exam ? h('div', { class: 'muted', style: 'font-size:13px' }, `Final: ${exam}`) : null);
     })),
+    changes,
     (() => {
       const fr = DATA.finals?.term === m.term ? finalsFor(b) : [];
       return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${DATA.finals.term} final programı`)),
@@ -1988,9 +2049,8 @@ function renderPlanner(view, _arg, _q, m) {
     const s = SEC.get(it.id), was = it.was, out = [];
     if (!s || !was || !isCurrent()) return out;
     const compare = (what, old, now) => {
-      const to = fmtC(now);
-      if (hoursKey(old) !== hoursKey(now)) out.push(!old.length ? `${what}saati açıklandı: ${to}` : !now.length ? `${what}saati kaldırıldı, eskisi ${fmt(old)}` : `${what}saati değişti: ${fmt(old)} yerine ${to}`);
-      else if (roomsOf(old) !== roomsOf(now)) out.push(!roomsOf(old) ? `${what}dersliği belli oldu: ${roomsOf(now)}` : !roomsOf(now) ? `${what}dersliği kaldırıldı, eskisi ${roomsOf(old)}` : `${what}dersliği değişti: ${roomsOf(old)} yerine ${roomsOf(now)}`);
+      if (hoursKey(old) !== hoursKey(now)) out.push(what + changeText("saati", "açıklandı", fmt(old), now.length ? fmtC(now) : ""));
+      else if (roomsOf(old) !== roomsOf(now)) out.push(what + changeText("dersliği", "belli oldu", roomsOf(old), roomsOf(now)));
     };
     compare("", was.ms, s.meetings);
     for (const [type, old] of Object.entries(was.x)) {
@@ -1998,9 +2058,8 @@ function renderPlanner(view, _arg, _q, m) {
       if (type in it.extras) compare(`${type} `, old, seenExtra(it, type));
       else out.push(`seçtiğin ${type} saati artık yok (${fmt(old)}), yeniden seç`);
     }
-    const nobody = n => !n || n === "STAFF";
-    if (squash(was.who) !== squash(s.instr) && !(nobody(was.who) && nobody(s.instr)))
-      out.push(nobody(was.who) ? `hocası belli oldu: ${personName(s.instr)}` : nobody(s.instr) ? `hocası kaldırıldı, eskisi ${personName(was.who)}` : `hocası değişti: ${personName(was.who)} yerine ${personName(s.instr)}`);
+    const nameOf = n => !n || n === "STAFF" ? "" : personName(n);
+    if (squash(nameOf(was.who)) !== squash(nameOf(s.instr))) out.push(changeText("hocası", "belli oldu", nameOf(was.who), nameOf(s.instr)));
     return out;
   }
 

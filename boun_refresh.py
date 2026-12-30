@@ -15,7 +15,7 @@ offices in syllabi. Without it those stay as they were and the rest still works.
   python3 boun_refresh.py index.html --notes-all          # re-read every Bounot note (normally only new ones are read)
   python3 boun_refresh.py index.html --no-notes           # do not look at Bounot at all
   python3 boun_refresh.py index.html --only-news          # refresh only the official announcements (fast; runs every two hours)
-  python3 boun_refresh.py index.html --due                # what the two crons start: the daily run if it is due, otherwise the two-hourly one
+  python3 boun_refresh.py index.html --due                # what scheduled runs start: the daily run (on Mondays with the weekly scans) if it is due, otherwise the two-hourly one
   python3 boun_refresh.py index.html --burehber oda.json  # import a hand-matched {"AD SOYAD": "BM 38"} (full name: room) office list
   python3 boun_refresh.py index.html --exchange "Exchange 28-29.html"  # embed the new year's Exchange guide
   python3 boun_refresh.py --test                          # parser tests, no network needed
@@ -919,11 +919,36 @@ def read_history(vdir, with_syl=False):
     return (terms, titles, desc, syl) if with_syl else (terms, titles, desc)
 
 
-def write_history(vdir, terms, titles, desc, current, syl=None):
+def teacher_names(cell):
+    """Names in an instructor cell of registration ("DR. ALİ X,  VELİ Y"), spelled as in the history"""
+    names = (re.sub(r'\s+', ' ', re.sub(r'\bDR\.\s*', '', one)).strip() for one in cell.split(','))
+    return [n for n in names if n]
+
+
+def teacher_sections(vdir, terms):
+    """{(short semester, course, instructor): {section}} from the full schedules of the past semesters and of these ones. A section
+    where the instructor only has a LAB or P.S. counts if they have no section of their own in the course."""
+    schedules = {long_term(short_term(f.stem)): f for f in (vdir / 'donemler').glob('*.json')}
+    own, extra = defaultdict(set), defaultdict(set)
+    for t in schedules.keys() | terms.keys():
+        data = terms[t] if t in terms else json.loads(schedules[t].read_text(encoding='utf-8'))
+        rows = [(c, v[3], '') for c, v in data.get('courses', {}).items()] + [(c, p, kind) for c, kind, p, *_ in data.get('m', []) if c in data['courses']]
+        for code, p, kind in rows:
+            course, _, sec = code.partition('.')
+            for n in teacher_names(data['people'][p]) if p >= 0 else ():
+                (extra if kind else own)[short_term(t), course, n].add(sec)
+    return {**extra, **own}
+
+
+def write_history(vdir, terms, titles, desc, current, syl=None, sections=None):
     names = {n for t in terms.values() for l in t.values() for n in l} | {x for d in (syl or {}).values() for rows in d.values() for r in rows for x in re.split(r'\s*,\s*', r[2]) if x}
     canon = canon_names(names, current)
     order = sorted(terms, reverse=True)
     depts, rev = defaultdict(dict), defaultdict(lambda: defaultdict(list))
+    # The history already has the merged names, the schedules still have registration's own spellings
+    taught, spelled = defaultdict(set), canon_names(names | {n for _, _, n in sections or ()}, current)
+    for (t, b, n), secs in (sections or {}).items():
+        taught[t, b, canon.get(n, spelled[n])] |= secs
     for b in sorted(set(titles) | set(desc) | {b for t in terms.values() for b in t}):
         hist = []
         for t in order:
@@ -950,7 +975,9 @@ def write_history(vdir, terms, titles, desc, current, syl=None):
             f.unlink()
     tl = [short_term(t) for t in order]
     ti = {t: i for i, t in enumerate(tl)}  # in hocalar.json, semesters are in the order of this list (0 = newest)
-    hoc = {'terms': tl, 'p': {n: [[b] + [ti[t] for t in ts] for b, ts in sorted(v.items())] for n, v in sorted(rev.items())}}
+    # s: the sections, in the order of p: one text per course, "01,02|01" for its semesters
+    hoc = {'terms': tl, 'p': {n: [[b] + [ti[t] for t in ts] for b, ts in sorted(v.items())] for n, v in sorted(rev.items())},
+           's': {n: ['|'.join(','.join(sorted(taught.get((t, b, n), ()))) for t in ts) for b, ts in sorted(v.items())] for n, v in sorted(rev.items())}}
     (vdir / 'hocalar.json').write_text(json.dumps(hoc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     # So that the search also finds courses not offered this year: code -> [name, index of the last semester it was offered
     # (-1 = not offered since 2019-20, only in the catalog)]
@@ -1036,10 +1063,7 @@ def update_history(vdir, data, rescan=(), descs=False):
             if t == max(want) or b not in titles:  # course name: as written in the newest semester
                 titles[b] = name
             per.setdefault(b, [])
-            for one in re.split(r'\s*,\s*', ins):
-                one = re.sub(r'\s+', ' ', re.sub(r'\bDR\.\s*', '', one)).strip()
-                if one and one not in per[b]:
-                    per[b].append(one)
+            per[b] += [one for one in dict.fromkeys(teacher_names(ins)) if one not in per[b]]
         terms[t] = dict(per)
         print(f'  ders geçmişi: {t} {len(per)} ders', file=sys.stderr)
     if descs or not desc:
@@ -1047,7 +1071,7 @@ def update_history(vdir, data, rescan=(), descs=False):
             desc = filled(fetch_descriptions(desc))
             print(f'  ders açıklamaları: {len(desc)}', file=sys.stderr)
     current = {p for t in data.get('terms', {}).values() for p in t.get('people', [])}
-    return write_history(vdir, terms, titles, desc, current, syl)
+    return write_history(vdir, terms, titles, desc, current, syl, teacher_sections(vdir, data.get('terms', {})))
 
 
 PROGRAMS = 'https://bogazici.edu.tr/tr/pages/lisans-programlari/301'
@@ -1496,13 +1520,39 @@ def term_data(term):
     return pack(sink, depts)
 
 
-def warn_lost_depts(term, new, old):
-    """Logs the department codes that had courses before and have none now. The courses may really have been removed, or registration
-    may have returned an empty page for the department. In that case the next run brings them back."""
-    codes = lambda data: {c.split(' ')[0] for c in data.get('courses', {})}
-    lost = sorted(codes(old) - codes(new))
-    if lost:
-        print(f'  {term}: önceki veride dersi olan şu bölümlerin hiç dersi gelmedi: {", ".join(lost)}', file=sys.stderr)
+LOST_DAYS = 3        # days a department that vanished from registration keeps its old courses
+LOST_SHARE = 0.2     # a department also counts as vanished if this share of its sections or less is left...
+LOST_MIN = 15        # ...and it had at least this many
+
+
+def keep_lost_depts(term, new, old, lost, today=None):
+    """The new data of a semester. A department (course code prefix) whose sections are suddenly all or nearly all gone keeps its old
+    ones, because registration sometimes returns an empty page. After LOST_DAYS days it is believed. lost remembers the first
+    day: {semester: {department: day}}; a department that comes back is dropped from it."""
+    today = today or dt.date.today()
+    dept = lambda code: code.split(' ')[0]
+    before, now = (Counter(map(dept, data.get('courses', {}))) for data in (old, new))
+    since = {d: lost.get(term, {}).get(d, today.isoformat()) for d, n in sorted(before.items())
+             if not now[d] or (n >= LOST_MIN and now[d] <= n * LOST_SHARE)}
+    kept = {d: day for d, day in since.items() if (today - dt.date.fromisoformat(day)).days < LOST_DAYS}
+    lost.pop(term, None)
+    if kept:
+        lost[term] = kept
+        warn(f'{term}: şu bölümlerin dersleri registration\'da birden kayboldu, eski dersleri korunuyor: {", ".join(kept)}')
+    if since.keys() - kept.keys():
+        print(f'  {term}: {LOST_DAYS} gündür dersi gelmeyen bölümler siliniyor: {", ".join(sorted(since.keys() - kept.keys()))}', file=sys.stderr)
+    back = {c for c in old.get('courses', {}) if dept(c) in kept and c not in new['courses']}
+    if not back:
+        return new
+    (sink, depts), (was, was_depts) = unpack(new), unpack(old)
+    for part in ('courses', 'ex', 'dlv', 'dep'):
+        sink[part].update({c: v for c, v in was[part].items() if c in back})
+    meets = {m for m in was['meets'] if m[0] in back}
+    sink['meets'] |= meets
+    teachers = {m[2] for m in meets} | {was['courses'][c][3] for c in back}
+    for name, people in was_depts.items():
+        depts[name] = depts.get(name, set()) | people & teachers
+    return {**new, **pack(sink, depts)}
 
 
 SYL = BASE + 'schedule/coursedescription.asp'
@@ -1783,6 +1833,19 @@ def pack(sink, depts):
         'dlv': dict(sorted(sink.get('dlv', {}).items())),  # section -> delivery method (if given)
         'dep': dict(sorted(sink.get('dep', {}).items())),  # section -> departments that can take the course (if given)
     }
+
+
+def unpack(data):
+    """(sink, depts) that pack() turns into this data."""
+    who = lambda i: data['people'][i] if i >= 0 else ''
+    return {
+        'rooms': set(data['rooms']),
+        'courses': {c: v[:3] + [who(v[3])] + v[4:6] for c, v in data['courses'].items()},
+        'meets': {(c, k, who(p), d, s, r) for c, k, p, d, s, r in data['m']},
+        'ex': {c: [(k, who(p), tuple(map(tuple, rows))) for k, p, rows in v] for c, v in data.get('ex', {}).items()},
+        'dlv': dict(data.get('dlv', {})),
+        'dep': dict(data.get('dep', {})),
+    }, {d: {who(p) for p in ps} for d, ps in data['depts'].items()}
 
 
 # ---------------------------------------------------------------- offices
@@ -2767,8 +2830,10 @@ def refresh_placements(page, guide_path, news, recheck=False, today=None):
 
 
 def watch_refresh(data, today=None):
-    """Fetches the schedules of the watched semesters again; if something changed, data['terms'] and data['tchg'] are updated."""
+    """Fetches the schedules of the watched semesters again; if something changed, data['terms'], data['tchg'] and data['lost'] are
+    updated."""
     today = today or dt.date.today()
+    lost, before = data.setdefault('lost', {}), json.dumps(data.get('lost'))
     changed = False
     for t in watched_terms(data, current_terms(data), today):
         cur = data.get('terms', {}).get(t)
@@ -2782,7 +2847,7 @@ def watch_refresh(data, today=None):
             continue
         if not new['m'] and (cur or {}).get('m'):
             continue
-        warn_lost_depts(t, new, cur or {})
+        new = keep_lost_depts(t, new, cur or {}, lost, today)
         new['syl'] = {c: u for c, u in (cur or {}).get('syl', {}).items() if c in new['courses']}
         if term_signature(new) != term_signature(cur):
             data['terms'] = dict(sorted({**data.get('terms', {}), t: new}.items()))
@@ -2791,46 +2856,131 @@ def watch_refresh(data, today=None):
             print(f'  takip: {t} güncellendi ({len(new["courses"])} şube, {len(new["m"])} ders saati)', file=sys.stderr)
         else:
             print(f'  takip: {t} değişmemiş', file=sys.stderr)
-    return changed
+    return changed or json.dumps(lost) != before
+
+
+# ---------------------------------------------------------------- what changed in the sections
+# veri/degisim/<semester>.json, shown on the course page: {'since': first day, 'c': {section: [[day, what, old, new], ...]}},
+# oldest first. what: s = the section itself (1 = offered), h = class hours, r = rooms, i = instructor, f = final exam,
+# x = hours of the LAB / P.S. options.
+CHANGES_KEPT = 12   # newest changes kept per section
+PUBLISHED = 0.1     # share of the sections that must have a value before one more counts as a change
+
+
+def section_facts(data):
+    """section -> {what: value}, the values that are compared from run to run"""
+    hours, rooms = defaultdict(set), defaultdict(set)
+    for c, kind, _, day, slot, room in data.get('m', []):
+        if not kind:
+            hours[c].add(f'{day}{slot}')
+            rooms[c].update(filter(None, room.split(', ')))
+    options = lambda c: sorted(f'{kind} ' + ' '.join(sorted(f'{r[0]}{r[1]}' for r in rows)) for kind, _, rows in data.get('ex', {}).get(c, []) if rows)
+    return {c: {'h': ' '.join(sorted(hours[c])), 'r': ', '.join(sorted(rooms[c])), 'i': data['people'][v[3]] if v[3] >= 0 else '',
+                'f': v[2], 'x': ' | '.join(options(c))} for c, v in data.get('courses', {}).items()}
+
+
+def section_changes(old, new):
+    """[(section, what, old value, new value), ...] between two versions of a semester. Registration publishes the instructors, the hours
+    and the exams of a whole semester at once: as long as nearly no section has them, getting them is not a change."""
+    a, b = section_facts(old), section_facts(new)
+    unpublished = {what for what in 'hrif' if sum(bool(v[what]) for v in a.values()) < PUBLISHED * len(a)}
+    if 'h' in unpublished:   # LAB / P.S. hours come with the class hours; few sections have any
+        unpublished.add('x')
+    out = [(c, 's', int(c in a), int(c in b)) for c in sorted(a.keys() ^ b.keys())]
+    for c in sorted(a.keys() & b.keys()):
+        out += [(c, what, a[c][what], b[c][what]) for what in 'hrifx' if a[c][what] != b[c][what] and (a[c][what] or what not in unpublished)]
+    return out
+
+
+def add_changes(log, changes, day):
+    """Adds the changes seen on this day to log ('c' of the file). What changes twice in a day is one change, and none if it is back
+    to what it was."""
+    for c, what, old, new in changes:
+        rows = log.setdefault(c, [])
+        same = next((r for r in rows if r[:2] == [day, what]), None)
+        if same:
+            same[3] = new
+        else:
+            rows.append([day, what, old, new])
+        log[c] = [r for r in rows if r[2] != r[3]][-CHANGES_KEPT:]
+        if not log[c]:
+            del log[c]
+
+
+def note_changes(vdir, old, new, today=None):
+    """Writes what changed between two versions of the semesters ({semester: data}). A semester's file starts with its first data."""
+    day = (today or dt.datetime.now(ISTANBUL).date()).isoformat()
+    for term, data in new.items():
+        file = vdir / 'degisim' / (term.replace('/', '-') + '.json')
+        saved = json.loads(file.read_text(encoding='utf-8')) if file.exists() else {'since': day, 'c': {}}
+        changes = section_changes(old[term], data) if old.get(term, {}).get('courses') else []
+        add_changes(saved['c'], changes, day)
+        if changes or not file.exists():
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps(saved, ensure_ascii=False, separators=(',', ':'), sort_keys=True), encoding='utf-8')
+            print(f'  {term}: {len(changes)} değişiklik geçmişe yazıldı', file=sys.stderr)
 
 
 # ---------------------------------------------------------------- scheduled runs
 # GitHub starts scheduled runs late when it is busy and drops some of them, so the daily run is not tied to its own cron: the
 # first scheduled run after DAILY_AT does it, whichever cron started that run.
 ISTANBUL = dt.timezone(dt.timedelta(hours=3))
-DAILY_AT = dt.time(7, 10)   # the time of the daily cron in refresh.yml
+DAILY_AT = dt.time(7, 10)   # the time of the daily cron in refresh.yml; the weekly and monthly scans belong to Monday's daily run
 
 
 def stamp(now=None):
     return (now or dt.datetime.now(ISTANBUL)).isoformat(timespec='minutes')
 
 
+def last_due(now, on=lambda day: True):
+    """The latest DAILY_AT that has passed, on a day that fits"""
+    times = (dt.datetime.combine(now.date() - dt.timedelta(days=n), DAILY_AT, ISTANBUL) for n in range(40))
+    return next(t for t in times if t <= now and on(t))
+
+
+def done_since(data, key, time):
+    return bool(data.get(key)) and dt.datetime.fromisoformat(data[key]) >= time
+
+
 def daily_due(data, now=None):
     """Has there been no daily run since the last DAILY_AT? One that broke off ('tried') counts too, it is not repeated all day."""
+    due = last_due(now or dt.datetime.now(ISTANBUL))
+    return not any(done_since(data, key, due) for key in ('built', 'tried'))
+
+
+def weekly_scans(data, now=None):
+    """The long scans that the daily run has to do as well: the weekly ones if there were none since Monday, and the staff profiles
+    if they were not read since the first Monday of the month."""
     now = now or dt.datetime.now(ISTANBUL)
-    due = dt.datetime.combine(now.date(), DAILY_AT, ISTANBUL)
-    if now < due:
-        due -= dt.timedelta(days=1)
-    return all(dt.datetime.fromisoformat(data[k]) < due for k in ('built', 'tried') if data.get(k))
+    if done_since(data, 'weekly', last_due(now, lambda day: day.weekday() == 0)):
+        return []
+    staff = done_since(data, 'staff', last_due(now, lambda day: day.weekday() == 0 and day.day <= 7))
+    return ['--syllabus', '--notes-all'] + ([] if staff else ['--offices'])
 
 
 def scheduled_run(path, run, now=None):
-    """The daily run if it is due, otherwise the two-hourly one; run is main(). If the daily run breaks off, the files go back to
-    what they were, the two-hourly run takes its place and the alarm is raised."""
+    """The daily run if it is due, otherwise the two-hourly one; run is main(). The first daily run of the week does the weekly scans
+    too. If it breaks off, the files go back to what they were and a plain daily run follows; the next day tries the weekly scans
+    again. If the plain one breaks off as well, the two-hourly run takes its place. Either way the alarm is raised."""
     page, veri = path.read_text(encoding='utf-8'), path.parent / 'veri'
     data, _, _ = read_data(page)
     if daily_due(data, now):
-        print(f'günlük tarama (önceki: {data.get("built", "yok")})', file=sys.stderr)
+        extra, alarm = weekly_scans(data, now), []
         with TemporaryDirectory() as tmp:
             kept = shutil.copytree(veri, Path(tmp) / 'veri')
-            try:
-                return run([str(path)])
-            except Exception as e:
-                traceback.print_exc()
-                shutil.rmtree(veri)
-                shutil.copytree(kept, veri)
-                path.write_text(write_data(page, {**data, 'tried': stamp(now)}), encoding='utf-8')
-                raise_alarm([re.sub(r'\s+', ' ', f'günlük tarama yarıda kaldı ({type(e).__name__}: {e})')[:200]])
+            for name, args in [('haftalık', extra), ('günlük', [])] if extra else [('günlük', [])]:
+                print(f'{name} tarama (önceki günlük: {data.get("built", "yok")}, haftalık: {data.get("weekly", "yok")})', file=sys.stderr)
+                try:
+                    run([str(path), *args])
+                    return raise_alarm(alarm)
+                except Exception as e:
+                    traceback.print_exc()
+                    shutil.rmtree(veri)
+                    shutil.copytree(kept, veri)
+                    path.write_text(page, encoding='utf-8')
+                    alarm.append(re.sub(r'\s+', ' ', f'{name} tarama yarıda kaldı ({type(e).__name__}: {e})')[:200])
+        path.write_text(write_data(page, {**data, 'tried': stamp(now)}), encoding='utf-8')
+        raise_alarm(alarm)
     run([str(path), '--only-news', '--watch'])
 
 
@@ -2848,7 +2998,7 @@ def main(argv=None):
     ap.add_argument('--no-notes', action='store_true', help="Bounot'a bakma, eldeki not listesini koru")
     ap.add_argument('--only-news', action='store_true', help='sadece resmi duyuruları ve yeni açıklanan Exchange/Erasmus yerleştirmelerini yenile (ders verisine dokunmaz)')
     ap.add_argument('--watch', action='store_true', help='--only-news ile: takipteki (yeni açılan) dönemlerin ders programını ve sınav döneminde final programını da yenile')
-    ap.add_argument('--due', action='store_true', help='zamanı geldiyse günlük taramayı, gelmediyse iki saatlik taramayı yap (zamanlanmış çalışmalar bunu kullanır)')
+    ap.add_argument('--due', action='store_true', help='zamanı geldiyse günlük taramayı (haftada bir uzun taramalarla), gelmediyse iki saatlik taramayı yap (zamanlanmış çalışmalar bunu kullanır)')
     ap.add_argument('--exchange', type=Path, help='yeni Exchange rehberi HTML dosyasını göm (veri çekmeden)')
     ap.add_argument('--test', action='store_true', help='ağsız testleri çalıştır')
     args = ap.parse_args(argv)
@@ -2878,13 +3028,14 @@ def main(argv=None):
             apply_.update(news=an, quota=fetch_quotas(an, apply_.get('quota')))
         except Exception as e:
             print(f'  ÇAP/yan dal/yatay okunamadı ({e}); eski veri korunuyor', file=sys.stderr)
-        terms_changed, finals = False, data.get('finals', {})
+        terms_changed, finals, old = False, data.get('finals', {}), data.get('terms', {})
         if args.watch:
             terms_changed = watch_refresh(data)
             if exams_near(finals):
                 finals = refresh_finals(data.get('terms', {}), finals)
         if new_page != page or terms_changed or news != data.get('news') or apply_ != data.get('apply') or finals != data.get('finals', {}):
             data['news'], data['apply'], data['finals'] = news, apply_, finals
+            note_changes(path.parent / 'veri', old, data.get('terms', {}))
             path.write_text(write_data(new_page, data), encoding='utf-8')
         print(f'duyurular: {sum(map(len, news["items"].values()))} kayıt; kontenjan tabloları: '
               + ', '.join(f'{k} {len(v["rows"])}' for k, v in apply_.get('quota', {}).items()), file=sys.stderr)
@@ -2919,13 +3070,15 @@ def main(argv=None):
               file=sys.stderr)
     if args.keep:
         fresh = {**{k: v for k, v in old.items() if k not in fresh}, **fresh}
-    # Do not overwrite old, filled data with an empty semester (not published yet).
+    # Do not overwrite old, filled data with an empty semester (not published yet) or an empty department.
+    lost = {k: v for k, v in data.get('lost', {}).items() if k in fresh}
     for k, v in fresh.items():
         if not v['m'] and old.get(k, {}).get('m'):
             print(f'  {k}: sitede veri yok, eski veri korunuyor', file=sys.stderr)
             unread('ders programı', f'{k} boş geldi')
             fresh[k] = old[k]
-        warn_lost_depts(k, fresh[k], old.get(k, {}))
+        elif v is not old.get(k):
+            fresh[k] = keep_lost_depts(k, v, old.get(k, {}), lost)
 
     # Syllabus links: scanned with --syllabus and for watched semesters; otherwise the old links in the file are kept (for sections that still exist).
     for k, v in fresh.items():
@@ -2956,6 +3109,7 @@ def main(argv=None):
     everyone = set().union(*(v['people'] for v in fresh.values())) if fresh else set()
     if args.profiles:
         src['profiles'] = json.loads(args.profiles.read_text(encoding='utf-8'))
+    staff = data.get('staff', '')
     if args.offices or args.profiles_raw:
         vd = path.parent / 'veri'
         load = lambda name: json.loads((vd / name).read_text(encoding='utf-8')) if (vd / name).exists() else {}
@@ -2973,6 +3127,7 @@ def main(argv=None):
             links = {k: keep_unread(old_links.get(k, {}), new, failed) for k, new in links.items()}
             (vd / 'hocalink.json').write_text(json.dumps(links, ensure_ascii=False, separators=(',', ':'), sort_keys=True), encoding='utf-8')
             src['profiles'] = offices
+            staff = stamp()
     if args.burehber:
         src['burehber'] = json.loads(args.burehber.read_text(encoding='utf-8'))
     # "Office:" lines in the syllabi: they fill in the office of instructors who have no profile and no entry in the hand-made
@@ -3054,6 +3209,8 @@ def main(argv=None):
     data = {
         'v': 2,
         'built': stamp(),
+        'weekly': stamp() if args.syllabus else data.get('weekly', ''),  # last weekly scans, see weekly_scans()
+        'staff': staff,  # last scan of the staff profiles (monthly)
         'terms': dict(sorted(fresh.items(), key=lambda kv: kv[0])),
         'past': past,  # past semesters in veri/donemler (planner), newest to oldest
         'pastn': past_counts(path.parent / 'veri', past),  # section counts of the past semesters (shown in the planner's semester list)
@@ -3075,8 +3232,10 @@ def main(argv=None):
         'yv': yv,  # version of veri/yemek.json (cafeteria hours and menu)
         'hv': hv,  # version of the veri/ files: the browser requests them with ?v=hv, so an old cache does not get mixed in
         'tchg': tchg,  # semester -> the day its data last changed (for watch mode)
+        'lost': lost,  # semester -> departments that vanished from registration and keep their old courses for now, see keep_lost_depts()
         'broken': broken,  # sources that could not be read lately, see broken_sources()
     }
+    note_changes(path.parent / 'veri', old, data['terms'])
     shutil.copyfile(path, path.with_suffix(path.suffix + '.bak'))
     path.write_text(write_data(page, data), encoding='utf-8')
     print(f'{path} güncellendi ({len(data["offices"])} ofis). Yedek: {path.name}.bak', file=sys.stderr)
@@ -3160,6 +3319,7 @@ def selftest():
     finally:
         globals().update(real)
         time.sleep = real_sleep
+    selftest_changes()
     cal = {'1': ['Akademik kayıt sisteminin açılışı (10:00)', '2027-01-13', '', 'Kayıt', 'x']}
     assert registration_soon(cal, dt.date(2027, 1, 8)) and not registration_soon(cal, dt.date(2026, 12, 13))
     d = {'terms': {'2026/2027-1': {'m': [1]}, '2026/2027-2': {'m': []}}, 'tchg': {'2026/2027-1': '2026-12-01'}, 'cal': cal}
@@ -3171,8 +3331,22 @@ def selftest():
     d = parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p><strong>AD 101 Introduction to Management (3+0+0) 3 ECTS 5</strong><br />'
                    '<strong>(Yönetime Giriş)</strong><br />An introductory survey.<br /><strong>Prerequisite: AD 100.</strong></p></dd>')
     assert d == {'AD 101': ['Introduction to Management', 'Yönetime Giriş', '3+0+0', '3', '5', 'An introductory survey.', 'AD 100']}, d
-    # A finished semester is written to the archive; current semesters do not appear in the list.
+    # Sections in the instructor history: their own ones, or the LAB if they only teach that; other spellings of the name count too.
     import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        vd = Path(tmp)
+        past_file(vd, '2025/2026-2').parent.mkdir()
+        past_file(vd, '2025/2026-2').write_text(json.dumps({'people': ['DR. UĞUR  AKDOĞAN, ALİ X'], 'courses': {'AD 101.02': ['', '', '', 0], 'AD 101.01': ['', '', '', 0]}, 'm': []}), encoding='utf-8')
+        now_ = {'people': ['ALİ X', 'EMİNE Y'], 'courses': {'AD 101.01': ['', '', '', 0], 'AD 101.03': ['', '', '', -1]},
+                'm': [['AD 101.01', 'LAB', 1, 'M', 1, ''], ['AD 101.03', 'LAB', 0, 'M', 1, ''], ['AD 101.03', 'P.S.', 1, 'M', 2, '']]}
+        found = teacher_sections(vd, {'2026/2027-1': now_})
+        assert found == {('25/26-2', 'AD 101', 'UĞUR AKDOĞAN'): {'01', '02'}, ('25/26-2', 'AD 101', 'ALİ X'): {'01', '02'},
+                         ('26/27-1', 'AD 101', 'ALİ X'): {'01'}, ('26/27-1', 'AD 101', 'EMİNE Y'): {'01', '03'}}, found
+        write_history(vd, {'2025/2026-2': {'AD 101': ['MUSTAFA UĞUR AKDOĞAN', 'ALİ X']}, '2026/2027-1': {'AD 101': ['ALİ X', 'VELİ Z']}}, {}, {}, set(), {}, found)
+        hoc = json.loads((vd / 'hocalar.json').read_text(encoding='utf-8'))
+        assert hoc == {'terms': ['26/27-1', '25/26-2'], 'p': {'ALİ X': [['AD 101', 0, 1]], 'MUSTAFA UĞUR AKDOĞAN': [['AD 101', 1]], 'VELİ Z': [['AD 101', 0]]},
+                       's': {'ALİ X': ['01|01,02'], 'MUSTAFA UĞUR AKDOĞAN': ['01,02'], 'VELİ Z': ['']}}, hoc
+    # A finished semester is written to the archive; current semesters do not appear in the list.
     with tempfile.TemporaryDirectory() as tmp:
         vd = Path(tmp)
         got = archive_terms(vd, {'2025/2026-2': {'m': [1]}, '2026/2027-1': {'m': [1]}}, {'2026/2027-1': {}, '2026/2027-2': {}})
@@ -3484,6 +3658,57 @@ def selftest():
     print('tüm testler geçti')
 
 
+def selftest_changes():
+    """Departments that vanish from registration, and the change history of the sections."""
+    from tempfile import TemporaryDirectory
+
+    def term(sections, lab=()):
+        """{section: (instructor, 'M3 M4', room)} -> semester data; each department page has the department's name"""
+        sink, depts = {'rooms': set(), 'courses': {}, 'meets': set(), 'ex': dict(lab)}, defaultdict(set)
+        for c, (who, hours, room) in sections.items():
+            sink['courses'][c] = ['X', '3', '', who, '5', '']
+            sink['meets'] |= {(c, '', who, h[:-1], int(h[-1]), room) for h in hours.split()}
+            depts[c.split(' ')[0]].add(who)
+        return pack(sink, depts)
+
+    day, lost = dt.date(2027, 1, 12), {}
+    t = '2026/2027-2'
+    full = {**{f'AD {n}.01': (f'A{n}', 'M3 M4', 'M 1171') for n in range(101, 121)}, 'EC 101.01': ('E', 'T1', 'NH 101'), 'HIST 105.01': ('H', '', '')}
+    lab = {'EC 101.01': [('LAB', 'E', (('W', 5, 'NH 102'),))]}
+    old = term(full, lab)
+    assert pack(*unpack(old)) == old
+    assert keep_lost_depts(t, old, {}, lost, day) is old and not lost, lost   # the first data of a semester
+    # EC is gone and only two of the 20 AD sections are left, one of them with a new room: the old sections come back, the new room stays.
+    partial = {c: v for c, v in full.items() if c in ('AD 101.01', 'AD 102.01', 'HIST 105.01')} | {'AD 101.01': ('A101', 'M3 M4', 'NH 401')}
+    for n in range(3):
+        got = keep_lost_depts(t, term(partial), old, lost, day + dt.timedelta(days=n))
+        assert got == term({**full, 'AD 101.01': partial['AD 101.01']}, lab), got
+        assert lost == {t: {'AD': '2027-01-12', 'EC': '2027-01-12'}}, lost
+    assert keep_lost_depts(t, term(partial), old, lost, day + dt.timedelta(days=3)) == term(partial) and not lost, lost
+    few = {c: v for c, v in full.items() if c != 'AD 101.01'}   # a single section that closes is no lost department
+    assert keep_lost_depts(t, term(few), old, lost, day) == term(few) and not lost, lost
+    keep_lost_depts(t, term(partial), old, lost, day)
+    assert lost and keep_lost_depts(t, old, old, lost, day) is old and not lost, lost   # it is back
+
+    now = term({**few, 'AD 102.01': ('B', 'M3 M4', 'M 1171'), 'EC 101.01': ('E', 'T2', 'NH 105'), 'EC 101.02': ('E', 'T1', '')})
+    assert section_changes(old, now) == [('AD 101.01', 's', 1, 0), ('EC 101.02', 's', 0, 1), ('AD 102.01', 'i', 'A102', 'B'),
+                                         ('EC 101.01', 'h', 'T1', 'T2'), ('EC 101.01', 'r', 'NH 101', 'NH 105'), ('EC 101.01', 'x', 'LAB W5', '')], section_changes(old, now)
+    bare = term({c: ('', '', '') for c in full})
+    assert section_changes(bare, old) == [] and len(section_changes(old, bare)) == 65, section_changes(old, bare)
+    with TemporaryDirectory() as tmp:
+        read = lambda: json.loads((Path(tmp) / 'degisim' / '2026-2027-2.json').read_text(encoding='utf-8'))
+        note_changes(Path(tmp), {}, {t: old}, day)
+        assert read() == {'since': '2027-01-12', 'c': {}}, read()
+        moved = lambda hours: term({**full, 'EC 101.01': ('E', hours, 'NH 101')}, lab)
+        note_changes(Path(tmp), {t: old}, {t: moved('T2')}, day)
+        note_changes(Path(tmp), {t: moved('T2')}, {t: moved('T3')}, day)   # two changes on one day are one
+        assert read()['c'] == {'EC 101.01': [['2027-01-12', 'h', 'T1', 'T3']]}, read()
+        note_changes(Path(tmp), {t: moved('T3')}, {t: moved('T4')}, day + dt.timedelta(days=1))
+        assert read()['c'] == {'EC 101.01': [['2027-01-12', 'h', 'T1', 'T3'], ['2027-01-13', 'h', 'T3', 'T4']]}, read()
+        note_changes(Path(tmp), {t: moved('T4')}, {t: moved('T3')}, day + dt.timedelta(days=1))   # taken back the same day
+        assert read() == {'since': '2027-01-12', 'c': {'EC 101.01': [['2027-01-12', 'h', 'T1', 'T3']]}}, read()
+
+
 def selftest_placements():
     """Exchange and Erasmus placement lists, with made-up students and schools."""
     from types import SimpleNamespace as NS
@@ -3617,6 +3842,15 @@ def selftest_schedule():
     assert due(at(2, 19, 37), at(1, 7, 25)) and not due(at(2, 21), at(2, 19, 48)) and due(at(3, 7, 15), at(2, 19, 48))
     assert not due(at(2, 12), at(1, 7, 25), at(2, 10)) and due(at(3, 8), at(1, 7, 25), at(2, 10))
     assert due(at(2, 12))                            # no date at all: the first run
+    # 1 March 2027 is the first Monday of the month, 8 March the next one.
+    long = lambda now, weekly=None, staff=None: ' '.join(weekly_scans({k: stamp(v) for k, v in (('weekly', weekly), ('staff', staff)) if v}, now))
+    week, month = '--syllabus --notes-all', '--syllabus --notes-all --offices'
+    before = dt.datetime(2027, 2, 22, 9, tzinfo=ISTANBUL)
+    assert long(at(1, 7), before, before) == '' and long(at(1, 7, 15), before, before) == month and long(at(1, 7, 15), before) == month
+    assert long(at(4, 9), before, before) == month                  # Monday's run was dropped: Thursday makes up for it
+    assert long(at(2, 9), at(1, 9), at(1, 9)) == '' and long(at(8, 9), at(1, 9), at(1, 9)) == week
+    assert long(at(8, 9), at(1, 9), before) == month                # the profiles could not be read on the 1st
+    assert long(at(28, 9), at(23, 9), at(4, 9)) == '' and long(at(29, 9), at(23, 9), at(4, 9)) == week
     crons = (Path(__file__).parent / '.github' / 'workflows' / 'refresh.yml').read_text(encoding='utf-8')
     assert f"cron: '{DAILY_AT.minute} {DAILY_AT.hour - 3} * * *'" in crons, 'refresh.yml ile DAILY_AT aynı saat değil'
     old = os.environ.pop('GITHUB_OUTPUT', None)
@@ -3627,27 +3861,32 @@ def selftest_schedule():
             os.environ['GITHUB_OUTPUT'] = str(out)
             calls = []
 
-            def run(argv, broken=False):
-                calls.append(argv[1:])
-                if broken and len(argv) == 1:
+            def run(argv, broken):
+                args = ' '.join(argv[1:])
+                calls.append(args)
+                if args in broken:
                     note.write_text('half', encoding='utf-8')
                     (note.parent / 'new.json').write_text('{}', encoding='utf-8')
+                    path.write_text('half', encoding='utf-8')
                     raise KeyError('a\nb')
 
-            def scheduled(now, broken=False):
+            def scheduled(now, *broken):
                 calls.clear()
                 with redirect_stderr(io.StringIO()):
                     scheduled_run(path, lambda argv: run(argv, broken), now)
-                return [' '.join(c) for c in calls], read_data(path.read_text(encoding='utf-8'))[0]
-            path.write_text(OPEN + json.dumps({'built': stamp(at(1, 7, 25))}) + CLOSE, encoding='utf-8')
+                return calls, read_data(path.read_text(encoding='utf-8'))[0]
+            news, was = '--only-news --watch', {'built': stamp(at(1, 7, 25)), 'weekly': stamp(at(1, 7, 25)), 'staff': stamp(at(1, 7, 25))}
+            path.write_text(OPEN + json.dumps(was) + CLOSE, encoding='utf-8')
             note.write_text('whole', encoding='utf-8')
-            assert scheduled(at(2, 5)) == (['--only-news --watch'], {'built': stamp(at(1, 7, 25))})
-            assert scheduled(at(2, 10))[0] == [''] and not out.exists()
-            made, data = scheduled(at(2, 10), broken=True)
-            assert made == ['', '--only-news --watch'] and data == {'built': stamp(at(1, 7, 25)), 'tried': stamp(at(2, 10))}, (made, data)
-            assert note.read_text(encoding='utf-8') == 'whole' and [f.name for f in note.parent.iterdir()] == ['x.json']
-            assert out.read_text(encoding='utf-8').startswith('alarm=günlük tarama yarıda kaldı (KeyError: ') and out.read_text(encoding='utf-8').count('\n') == 1
-            assert scheduled(at(2, 12))[0] == ['--only-news --watch'] and scheduled(at(3, 8))[0] == ['']
+            whole = lambda: note.read_text(encoding='utf-8') == 'whole' and [f.name for f in note.parent.iterdir()] == ['x.json']
+            alarms = lambda: out.read_text(encoding='utf-8').splitlines()
+            assert scheduled(at(2, 5)) == ([news], was) and scheduled(at(2, 10)) == ([''], was) and scheduled(at(8, 10)) == ([week], was)
+            assert not out.exists()
+            assert scheduled(at(8, 10), week) == ([week, ''], was) and whole()   # the weekly scans break off: a plain daily run follows
+            assert len(alarms()) == 1 and alarms()[0].startswith('alarm=haftalık tarama yarıda kaldı (KeyError: '), alarms()
+            assert scheduled(at(2, 10), '') == (['', news], {**was, 'tried': stamp(at(2, 10))}) and whole()
+            assert len(alarms()) == 2 and alarms()[1].startswith('alarm=günlük tarama yarıda kaldı (KeyError: '), alarms()
+            assert scheduled(at(2, 12))[0] == [news] and scheduled(at(3, 8))[0] == ['']
     finally:
         os.environ.pop('GITHUB_OUTPUT', None)
         if old is not None:

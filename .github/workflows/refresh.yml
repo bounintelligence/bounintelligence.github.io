@@ -2,17 +2,28 @@ name: BOUN Intelligence verisini yenile
 on:
   schedule:
     # GitHub yoğunken zamanlanmış çalışmaları geciktiriyor ya da atlıyor, en çok da saat başlarında. O yüzden saat başına kurulu
-    # çalışma yok ve günlük tarama kaçarsa sonraki iki saatlik çalışma onu yapıyor (boun_refresh.py --due).
+    # çalışma yok ve hiçbir tarama kendi saatine bağlı değil: her çalışma sırası gelen taramayı yapıyor (boun_refresh.py --due).
+    #   günlük tarama     07:10'dan sonraki ilk çalışma
+    #   haftalık tarama   pazartesi 07:10'dan sonraki ilk günlük tarama (syllabus linkleri, kotalar, bütün Bounot notları), ayın ilk
+    #                     pazartesisinden sonra bir kez hoca profilleriyle birlikte
+    #   iki saatlik       diğer bütün çalışmalar: duyurular, yeni Exchange/Erasmus yerleştirmeleri, ÇAP/yan dal/yatay PDF'leri, ders
+    #                     seçim döneminde yeni dönemin ders programı, sınav döneminde final programı (değişmediyse commit yok)
     - cron: '10 4 * * *'     # her gün 07:10 (İstanbul), boun_refresh.py içindeki DAILY_AT ile aynı saat
-    - cron: '30 4 * * 1'     # pazartesi 07:30: syllabus linklerini ve tüm Bounot notlarını da tara
-    - cron: '20 */2 * * *'   # iki saatte bir: duyurular, yeni Exchange/Erasmus yerleştirmeleri, ÇAP/yan dal/yatay PDF'leri ve ders seçim döneminde yeni dönemin ders programı, sınav döneminde final programı (değişmediyse commit yok)
+    - cron: '20 */2 * * *'   # iki saatte bir
+  # Dış zamanlayıcı (cron-job.org) da iki saatte bir mod=zamanli ile başlatıyor: bu yolla başlatılan çalışmalar şimdiye kadar hiç atlanmadı.
   workflow_dispatch:
+    inputs:
+      mod:
+        description: 'gunluk: tam günlük tarama. zamanli: sırası gelen tarama (dış zamanlayıcı bunu gönderir)'
+        type: choice
+        options: [gunluk, zamanli]
+        default: gunluk
 permissions:
   contents: write
 concurrency:
   group: refresh
   cancel-in-progress: false
-  queue: max   # bekleyenler sırayla çalışsın (varsayılanda yeni gelen çalışma, sırada bekleyen haftalık taramayı iptal eder)
+  queue: max   # bekleyenler sırayla çalışsın (varsayılanda yeni gelen çalışma, sırada bekleyeni iptal eder)
 jobs:
   refresh:
     runs-on: ubuntu-latest
@@ -34,23 +45,14 @@ jobs:
         run: python3 boun_refresh.py --test
       - name: Veriyi yenile
         id: yenile
+        env:
+          MOD: ${{ inputs.mod || 'zamanli' }}   # zamanlanmış çalışmada mod boş gelir
         run: |
-          # Saatler yukarıdaki cron satırlarıyla birebir aynı olmalı. Tanınmayan saat hata verir ki yanlış tarama sessizce çalışmasın.
-          case "${{ github.event.schedule }}" in
-            '30 4 * * 1')
-              # ayın ilk pazartesisi hoca profilleri de baştan taranır (~1 saat)
-              if [ "$(date +%d)" -le 7 ]; then OFF=--offices; else OFF=; fi
-              python3 boun_refresh.py index.html --syllabus --notes-all $OFF ;;
-            '10 4 * * *' | '20 */2 * * *')
-              # bugünün günlük taraması yapılmadıysa o, yapıldıysa iki saatlik tarama: duyurular + yeni yerleştirme listeleri +
-              # takipteki (yeni açılan) dönemin ders programı + sınav döneminde final programı
-              python3 boun_refresh.py index.html --due ;;
-            '')   # elle başlatınca saat boş gelir: günlük tarama
-              python3 boun_refresh.py index.html ;;
-            *)
-              echo "::error::Tanınmayan çalışma saati: ${{ github.event.schedule }}"
-              exit 1 ;;
-          esac
+          if [ "$MOD" = gunluk ]; then
+            python3 boun_refresh.py index.html
+          else
+            python3 boun_refresh.py index.html --due
+          fi
       - name: Değiştiyse kaydet
         run: |
           rm -f index.html.bak
