@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
 <meta name="color-scheme" content="dark light">
 <!-- Erasmus/Exchange rehberi: veri/exchange.html, sadece o sayfa açılınca iner (?v= dosyanın sürümü). -->
-<meta name="bi-exchange" content="veri/exchange.html?v=d76dca0b36">
+<meta name="bi-exchange" content="veri/exchange.html?v=19c1ea24fc">
 <meta name="author" content="Ömer Cem Batırel">
 <link rel="icon" type="image/svg+xml" href="img/icon.svg">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
@@ -172,6 +172,10 @@
   select, .input {
     height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); outline: none;
   }
+  .input:placeholder-shown { text-overflow: ellipsis; }
+  /* no up/down arrows in number boxes: in the narrow ones they cover the text */
+  .input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+  .input[type="number"]::-webkit-inner-spin-button, .input[type="number"]::-webkit-outer-spin-button { appearance: none; -webkit-appearance: none; margin: 0; }
   select { padding-right: 30px; appearance: none; cursor: pointer;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d939f' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 9px center; background-size: 15px; }
@@ -978,7 +982,7 @@
   @media (max-width: 700px) {
     .grow { grid-template-columns: 84px minmax(0, 1fr) auto; }
     .grow .muted:not(.gnote) { display: none; }
-    .gsim .grow { grid-template-columns: minmax(0, 1fr) 46px 92px auto; gap: 6px; }
+    .gsim .grow { grid-template-columns: minmax(0, 1fr) 56px 92px auto; gap: 6px; }
     .gsim .grow .input { width: 100%; box-sizing: border-box; padding-left: 8px; padding-right: 4px; }
     .gsim .grow .gnote { display: none; }
   }
@@ -1494,6 +1498,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=5cf0c70f92"></script>
+<script src="app.js?v=4f4773049c"></script>
 </body>
 </html>

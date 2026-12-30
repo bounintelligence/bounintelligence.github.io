@@ -1626,7 +1626,7 @@ function renderPlanner(view, _arg, _q, m) {
     noHours = LIST.length > 0 && !LIST.some(s => s.meetings.length);
     secsByPrefix = new Map(); for (const s of LIST) secsByPrefix.set(s.prefix, (secsByPrefix.get(s.prefix) || 0) + 1);
     for (const s of LIST) {
-      s._hay = [s.disp, s.id, s.id.replace(" ", ""), s.code, s.name, s.instr, ...(s.extras || []).map(e => e.instr)].join(" ").toLocaleLowerCase("tr");
+      s._hay = fold([s.disp, s.id, s.id.replace(" ", ""), s.code, s.name, s.instr, ...(s.extras || []).map(e => e.instr)].join(" "));
       const num = s.code.slice(s.prefix.length).trim();
       s._lvl = /^[1-4]/.test(num) ? "ug" : /^[5-9]/.test(num) ? "g" : "";
     }
@@ -1789,14 +1789,14 @@ function renderPlanner(view, _arg, _q, m) {
     return true;
   }
   function filtered(){
-    const q = F.q.trim().toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
+    const q = fold(F.q.trim()).split(/\s+/).filter(Boolean);
     const occ = F.hideConf ? occupancy(null) : null;
     // When a full course code is searched (e.g. MATH 101 clicked in a program), the department code filter is not applied
     const exactQ = /^[a-z]{2,5}\s?\d{3}[a-z0-9]?$|^[a-z]{2,5}\s?\d{2}[a-z]$/i.test(F.q.trim());
     // Order: first the codes that start with the typed text (math -> MATH 101, 102, ...), then those that contain it, last the
     // matches in the name/instructor; each group is in code order (smallest to largest).
-    const qq = F.q.toLocaleLowerCase("tr").replace(/\s+/g, "");
-    const rank = s => { const c = s.code.replace(/\s+/g, "").toLocaleLowerCase("tr"); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : 2; };
+    const qq = squash(F.q);
+    const rank = s => { const c = squash(s.code); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : 2; };
     // If a department name is typed ("işletme", "iktisat", "bil"), that department's courses are included too, at the top: first
     // the departments whose name starts with the typed text, and at the same level the department with more sections
     // ("bi" -> CMPE). Course name and instructor matches come after them.
@@ -2123,8 +2123,8 @@ function renderPlanner(view, _arg, _q, m) {
     else if (/^[A-Z]{2,5}\d{0,3}[A-Z]?$/.test(code) && LIST.some(x => codeHit(x, code))) {
       for (const x of LIST) if (codeHit(x, code)) add(x.instr, x.id); mode = "code";
     } else {
-      const ws = raw.toLocaleLowerCase("tr").split(/\s+/);
-      for (const x of LIST) if (ws.every(w => (x.instr || "").toLocaleLowerCase("tr").includes(w))) add(x.instr, x.id); mode = "name";
+      const ws = fold(raw).split(/\s+/);
+      for (const x of LIST) if (ws.every(w => fold(x.instr || "").includes(w))) add(x.instr, x.id); mode = "name";
     }
     const rows = [...by].sort((a, b) => a[0].localeCompare(b[0], "tr"));
     return { mode, rows };
