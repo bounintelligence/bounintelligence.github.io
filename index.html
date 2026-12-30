@@ -755,7 +755,27 @@
   .planner .draft { cursor: default; transition: border-color .12s; }
   /* Fareyle, üç sütun yan yanayken kartın üzerine gelmek yeterli. "Takvimde gör" düğmesi dokunmatik ekranda ve takvimin yukarıda kaldığı orta genişlikte görünür */
   @media (hover: hover) and (pointer: fine) { @container planner (min-width: 1001px) { .planner .draft [data-dprev] { display: none; } } }
-  .planner .cands { margin-top: 4px; }
+  /* Botun aday dersleri: kesin mi seçmeli mi */
+  .planner .candl { border: 1px solid var(--line); border-radius: 8px; }
+  .planner .cand { display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 10px; }
+  .planner .cand + .cand { border-top: 1px solid var(--line); }
+  .planner .cn { flex: 1; min-width: 0; font-size: 13px; line-height: 1.25; }
+  .planner .cn span { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .planner .cand .seg { flex: none; }
+  .planner .cand .seg button { padding: 4px 8px; font-size: 12px; }
+  .planner .cx { flex: none; border: 0; background: none; color: var(--muted); padding: 6px 8px; }
+  .planner .cx:hover { color: var(--red); }
+  .planner .elecn { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; }
+  .planner .elecn .inp { width: auto; padding: 4px 8px; }
+  /* Planda değişenler ve takvime ekle */
+  .planner .confbox.chgbox { background: var(--primary-soft); color: var(--text); margin-top: 0; }
+  .planner .chgbox div { margin-top: 4px; }
+  .planner .chgbox div b { display: inline; }
+  .planner .chgbox .btn { margin-top: 8px; }
+  .planner .mtabs b.chg { background: var(--amber); color: #1a1a1a; }
+  .planner .icsbtn { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+  .planner .icsbtn .i { width: 16px; height: 16px; }
+  .planner .icsnote { padding: 0 0 12px; margin-top: -4px; font-size: 12.5px; }
   /* Bot önizlemesi: "draft" adı soldaki program kartlarıyla çakışıp kutulara 8px üst boşluk veriyordu */
   .planner .blk.drf { outline: 1.5px dashed var(--primary); outline-offset: -1px; }
   /* Takvim kutuları köşeli */
@@ -1519,6 +1539,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=da07b0e442"></script>
+<script src="app.js?v=ad455be422"></script>
 </body>
 </html>

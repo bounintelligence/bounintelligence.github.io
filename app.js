@@ -1600,6 +1600,8 @@ function renderCourseIndex(view, missing) {
 // now comes from the embedded semester data (no step for loading JSON). Additions: the schedule bot,
 // the warning for finals on the same day, candidate courses.
 // =====================================================================
+const dataBuilt = () => DATA.built ?? '';
+const hasFinals = term => DATA.finals?.term === term && DATA.finals.rows.length > 0;
 function plannerData(t, term = state.term) {
   // The planner's section format, built from the embedded semester data:
   // { id, disp, code, prefix, sec, name, cr, ects, instr, exam, req, meetings:[{d,s,r}], extras:[{type,instr,rooms,meetings}] }
@@ -1694,14 +1696,6 @@ function plannerTermOptions(cur = state.term) {
     + PAST.map(t => opt(t)).join('');   // all semesters in one list, newest to oldest
 }
 
-// This year's summer school: "Yaz Öğretimi ... derslerinin başlaması" (summer classes begin) and "... son günü" (last day)
-// in the academic calendar ([start, end] or null).
-// (Inside renderPlanner, DATA is the planner's own data, so the calendar is read here.)
-function summerSpan(term) {
-  const ev = re => Object.values(DATA.cal ?? {}).find(e => re.test(e[0]) && e[1].startsWith(term.slice(5, 9)));
-  const a = ev(/^Yaz Öğretimi.*derslerinin başlaması/i), b = ev(/^Yaz Öğretimi.*derslerinin son günü/i);
-  return a && b ? [a[1], b[1]] : null;
-}
 function renderPlanner(view, _arg, _q, m) {
   view.append(document.getElementById('planner-tpl').content.cloneNode(true));
   const root = view.querySelector('.planner');
@@ -1751,18 +1745,22 @@ function renderPlanner(view, _arg, _q, m) {
   const LS_KEY = "boun-planner-state-v1:" + term;
   // Saved plans, or null if there is no record or it is broken
   function readPlans(){
-    try { const s = JSON.parse(store.get(LS_KEY)); return Array.isArray(s?.plans) && s.plans.length ? { ...s, cands: s.cands || [] } : null; } catch { return null; }
+    try { const s = JSON.parse(store.get(LS_KEY)); return Array.isArray(s?.plans) && s.plans.length ? { ...s, cands: s.cands || [], elec: s.elec || [], elecN: s.elecN || 1 } : null; } catch { return null; }
   }
-  let st = { plans: [{ id: "p1", name: "Plan A", items: [] }], active: "p1", cands: [], ...readPlans() };
-  const save = () => store.set(LS_KEY, JSON.stringify(st));
+  // cands: candidate courses of the bot, elec: the ones among them that are electives, elecN: how many electives a schedule gets
+  let st = { plans: [{ id: "p1", name: "Plan A", items: [] }], active: "p1", cands: [], elec: [], elecN: 1, ...readPlans() };
+  function save(){
+    for (const p of st.plans) for (const it of p.items) if (!it.was) markSeen(it);
+    store.set(LS_KEY, JSON.stringify(st));
+  }
   // Reads the plans again when another tab changes them, otherwise the next save in this tab would overwrite them. The plan
   // that is open in this tab stays open
   function syncPlans(){
     const saved = readPlans(); if (!saved) return;
-    const { active, cands } = st;
+    const { active } = st, candidates = () => JSON.stringify([st.cands, st.elec, st.elecN]), before = candidates();
     st = saved;
     if (st.plans.some(p => p.id === active)) st.active = active; else closePreview();
-    if (String(st.cands) !== String(cands)) clearDrafts();
+    if (candidates() !== before) clearDrafts();
     renderAll();
     if (!$("cm").hidden) redrawCurr();
   }
@@ -1809,7 +1807,10 @@ function renderPlanner(view, _arg, _q, m) {
     for (const c of [...F.camps]) if (!present.includes(c)) F.camps.delete(c);
     $("camps").innerHTML = present.map(c => `<button type="button" data-c="${esc(c)}" aria-pressed="${F.camps.has(c)}">${esc(c)}</button>`).join("") || `<span class="hint">Bu dönemin ders saatleri ve derslikleri henüz yok.</span>`;
     $("term").innerHTML = plannerTermOptions(term);
+    checkPlans();
     renderAll();
+    const n = plan().items.filter(it => changesOf(it).length).length;
+    if (n) toast(`Planındaki ${n} dersin bilgisi değişti. Ayrıntısı Programım'da.`);
   }
 
   // ---------- Helpers ----------
@@ -1904,6 +1905,60 @@ function renderPlanner(view, _arg, _q, m) {
   let toastT;
   function toast(msg, err){ const t = $("toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : ""); clearTimeout(toastT); toastT = setTimeout(() => t.className = "toast", 3200); }
 
+  // ---------- What changed since you last looked ----------
+  // Every course in a plan keeps the hours, rooms and instructor you last saw:
+  // it.was = { ms: meetings, who: instructor, x: { LAB: meetings of the chosen LAB } }
+  // When registration changes them, the plan panel shows the old and the new until you press "Tamam".
+  const seenExtra = (it, type) => SEC.get(it.id).extras[it.extras[type]]?.meetings;
+  function markSeen(it){
+    const s = SEC.get(it.id); if (!s) return;
+    it.was = { ms: s.meetings, who: s.instr, x: Object.fromEntries(Object.keys(it.extras || {}).map(t => [t, seenExtra(it, t)])) };
+  }
+  const hoursKey = ms => ms.map(m => key(m.d, m.s)).sort().join();
+  const roomsOf = ms => [...new Set(ms.flatMap(m => (m.r || "").split(/,\s*/)).filter(Boolean))].sort().join(", ");
+  // Older data than the plans were last checked with (the saved copy without internet, or a tab left open) shows no changes,
+  // otherwise it would report them backwards.
+  const isCurrent = () => !isPast && !(st.built > dataBuilt());
+  // A chosen LAB/P.S. is stored by its place in the section's list, and that list can change. This finds the same hours again;
+  // if they are gone from a list with several options, nothing stays chosen and changesOf reports it.
+  function findExtras(it){
+    const s = SEC.get(it.id); if (!s || !it.was) return;
+    for (const [type, was] of Object.entries(it.was.x)) {
+      if (!was || !(type in it.extras)) continue;
+      const same = extraGroups(s).get(type) || [], hits = same.filter(i => hoursKey(s.extras[i].meetings) === hoursKey(was));
+      if (hits.includes(it.extras[type])) continue;
+      const i = hits.find(i => roomsOf(s.extras[i].meetings) === roomsOf(was)) ?? hits[0] ?? (same.length === 1 ? same[0] : undefined);
+      if (i === undefined) delete it.extras[type]; else it.extras[type] = i;
+    }
+  }
+  function checkPlans(){
+    const items = st.plans.flatMap(p => p.items);
+    if (!items.length || !isCurrent()) return;
+    items.forEach(findExtras);
+    st.built = dataBuilt();
+    save();
+  }
+  // The changes of one plan item as sentences
+  function changesOf(it){
+    const s = SEC.get(it.id), was = it.was, out = [];
+    if (!s || !was || !isCurrent()) return out;
+    const compare = (what, old, now) => {
+      const to = fmtC(now);
+      if (hoursKey(old) !== hoursKey(now)) out.push(!old.length ? `${what}saati açıklandı: ${to}` : !now.length ? `${what}saati kaldırıldı, eskisi ${fmt(old)}` : `${what}saati değişti: ${fmt(old)} yerine ${to}`);
+      else if (roomsOf(old) !== roomsOf(now)) out.push(!roomsOf(old) ? `${what}dersliği belli oldu: ${roomsOf(now)}` : !roomsOf(now) ? `${what}dersliği kaldırıldı, eskisi ${roomsOf(old)}` : `${what}dersliği değişti: ${roomsOf(old)} yerine ${roomsOf(now)}`);
+    };
+    compare("", was.ms, s.meetings);
+    for (const [type, old] of Object.entries(was.x)) {
+      if (!old) continue;
+      if (type in it.extras) compare(`${type} `, old, seenExtra(it, type));
+      else out.push(`seçtiğin ${type} saati artık yok (${fmt(old)}), yeniden seç`);
+    }
+    const nobody = n => !n || n === "STAFF";
+    if (squash(was.who) !== squash(s.instr) && !(nobody(was.who) && nobody(s.instr)))
+      out.push(nobody(was.who) ? `hocası belli oldu: ${personName(s.instr)}` : nobody(s.instr) ? `hocası kaldırıldı, eskisi ${personName(was.who)}` : `hocası değişti: ${personName(was.who)} yerine ${personName(s.instr)}`);
+    return out;
+  }
+
   // ---------- Actions ----------
   function addSection(id){
     const p = plan(); if (p.items.some(i => i.id === id)) return;
@@ -1917,10 +1972,12 @@ function renderPlanner(view, _arg, _q, m) {
   function toggleExtra(id, type, idx){
     const it = plan().items.find(i => i.id === id); if (!it) return;
     it.extras ||= {};
-    if (it.extras[type] === idx) { delete it.extras[type]; save(); renderAll(); return; }
+    if (it.extras[type] === idx) { delete it.extras[type]; delete it.was?.x[type]; save(); renderAll(); return; }
     const e = SEC.get(id).extras[idx];
     const conf = conflictsWith(e.meetings, id);
-    it.extras[type] = idx; save(); renderAll();
+    it.extras[type] = idx;
+    if (it.was) it.was.x[type] = e.meetings;
+    save(); renderAll();
     if (conf.size) toast(`Bu ${type} saati ${[...conf].map(disp).join(", ")} ile çakışıyor; takvimde kırmızı görünür.`);
   }
   function toggleCells(keys, force){
@@ -1929,10 +1986,11 @@ function renderPlanner(view, _arg, _q, m) {
     shown = 150; renderCells(); renderResults(); renderDrafts();
   }
   // When the candidates change, the old schedules are no longer valid
-  function setCands(codes){ st.cands = codes; clearDrafts(); save(); renderResults(); renderDrafts(); }
+  function setCands(codes){ st.cands = codes; st.elec = st.elec.filter(c => codes.includes(c)); clearDrafts(); save(); renderResults(); renderDrafts(); }
+  function setElective(code, on){ st.elec = [...st.elec.filter(c => c !== code), ...(on ? [code] : [])]; clearDrafts(); save(); renderDrafts(); }
   const toggleCand = code => setCands(st.cands.includes(code) ? st.cands.filter(c => c !== code) : [...st.cands, code]);
   // When the plan changes, the calendar shows that plan and the bot's preview closes
-  function openPlan(id){ st.active = id; closePreview(); save(); renderAll(); }
+  function openPlan(id){ st.active = id; icsNote = ""; closePreview(); save(); renderAll(); }
 
   // ---------- Filtering ----------
   // "TK" matches only TK courses (not TKL), "TK2" the TK courses whose number starts with 2. If the department code is not
@@ -2201,7 +2259,9 @@ function renderPlanner(view, _arg, _q, m) {
     const p = plan();
     const mc = root.querySelector('#pl-mcount'); if (mc) mc.textContent = p.items.length;
     const sel = $("planSel");
-    sel.innerHTML = st.plans.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? " selected" : ""}>${esc(x.name)} (${x.items.length})</option>`).join("");
+    const hasNews = x => !!DATA && x.items.some(it => changesOf(it).length);
+    sel.innerHTML = st.plans.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? " selected" : ""}>${esc(x.name)} (${x.items.length})${hasNews(x) ? " · değişti" : ""}</option>`).join("");
+    mc?.classList.toggle("chg", hasNews(p));
     $("calTitle").textContent = p.name;
     if (!DATA) { $("plan").innerHTML = ""; return; }
 
@@ -2226,7 +2286,9 @@ function renderPlanner(view, _arg, _q, m) {
       });
     const exams = examClashes(items);
     const hops = campusHops(items);
+    const news = items.flatMap(it => changesOf(it).map(t => `<div><b>${esc(disp(it.id))}</b> ${esc(t)}</div>`));
     let h = `<h2>Programım</h2>
+      ${news.length ? `<div class="confbox chgbox"><b>Planında değişenler</b>${news.join("")}<button class="btn small" id="pl-seen" type="button">Tamam</button></div>` : ""}
       <div class="totals">
         <div><b>${items.length}</b><span>ders</span></div>
         <div><b>${cr}</b><span>kredi</span></div>
@@ -2236,6 +2298,7 @@ function renderPlanner(view, _arg, _q, m) {
       ${confSummary.length ? `<div class="confbox"><b>Çakışmalar</b>${confSummary.map(t => `<div>${esc(t)}</div>`).join("")}</div>` : ""}
       ${hops.length ? `<div class="confbox hopbox"><b>Arka arkaya farklı kampüs</b>${hops.map(x => `<div>${esc(hopText(x))}: ${esc(hopNote(x))}</div>`).join("")}</div>` : ""}
       ${exams.length ? `<div class="confbox exam"><b>Aynı gün final</b>${exams.map(([d, l]) => `<div>${esc(d)}: ${esc(l.join(", "))}</div>`).join("")}</div>` : ""}
+      ${items.length && !isPast ? `<button class="btn icsbtn" id="pl-ics" type="button"><svg class="i" aria-hidden="true"><use href="#i-takvim"/></svg> Takvime ekle</button>${icsNote ? `<div class="empty icsnote">${esc(icsNote)}</div>` : ""}` : ""}
 `;
     $("clearPlan").disabled = !items.length;
     if (missing.length) h += `<div class="empty" style="color:var(--red)">Bu dönemin verisinde bulunamadı: ${missing.map(esc).join(", ")} <button class="btn small" id="pl-dropMissing">Kaldır</button></div>`;
@@ -2270,10 +2333,51 @@ function renderPlanner(view, _arg, _q, m) {
     $("plan").innerHTML = h;
   }
 
+  // ---------- Calendar file ----------
+  // One weekly event per block of hours, from the first to the last day of classes, without the holidays. Finals are added once
+  // the exam schedule of this semester is out.
+  let icsNote = "";
+  function calendarEvents(span){
+    const events = [], label = (it, part) => disp(it.id) + (part ? " " + part : "");
+    for (const it of plan().items) {
+      const s = SEC.get(it.id); if (!s) continue;
+      const parts = [["", s.meetings, s.instr], ...Object.entries(it.extras || {}).map(([t, i]) => [t, s.extras[i].meetings, s.extras[i].instr])];
+      const event = (kind, title, who, rest) => events.push({ uid: `${term}-${s.id}-${kind}`.replace(/[^\w.-]+/g, "-"), title: `${title} · ${s.name}`,
+        note: who && who !== "STAFF" ? personName(who) : "", ...rest });
+      for (const [part, ms, who] of parts) for (const r of mergeRuns(ms)) {
+        const { on, off } = classDates(span, r.d, r.start + 8); if (!on.length) continue;
+        event(`${part}-${r.d}${r.start}`, label(it, part), who, { date: on[0], until: on.at(-1), skip: off.filter(d => d > on[0] && d < on.at(-1)),
+          from: tStart(r.start), to: tEnd(r.end), place: [r.rooms.join(", "), ...campsOf(r.rooms).map(c => c + " Kampüs")].filter(Boolean).join(", ") });
+      }
+      const finals = new Map();   // rows at the same time are the possible rooms of one exam
+      if (hasFinals(term)) for (const r of finalsOfSection(s.id)) { const k = r.slice(0, 3).join(); finals.set(k, [...(finals.get(k) || []), r]); }
+      for (const [k, rows] of finals) {
+        const [date, from, to] = k.split(",");
+        event(`final-${date}-${from.replace(":", "")}`, `Final: ${label(it, "")}`, s.instr, { date, from, to, place: rows.map(r => r[6]?.length && r[6].length <= 6 ? r[6].join(", ") : r[5]).filter(Boolean).join(" ya da ") });
+      }
+    }
+    return events;
+  }
+  function addToCalendar(){
+    const span = classSpan(term), items = plan().items.filter(it => SEC.has(it.id));
+    if (noHours) return toast("Bu dönemin ders saatleri henüz yayımlanmadı.", true);
+    if (!span) return toast("Bu dönemin ders başlangıç ve bitiş tarihleri akademik takvimde henüz yok.", true);
+    const events = calendarEvents(span);
+    if (!events.length) return toast("Planındaki derslerin saati yok.", true);
+    download(`${plan().name} ${term.replace("/", "-")}.ics`, "text/calendar;charset=utf-8", icsFile(`${plan().name} · ${termLong(term)}`, events));
+    const unpicked = items.flatMap(it => [...extraGroups(SEC.get(it.id)).keys()].filter(t => !(t in (it.extras || {}))).map(t => `${disp(it.id)} ${t}`));
+    icsNote = ["Dosya indi. Açınca telefonun ya da bilgisayarın dersleri takvimine eklemeyi sorar. Google Takvim'de bilgisayardan Ayarlar > İçe aktar'a git.",
+      unpicked.length ? `Saatini seçmediğin için eklenmeyenler: ${unpicked.join(", ")}.` : "",
+      hasFinals(term) ? "" : "Finaller açıklanınca buradan yeniden ekleyebilirsin.",
+      span[1] < isoIST() ? "Bu dönemin dersleri bitti, takvimde geçmiş haftalarda görünürler." : ""].filter(Boolean).join(" ");
+    renderPlan();
+  }
+
   // ---------- Schedule bot ----------
   // Tries every section and LAB/P.S. option of the candidate courses and goes through all combinations (no AI, plain search).
   // Sections with the same hours and campuses count as one option, which makes the search smaller. A branch is cut when it
   // goes over the conflict budget (0–3 hours).
+  // Electives: the search runs for every group of N electives next to the courses that are certain.
   // Filters: earliest start, latest end, free days, only the selected hours, campus changes, department eligibility.
   // draftPrev: the schedule shown on the calendar with dashed lines (while hovering over its card), draftPin: the one pinned
   // with the button (touch screens).
@@ -2346,6 +2450,12 @@ function renderPlanner(view, _arg, _q, m) {
     }
     return { days: byDay.size, gaps, maxLoad, hops };
   }
+  // Every way to pick n of the list, in order
+  function* picks(list, n, from = 0){
+    if (!n) return void (yield []);
+    for (let i = from; i <= list.length - n; i++) for (const rest of picks(list, n - 1, i + 1)) yield [list[i], ...rest];
+  }
+  const pickCount = (of, n) => { let c = 1; for (let i = 1; i <= n; i++) c = c * (of - n + i) / i; return c; };
   function generate(){
     clearDrafts();
     const cands = st.cands.filter(c => LIST.some(s => s.code === c));
@@ -2355,28 +2465,31 @@ function renderPlanner(view, _arg, _q, m) {
     const fixedMs = keepItems.flatMap(it => itemMeetings(it));
     const fixedCells = fixedMs.map(m => ({ d: m.d, s: m.s, camps: campsOf([m.r]) }));
     const elR = s => ({ ok: 0, c: 1 }[DOPT.dept ? eligOf(s, DOPT.dept) : "ok"] ?? 0);
-    const opts = cands.map(c => {
+    const optionsOf = c => {
       const seen = new Map();
       for (const s of LIST.filter(s => s.code === c).sort((a, b) => elR(a) - elR(b)))
         for (const o of draftOptions(s)) if (!seen.has(o.pat)) seen.set(o.pat, o);   // same layout: the first section (the best fit for your department)
       const list = [...seen.values()].sort((a, b) => DOPT.spread ? b.days - a.days : a.days - b.days);
       return { c, list };
-    });
-    const none = opts.filter(o => !o.list.length).map(o => o.c);
-    if (none.length) { draftMsg = `Şu dersin filtrelere uyan section'ı yok: ${none.join(", ")}. Filtreleri gevşet ya da adaylardan çıkar.`; return renderDrafts(); }
-    opts.sort((a, b) => a.list.length - b.list.length);
+    };
+    const codes = list => list.map(o => o.c).join(", ");
+    const certain = cands.filter(c => !st.elec.includes(c)).map(optionsOf), none = certain.filter(o => !o.list.length);
+    if (none.length) { draftMsg = `Şu dersin filtrelere uyan section'ı yok: ${codes(none)}. Filtreleri gevşet ya da adaylardan çıkar.`; return renderDrafts(); }
+    const pool = cands.filter(c => st.elec.includes(c)).map(optionsOf), usable = pool.filter(o => o.list.length), unusable = pool.filter(o => !o.list.length);
+    const want = elecCount();
+    if (usable.length < want) { draftMsg = `${want} seçmeli istedin ama filtrelere uyan ${usable.length || "hiç"} seçmeli var. Sayıyı azalt, filtreleri gevşet ya da seçmeli ekle.`; return renderDrafts(); }
     const used = new Map(); for (const c of fixedCells) used.set(key(c.d, c.s), (used.get(key(c.d, c.s)) || 0) + 1);
-    let res = [], found = 0, nodes = 0, capped = false, conf = 0;
+    let res = [], found = 0, nodes = 0, limit = 0, stop = false, capped = false, conf = 0;
     const pick = [];
     const keepBest = () => { res.sort((a, b) => a.score - b.score); res = res.slice(0, DRAFT_KEEP); };
-    (function dfs(i){
-      if (++nodes > NODE_LIMIT) { capped = true; return; }
+    function search(opts, elec, i = 0){
+      if (++nodes > limit) { stop = capped = true; return; }
       if (i === opts.length) {
         const stt = draftStats([...fixedCells, ...pick.flatMap(o => o.cells)]);
         if (DOPT.noHop && stt.hops) return;
         found++;
         const score = conf * 1e6 + (DOPT.spread ? -stt.days * 1000 + stt.maxLoad * 100 : stt.days * 1000) + stt.gaps * 10 + stt.hops;
-        res.push({ sol: pick.slice(), conf, ...stt, score });
+        res.push({ sol: pick.slice(), elec, conf, ...stt, score });
         if (res.length > 5000) keepBest();
         return;
       }
@@ -2385,12 +2498,22 @@ function renderPlanner(view, _arg, _q, m) {
         if (conf + add > DOPT.conf) continue;
         for (const k of o.keys) used.set(k, (used.get(k) || 0) + 1);
         conf += add; pick.push(o);
-        dfs(i + 1);
+        search(opts, elec, i + 1);
         pick.pop(); conf -= add;
         for (const k of o.keys) used.set(k, used.get(k) - 1);
-        if (capped) return;
+        if (stop) return;
       }
-    })(0);
+    }
+    // Each group of electives gets an equal share of the steps that are left, so a big pool doesn't spend them all on its first groups
+    const fitting = new Set();
+    let left = pickCount(usable.length, want);
+    for (const group of picks(usable, want)) {
+      if (nodes >= NODE_LIMIT) { capped = true; break; }
+      limit = nodes + Math.max(300, Math.floor((NODE_LIMIT - nodes) / left--)); stop = false;
+      const before = found;
+      search([...certain, ...group].sort((a, b) => a.list.length - b.list.length), group.map(o => o.c));
+      if (found > before) for (const o of group) fitting.add(o);
+    }
     keepBest();
     if (!res.length) {
       draftMsg = DOPT.conf ? `En fazla ${DOPT.conf} saat çakışmayla da program bulunamadı. Bir dersi çıkarmayı ya da filtreleri gevşetmeyi dene.`
@@ -2402,6 +2525,8 @@ function renderPlanner(view, _arg, _q, m) {
       clash: d.conf ? draftClashes(keepItems, d.sol) : [] }));
     const free = res.filter(d => !d.conf).length;
     draftMsg = `${found.toLocaleString("tr-TR")} program bulundu${capped ? " (arama çok büyüdü, en iyi bulunanlar gösteriliyor)" : ""}. `
+      + (unusable.length ? `Filtrelere uyan section'ı olmayan seçmeliler: ${codes(unusable)}. ` : "")
+      + (!capped && fitting.size < usable.length ? `Hiçbir programa sığmayan seçmeliler: ${codes(usable.filter(o => !fitting.has(o)))}. ` : "")
       + (DOPT.conf ? `${free ? "Önce çakışmasızlar, sonra" : "Çakışmasız yok,"} en fazla ${DOPT.conf} saat çakışanlar sıralı.` : DOPT.spread ? "Her güne en dengeli yayılanlar önce:" : "En az gün ve en az boşluk olanlar önce:");
     renderDrafts();
   }
@@ -2418,9 +2543,7 @@ function renderPlanner(view, _arg, _q, m) {
         d.items.map(it => disp(it.id) + Object.keys(it.extras || {}).map(t => ` +${t}`).join("")).join(", "),
         ...DAYS.map(x => by[x[0]].sort((a, b) => a[0] - b[0]).map(r => r[1]).join(", "))];
     });
-    const csv = "\ufeff" + [head, ...rows].map(r => r.map(cell).join(";")).join("\r\n");
-    const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), download: `programlar ${term.replace("/", "-")}.csv` });
-    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    download(`programlar ${term.replace("/", "-")}.csv`, "text/csv;charset=utf-8", "\ufeff" + [head, ...rows].map(r => r.map(cell).join(";")).join("\r\n"));
   }
   // Conflicting hours: "Sal 10:00 MATH 101.01 ↔ PHYS 101.02" (Sal = Tue)
   function draftClashes(keepItems, sol){
@@ -2436,6 +2559,16 @@ function renderPlanner(view, _arg, _q, m) {
       .map(x => `${DAYNAME[x.d]} ${tStart(x.s)} ${x.l.join(" ↔ ")}`);
   }
   const draftFilterCount = () => (DOPT.spread ? 1 : 0) + (DOPT.minS > 1 ? 1 : 0) + (DOPT.maxS < 14 ? 1 : 0) + (DOPT.noHop ? 1 : 0) + (DOPT.dept && QD ? 1 : 0) + (DOPT.freeDays.size ? 1 : 0) + (DOPT.noIns.size ? 1 : 0);
+  const elecCount = () => Math.min(st.elecN, st.elec.length);
+  // Candidate courses: each one is certain (in every schedule) or an elective (the bot picks some of them)
+  function candsHTML(){
+    if (!st.cands.length) return `<div class="empty">Aday yok.</div>`;
+    const btn = (c, elective, label) => `<button type="button" data-kind="${elective ? "elec" : "sure"}" data-code="${esc(c)}" aria-pressed="${st.elec.includes(c) === elective}">${label}</button>`;
+    return `<div class="candl">${st.cands.map(c => `<div class="cand"><div class="cn"><b>${esc(c)}</b><span>${esc(LIST.find(s => s.code === c)?.name ?? "bu dönem açılmıyor")}</span></div>
+        <div class="seg">${btn(c, false, "Kesin")}${btn(c, true, "Seçmeli")}</div>
+        <button type="button" class="cx" data-cand="${esc(c)}" title="Adaylardan çıkar" aria-label="${esc(c)} adaylardan çıkar">✕</button></div>`).join("")}</div>
+      ${st.elec.length ? `<label class="elecn">Programa <select id="pl-dElecN" class="inp">${st.elec.map((_, i) => `<option${i + 1 === elecCount() ? " selected" : ""}>${i + 1}</option>`).join("")}</select> seçmeli koy</label>` : ""}`;
+  }
   function renderDrafts(){
     const box = $("drafts"); if (!box || !DATA) return;
     const dayBtns = DAYS.map(d => `<button class="chip" data-fd="${d[0]}" aria-pressed="${DOPT.freeDays.has(d[0])}">${d[1]}</button>`).join("");
@@ -2444,8 +2577,8 @@ function renderPlanner(view, _arg, _q, m) {
     const list = drafts.slice(0, draftsShown);
     const firstConf = list.findIndex(d => d.conf);
     box.innerHTML = `<h2>Program oluşturma botu</h2>
-      <p class="empty" style="padding:0 0 8px">Listeden derslerin yanındaki <b>☆</b> ile aday ekle. Bot her dersin uygun bir section'ını ve LAB/P.S. oturumunu seçip program oluşturur. En uygun 1000 tanesini listeler. Hepsini tek listede görmek için CSV olarak indirebilirsin.</p>
-      <div class="chips cands">${st.cands.length ? st.cands.map(c => `<button class="chip" aria-pressed="true" data-cand="${esc(c)}" title="Adaylardan çıkar">${esc(c)} ✕</button>`).join("") : `<span class="empty">Aday yok.</span>`}</div>
+      <p class="empty" style="padding:0 0 8px">Listeden derslerin yanındaki <b>☆</b> ile aday ekle. Kararsız olduklarını <b>Seçmeli</b> yap, bot aralarından istediğin kadarını dener. Her dersin uygun bir section'ını ve LAB/P.S. oturumunu seçer, en uygun 1000 programı listeler.</p>
+      ${candsHTML()}
       <div class="checks" style="margin:10px 0 8px">
         <label class="toggle"><input type="checkbox" id="pl-dKeep"${DOPT.keep ? " checked" : ""}> Mevcut programımdaki dersleri koru</label>
         <label class="toggle"><input type="checkbox" id="pl-dCells"${DOPT.inCells ? " checked" : ""}${F.cells.size ? "" : " disabled"}> Sadece takvimde seçili saatleri kullan${F.cells.size ? "" : " (önce saat seç)"}</label>
@@ -2480,6 +2613,7 @@ function renderPlanner(view, _arg, _q, m) {
         return `${i === firstConf ? `<div class="gl" style="margin-top:12px;color:var(--red)">Çakışmalı programlar</div>` : ""}<div class="draft${draftPrev === d ? " on" : ""}${d.conf ? " conf" : ""}" data-di="${i}">
           <div class="ih"><b>${esc(d.name)}</b><span class="meta">${d.days} gün · ${d.gaps} boş saat · ${cr} kr${d.hops ? ` · ${d.hops} kampüs geçişi` : ""}</span></div>
           <div class="meta">${d.sol.map(o => esc(SEC.get(o.id).disp) + Object.keys(o.extras).map(t => ` +${esc(t)}`).join("")).join(" · ")}</div>
+          ${d.elec.length ? `<div class="meta">Seçmeli: <b>${d.elec.map(esc).join(", ")}</b></div>` : ""}
           ${d.conf ? `<div class="dclash"><b>${d.conf} saat çakışma</b>${d.clash.slice(0, 3).map(t => `<div>${esc(t)}</div>`).join("")}</div>` : ""}
           <div class="pbar" style="margin:6px 0 0"><button class="btn small" data-dprev="${i}">${draftPin === d ? "Önizlemeyi kapat" : "Takvimde gör"}</button><button class="btn small primary" data-dapply="${i}">Yeni plan olarak kaydet</button></div>
         </div>`;
@@ -2591,11 +2725,14 @@ function renderPlanner(view, _arg, _q, m) {
     $("plan").addEventListener("click", e => {
       const rm = e.target.closest("[data-rm]"); if (rm) return removeSection(rm.dataset.rm);
       const x = e.target.closest("[data-x]"); if (x) return toggleExtra(x.dataset.x, x.dataset.t, +x.dataset.i);
+      if (e.target.id === "pl-seen") { plan().items.forEach(markSeen); save(); return renderPlan(); }
+      if (e.target.closest("#pl-ics")) return addToCalendar();
       if (e.target.id === "pl-dropMissing") { plan().items = plan().items.filter(i => SEC.has(i.id)); save(); renderAll(); }
     });
     $("clearPlan").onclick = () => { if (plan().items.length && confirm(`"${plan().name}" içindeki tüm dersler kaldırılsın mı?`)) { plan().items = []; closePreview(); save(); renderAll(); } };
     $("drafts").addEventListener("click", e => {
       const c = e.target.closest("[data-cand]"); if (c) return toggleCand(c.dataset.cand);
+      const kind = e.target.closest("[data-kind]"); if (kind) return setElective(kind.dataset.code, kind.dataset.kind === "elec");
       const fd = e.target.closest("[data-fd]");
       if (fd) { DOPT.freeDays.has(fd.dataset.fd) ? DOPT.freeDays.delete(fd.dataset.fd) : DOPT.freeDays.add(fd.dataset.fd); return renderDrafts(); }
       if (e.target.id === "pl-gen") return generate();
@@ -2639,6 +2776,7 @@ function renderPlanner(view, _arg, _q, m) {
       if (e.target.id === "pl-dInsQ") { insQ = e.target.value; $("dInsSug").innerHTML = insSugHTML(); $("dInsSug").scrollTop = 0; }
     });
     $("drafts").addEventListener("change", e => {
+      if (e.target.id === "pl-dElecN") { st.elecN = +e.target.value; clearDrafts(); save(); renderDrafts(); }
       if (e.target.id === "pl-dKeep") DOPT.keep = e.target.checked;
       if (e.target.id === "pl-dCells") DOPT.inCells = e.target.checked;
       if (e.target.id === "pl-dConfOn") DOPT.conf = e.target.checked ? DOPT.confMax : 0;
@@ -2722,7 +2860,7 @@ function renderPlanner(view, _arg, _q, m) {
     if (isPast) parts.push(`Geçmiş dönem: o dönemin ders saatleri, derslikleri ve hocaları. Kontenjan linki yok.`);
     if (noHours) parts.push(`Bu dönemin ders saatleri registration'da henüz yayımlanmadı. Section'lar ve hocaları listede, saatler yayımlanınca bot ekliyor. Takvim ve program oluşturma botu o zamana kadar boş kalır.`);
     if (term.endsWith('-3')) {
-      const sp = summerSpan(term), len = sp ? ` Takvime göre ${sp[0].slice(0, 4)} yaz okulu ${fmtRange(sp[0], sp[1])} arası, yaklaşık ${Math.round((isoDiff(sp[1], sp[0]) + 1) / 7)} hafta.` : '';
+      const sp = classSpan(term), len = sp ? ` Takvime göre ${sp[0].slice(0, 4)} yaz okulu ${fmtRange(sp[0], sp[1])} arası, yaklaşık ${Math.round((isoDiff(sp[1], sp[0]) + 1) / 7)} hafta.` : '';
       parts.push(`Yaz okulu kısa sürdüğü için dersler haftada normal dönemin yaklaşık iki katı saat yapılır.${len} Haftalık plan ve sınavlar dersin syllabus'unda.`);
     }
     note.textContent = parts.join(' '); note.hidden = !parts.length;
@@ -2869,6 +3007,65 @@ function classesOn(date) {
   }).filter(x => x[0] >= termFrom(termOn(date)) && x[0] <= date).sort((x, y) => x[0].localeCompare(y[0]));
   const last = bounds.at(-1);
   return last ? { on: last[1], why: last[2] } : { on: true, why: '' };
+}
+
+// The first and last day of a semester's classes, or null when the academic calendar does not have them yet. Some semesters
+// have no "Derslerin son günü" (last day of classes) row; then classes end the day before the final exams.
+function classSpan(t) {
+  const first = termStart(t); if (!first) return null;
+  const last = Object.values(DATA.cal ?? {}).flatMap(([n, a]) => a <= first || /^yadyok/i.test(n) ? []
+    : /derslerin(in)? son günü/i.test(n) ? [a] : /(yarıyıl|dönem) sonu sınavları/i.test(n) ? [isoAdd(a, -1)] : []).sort()[0];
+  return last && isoDiff(last, first) < 150 ? [first, last] : null;   // further away: it belongs to the semester after it
+}
+// Every date from the first to the last day of classes on which a weekly class that starts at `hour` should meet, split into
+// the days it does (on) and the days it is cancelled (off: holidays, and afternoons with "Saat 13:00'den sonra tatil").
+function classDates([first, last], day, hour) {
+  const out = { on: [], off: [] };
+  const halfDay = date => Object.values(DATA.cal ?? {}).some(([n, a]) => a === date && /saat 13[:.]00.*sonra tatil/i.test(n));
+  const wait = ((WDNUM[day] ?? 0) - new Date(first + 'T12:00:00Z').getUTCDay() + 7) % 7;
+  for (let d = isoAdd(first, wait); d <= last; d = isoAdd(d, 7)) out[classesOn(d).on && !(hour >= 13 && halfDay(d)) ? 'on' : 'off'].push(d);
+  return out;
+}
+// The final exam rows of one section, matched by the instructor's surname like on the course page (make-up exams left out).
+// A course whose rows match no section has one common exam, which belongs to every section.
+function finalsOfSection(id) {
+  const [code, sec] = id.split('.'), rows = finalsFor(code).filter(r => !r[7]).map(r => [r, finalWho(code, r[4]).secs]);
+  return rows.filter(([, secs]) => !secs.length ? rows.every(x => !x[1].length) : secs.includes(sec)).map(([r]) => r);
+}
+
+// =====================================================================
+// Calendar file (.ics): opens in Apple Calendar, Google Calendar and Outlook
+// =====================================================================
+const icsText = t => String(t).replace(/[\\;,]/g, '\\$&').replace(/\n/g, '\\n');
+// A line holds at most 75 bytes, a longer one goes on in the next line after a space
+function icsLine(line) {
+  const out = [''];
+  let size = 0;
+  for (const ch of line) {
+    const n = new TextEncoder().encode(ch).length;
+    if (size + n > 75) { out.push(' '); size = 1; }
+    out[out.length - 1] += ch; size += n;
+  }
+  return out.join('\r\n');
+}
+// events: [{ uid, title, place, note, from: '09:00', to: '10:50', date, until?: last date of a weekly event, skip?: [dates] }]
+function icsFile(name, events) {
+  const at = (key, date, hm) => `${key};TZID=Europe/Istanbul:${date.replaceAll('-', '')}T${hm.replace(':', '')}00`;
+  const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//BOUN Intelligence//Ders Planlayici//TR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    `X-WR-CALNAME:${icsText(name)}`, 'X-WR-TIMEZONE:Europe/Istanbul',
+    'BEGIN:VTIMEZONE', 'TZID:Europe/Istanbul', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0300', 'TZOFFSETTO:+0300', 'TZNAME:+03', 'END:STANDARD', 'END:VTIMEZONE'];
+  for (const e of events) lines.push('BEGIN:VEVENT', `UID:${e.uid}@bounintelligence.github.io`, `DTSTAMP:${stamp}`,
+    at('DTSTART', e.date, e.from), at('DTEND', e.date, e.to),
+    ...(e.until ? [`RRULE:FREQ=WEEKLY;UNTIL=${e.until.replaceAll('-', '')}T205959Z`] : []),   // 23:59:59 in Istanbul
+    ...(e.skip ?? []).map(d => at('EXDATE', d, e.from)),
+    `SUMMARY:${icsText(e.title)}`, ...(e.place ? [`LOCATION:${icsText(e.place)}`] : []), ...(e.note ? [`DESCRIPTION:${icsText(e.note)}`] : []), 'END:VEVENT');
+  return [...lines, 'END:VCALENDAR', ''].map(icsLine).join('\r\n');
+}
+function download(name, type, text) {
+  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
 // =====================================================================
