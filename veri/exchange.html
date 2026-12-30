@@ -794,7 +794,8 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
     return null;
   }
   function plcHtml(r) { return plcBlock(plcBy[r.code] || [], YEARS, S.dept); }
-  function plcBlock(list, YEARS, hi) {
+  // Years before 2021 are folded away. A former partner with nobody since then shows them openly, it has nothing newer to put first.
+  function plcBlock(list, YEARS, hi, old) {
     if (!list.length) return "<div><h3>Geçmiş yerleştirmeler</h3><p class=\"note\" style=\"margin:0\">" + YEARS[YEARS.length - 1] + " ile " + YEARS[0] + " arasındaki listelerde bu okula yerleşen bulunamadı.</p></div>";
     const sumY = ys => ys.map(y => { const a = list.filter(p => p.y === y); if (!a.length) return ''; const ps = a.map(p => p.p);
       return '<span>' + y + ': <b>' + a.length + ' kişi</b> · ' + pf(Math.min(...ps)) + (a.length > 1 ? '–' + pf(Math.max(...ps)) : '') + '</span>'; }).join('');
@@ -802,9 +803,11 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
       a.map(p => '<tr class="' + (hi && (p.d === hi || p.b === hi) ? 'mine' : '') + '"><td>' + p.y + '</td><td>' + p.r + '.&nbsp;tur</td><td>' + esc(deptName(p.d, p.l)) + '</td><td>' + esc(p.b ? deptName(p.b) : '') + '</td><td class="num">' + pf(p.p) + '</td><td>' + esc(p.s) + '</td></tr>').join('') + '</tbody></table></div>';
     const recent = list.filter(p => yNum(p.y) >= 2021), older = list.filter(p => yNum(p.y) < 2021);
     const recentYears = YEARS.filter(y => yNum(y) >= 2021), olderYears = YEARS.filter(y => yNum(y) < 2021);
+    const block = (ys, a) => '<div class="plc-sum">' + sumY(ys) + '</div>' + tbl(a);
+    const onlyOlder = old && !recent.length;
     return '<div><h3>Geçmiş yerleştirmeler (' + list.length + ' kişi)</h3>' +
-      (recent.length ? '<div class="plc-sum">' + sumY(recentYears) + '</div>' + tbl(recent) : '<p class="note" style="margin:0 0 8px">2021–22 ve sonrasında bu okula yerleşen yok.</p>') +
-      (older.length ? '<details style="margin-top:8px"><summary class="linkbtn">Daha eski yıllar (' + older.length + ' kişi)</summary><div class="plc-sum" style="margin-top:8px">' + sumY(olderYears) + '</div>' + tbl(older) + '</details>' : '') +
+      (recent.length ? block(recentYears, recent) : onlyOlder ? block(olderYears, older) : '<p class="note" style="margin:0 0 8px">2021–22 ve sonrasında bu okula yerleşen yok.</p>') +
+      (older.length && !onlyOlder ? '<details style="margin-top:8px"><summary class="linkbtn">Daha eski yıllar (' + older.length + ' kişi)</summary><div style="margin-top:8px">' + block(olderYears, older) + '</div></details>' : '') +
       '<p class="note">' + (hi ? 'Yeşil satırlar seçtiğin bölüm (' + esc(deptName(hi)) + '). ' : '') + '2. ve 3. turlar kalan kontenjanların dağıtıldığı turlar. 2022–23 ve öncesinde Erasmus ve Exchange tek listede sıralanıyordu; puan hesabı yıllar içinde değişmiş olabilir.</p></div>';
   }
 
@@ -1095,7 +1098,7 @@ function rk(label, raw, c, full) {
           '<div><dt>Gidenlerin bölümleri</dt><dd>' + esc(firstOf(went, 8)) + '</dd></div>' +
           '<div><dt>Sıralama</dt><dd>' + (r.rk ? esc(r.rk) : esc(cmpText(r.qc, 'QS')) + '<br>' + esc(cmpText(r.tc, 'THE'))) + '</dd></div>' +
         '</dl>' +
-        plcBlock(r.plc, YEARS, S.dept) +
+        plcBlock(r.plc, YEARS, S.dept, true) +
         (agRows ? '<div><h3>Anlaşmalar · ' + year + ' listesi</h3><div class="tbl-wrap inner"><table><thead><tr><th>Bölümler</th><th>Seviye</th><th>Kontenjan</th><th>Min GPA</th><th>Dil şartı</th></tr></thead><tbody>' + agRows + '</tbody></table></div></div>' : '') +
         (r.cost ? costHtml(r) : '') +
         (notes ? '<div><h3>Listedeki orijinal not</h3>' + notes + '</div>' : '') +
@@ -1441,7 +1444,7 @@ function rk(label, raw, c, full) {
         '</dl>' +
         (i.ag.length ? '<div><h3>Anlaşmalar' + (i.old ? ' · ' + i.y + ' listesi' : '') + '</h3><div class="tbl-wrap inner"><table><thead><tr><th>Bölümler</th><th>Seviye</th><th>Kontenjan</th><th>Ders dili</th><th>Min GPA</th></tr></thead><tbody>' + agRows + '</tbody></table></div>' +
           (ES.dept ? '<p class="note">Yeşil satırlar seçtiğin bölüme açık anlaşmalar.</p>' : '') + '</div>' : '') +
-        plcBlock(erPlcBy[i.ec] || [], EP.years, ES.dept) +
+        plcBlock(erPlcBy[i.ec] || [], EP.years, ES.dept, i.old) +
         (i.cost ? eCostHtml(i) : '') +
         (stories ? "<div><h3>BOUN Passport'tan</h3><div class=\"stories\">" + stories + '</div></div>' : '') +
         (notes ? "<div><h3>Excel'deki notlar</h3>" + notes + '</div>' : '') +
