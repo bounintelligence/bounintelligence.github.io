@@ -174,10 +174,7 @@ input[type="search"], input[type="number"], select { font: inherit; font-size: 1
 tr.mine td { background: var(--up-bg); }
 tr.mine td:first-child { box-shadow: inset 3px 0 0 var(--up); }
 tr.miss td { color: var(--muted); }
-.statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 10px 0 18px; }
-.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
-.stat .n { font-family: var(--f-display); font-size: 1.8rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.stat .t { font-size: 13px; color: var(--muted); }
+.filters + .biz-section { margin-top: 22px; }
 .biz-section + .biz-section { margin-top: 28px; }
 .biz-section h3 { font-size: 1.15rem; margin-bottom: 8px; }
 .linkbtn { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
@@ -524,7 +521,6 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
           <label><input type="checkbox" id="bizDbl"> Çift anadalı bu bölüm olanları da dahil et</label>
         </div>
       </div>
-      <div class="statgrid" id="bizStats"></div>
       <div class="biz-section">
         <h3>Yıllara göre</h3>
         <div class="tbl-wrap"><table><thead><tr><th>Yıl</th><th>Tur</th><th>Başvuran</th><th>Yerleşen</th><th>Yerleşemeyen</th><th>En düşük yerleşen puan</th><th>En yüksek yerleşemeyen puan</th></tr></thead><tbody id="bizYears"></tbody></table></div>
@@ -1254,17 +1250,10 @@ function rk(label, raw, c, full) {
     const recs = all.filter(p => (!PS.lvl || p.l === PS.lvl) && (!dept || p.d === dept || (PS.dbl && p.b === dept)));
     const placed = recs.filter(p => p.u);
     const withU = new Set(all.filter(p => !p.u && !p.cb).map(p => p.y));   // years whose "not placed" list we have
-    const appl = recs.filter(p => withU.has(p.y));
     $('bizIntro').textContent = (er
       ? "Boğaziçi öğrencilerinin Erasmus yerleştirmeleri. 2023–24'ten beri Erasmus ayrı listede ilan ediliyor; 2023–24 ve 2024–25 için sadece hibe listeleri bulunabildiğinden o yıllarda yerleşenlerin bir kısmı eksik ve yerleşemeyenler yok. 2022–23 ve öncesi ortak Erasmus/Exchange listelerinden; Avrupa dışı exchange okulları çıkarıldı."
       : "Boğaziçi öğrencilerinin exchange yerleştirmeleri; bu yılki listede olmayan okullar da dahil. 2022–23 ve öncesinde Erasmus ve Exchange tek listede yayınlandığı için o yıllardan sadece Exchange okullarına yapılan yerleştirmeler alındı; başvuran ve yerleşemeyen sayıları 2023–24 ve sonrası için var. 2021–22 1. tur ve 2018–19 2. tur listeleri bulunamadı.") +
       ' Öğrenci numaraları gösterilmiyor.';
-    $('bizStats').innerHTML = [
-      [placed.length, (er ? 'Erasmus' : 'exchange') + ' yerleşmesi (' + Y[Y.length - 1] + ' → ' + Y[0] + ')'],
-      [new Set(placed.map(p => p.k.length ? p.k[0] : p.u)).size, 'farklı üniversite'],
-      [appl.length, 'başvuru (' + [...withU].sort().slice(0, 1).concat([...withU].sort().slice(-1)).filter((x, i, a) => a.indexOf(x) === i).join(' → ') + ')'],
-      [appl.filter(p => !p.u).length, 'yerleşemedi (aynı yıllar)'],
-    ].map(([n, t]) => '<div class="stat"><div class="n">' + nf.format(n) + '</div><div class="t">' + t + '</div></div>').join('');
     const groups = {};
     recs.forEach(p => { const g = p.y + '|' + p.r; (groups[g] = groups[g] || []).push(p); });
     $('bizYears').innerHTML = Object.keys(groups).sort((a, b) => Y.indexOf(a.split('|')[0]) - Y.indexOf(b.split('|')[0]) || a.split('|')[1] - b.split('|')[1]).map(g => {
