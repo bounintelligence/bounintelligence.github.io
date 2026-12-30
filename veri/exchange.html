@@ -625,7 +625,8 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 <style>
 .scorecalc { margin-top: 0; }
 /* Telefonda dört sekme tek satırda, yana kayar (alt alta üç satıra bölünmesin) */
-@media (max-width: 600px) { nav.tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } nav.tabs::-webkit-scrollbar { display: none; } nav.tabs a { flex: none; white-space: nowrap; } }
+/* Satır sadece yana kayar. Alt çizgi kenarlık değil gölge: sekmeler çizginin üstüne taşınca satır dikey de kayabiliyordu */
+@media (max-width: 600px) { nav.tabs { flex-wrap: nowrap; overflow: auto hidden; border-bottom: 0; box-shadow: inset 0 -2px var(--line); scrollbar-width: none; } nav.tabs::-webkit-scrollbar { display: none; } nav.tabs a { flex: none; white-space: nowrap; margin-bottom: 0; } }
 .scorecalc h2 { font-size: 1.35rem; margin: 0 0 6px; }
 .scorecalc .lead { color: var(--muted); font-size: 14px; margin: 0 0 16px; max-width: 70ch; }
 .sc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: grid; gap: 16px; }
