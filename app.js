@@ -395,6 +395,7 @@ function route() {
   // The general search at the top is only on the empty classroom, classroom, instructor, course and calendar pages. The planner,
   // the guide and the other pages hide it.
   $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders', 'takvim'].includes(r.view);
+  document.querySelector('.top .xstatus')?.remove();   // only on the guide, see renderExchange
   document.documentElement.classList.toggle('planpage', r.view === 'plan');
   // Semester choice only on the Classrooms and Instructors pages. Boş derslik (empty classrooms) uses the semester
   // of the selected day; the course page has its own choice.
@@ -2591,17 +2592,18 @@ function renderExchange(view) {
   const intl = (DATA.news?.items?.intl ?? []).slice(0, 6).map(x => [...x, 'intl']);
   add(view, intl.length ? h('section', { class: 'xnews' },
     h('h2', { class: 'sec', style: 'margin-top:8px' }, 'Uluslararası İlişkiler Ofisi duyuruları', h('small', null, h('a', { href: DATA.news.src.intl[1], target: '_blank', rel: 'noopener' }, 'tümü ↗'))),
-    newsList(intl, false)) : null, exchangeStatus(), f);
+    newsList(intl, false)) : null, f);
+  document.querySelector('.top .tools').before(exchangeStatus());
   document.title = 'Erasmus/Exchange · BOUN Intelligence';
 }
+// Application state of both programs, in the top row next to the full screen and theme buttons.
 function exchangeStatus() {
   const items = DATA.news?.items?.intl ?? [];
   const pill = prog => {
     const [k, call] = applyState(prog, items), txt = `${prog} ${APPLY_TXT[k]}`;
     return call ? h('a', { class: `xst ${k}`, href: call[2], target: '_blank', rel: 'noopener', title: call[1] }, txt) : h('span', { class: `xst ${k}` }, txt);
   };
-  return h('div', { class: 'xstatus' }, pill('Exchange'), pill('Erasmus'),
-    h('span', { class: 'xrank' }, h('b', null, "Boğaziçi'nin sırası"), ' QS 2027 ', h('b', null, '#=345'), ' · THE 2027 ', h('b', null, '401–450')));
+  return h('div', { class: 'xstatus' }, pill('Exchange'), pill('Erasmus'));
 }
 addEventListener('message', e => {
   const f = document.querySelector('.xframe');
