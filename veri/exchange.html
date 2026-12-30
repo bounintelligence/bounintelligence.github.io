@@ -4,9 +4,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>BOUN Exchange ve Erasmus Rehberi</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" crossorigin>
 <style>
 /* Layout: navy header band with the deadline, a filter panel, then a ranked ledger that the Boğaziçi line splits into "ahead" and "behind". */
 :root {
@@ -764,13 +764,45 @@ select.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   const VTXT = { up: "Boğaziçi'den iyi", down: "Boğaziçi'den kötü", mid: 'Boğaziçi ile aynı bant', na: 'Sıralamasız' };
   const DEPTTR = Object.fromEntries(D.depts.map(d => [d.k, d.tr]));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // School search: accents, letter case and the Turkish i/ı do not matter, the words may come in any order, and the initials of
-  // a name count too ("nus" -> National University of Singapore)
-  const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+  // School search: accents, letter case and the Turkish i/ı do not matter, the words may come in any order or written together,
+  // the initials of a name count too ("nus" -> National University of Singapore), and so do the names of countries and cities in
+  // other languages ("germany", "deutschland" -> Almanya, "vienna", "wien" -> Viyana).
+  const PLAIN = { ı: 'i', ł: 'l', ø: 'o', đ: 'd', ß: 'ss', æ: 'ae', œ: 'oe' };
+  const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[ıłøđßæœ]/g, c => PLAIN[c]);
+  const words = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const initials = s => s.replace(/\(.*?\)/g, '').split(/[\s/-]+/).map(w => w.charAt(0)).filter(c => /\p{Lu}/u.test(c)).join('');
+  // Country names in other languages come from the browser: Turkish name -> the names in these languages. Short names by hand.
+  const COUNTRY_ALSO = { abd: 'usa united states of america amerika birlesik devletleri', 'birlesik krallik': 'uk united kingdom great britain england ingiltere scotland wales',
+    'hong kong': 'hongkong', tayvan: 'taiwan', kosova: 'kosovo', hollanda: 'holland', cekya: 'cek czech republic', 'bosna-hersek': 'bosnia herzegovina', 'guney afrika': 'south africa' };
+  try {
+    const name = l => new Intl.DisplayNames([l], { type: 'region' }), tr = name('tr'), others = ['en', 'de', 'fr', 'es', 'it', 'nl'].map(name), AZ = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    for (const a of AZ) for (const b of AZ) {
+      const c = a + b, key = fold(tr.of(c));
+      if (tr.of(c) !== c) COUNTRY_ALSO[key] = [COUNTRY_ALSO[key], ...others.map(o => o.of(c))].filter(Boolean).join(' ');
+    }
+  } catch (e) {}
+  const SAME_WORDS = `atina athens athina|barselona barcelona|bruksel brussels bruxelles|bukres bucharest|kopenhag copenhagen|prag prague praha|munih munich munchen
+    |koln cologne|roma rome|milano milan|torino turin|napoli naples|floransa florence firenze|venedik venice venezia|padova padua|sevilla seville|selanik thessaloniki
+    |segedin szeged|goteborg gothenburg|krakow krakov cracow|varsova warsaw warszawa|lizbon lisbon lisboa|viyana vienna wien|anvers antwerp antwerpen|gent ghent|liege luttich
+    |strazburg strasbourg|marsilya marseille|kandiye heraklion|zurih zurich|cenevre geneva geneve|lozan lausanne|seul seoul|pekin beijing|sanghay shanghai|singapur singapore
+    |hannover hanover|poznan posen|teknik technical technische technology technische|isletme business|ekonomi economics
+    |universitesi universite university universitat universitaet universita universidad universidade universiteit uniwersytet universite`.split('|').map(g => g.trim().split(/\s+/));
+  const otherForms = w => SAME_WORDS.filter(g => g.some(x => x === w || (w.length > 3 && x.startsWith(w)))).flat();
+  // "Indian Institute of Technology Bombay" -> "iitbombay": the first words as initials, the rest written out
+  const shortened = s => { const p = s.replace(/\(.*?\)/g, '').split(/[\s/-]+/).filter(w => /^\p{Lu}/u.test(w)); return p.map((_, i) => p.slice(0, i).map(w => w[0]).join('') + p.slice(i).join('')).slice(2); };
+  const HAY = new Map();
+  const hayOf = texts => {
+    const key = texts.join('|');
+    if (!HAY.has(key)) {
+      const all = texts.concat(texts.map(initials), texts.map(t => COUNTRY_ALSO[fold(t)] || ''));
+      HAY.set(key, { words: ' ' + words(all.join(' ')).join(' '), joined: all.concat(texts.flatMap(shortened)).map(t => words(t).join('')).join(' ') });
+    }
+    return HAY.get(key);
+  };
   const matches = (q, ...texts) => {
-    const hay = fold(texts.concat(texts.map(initials)).join(' '));
-    return fold(q).split(/\s+/).every(w => hay.includes(w));
+    const typed = words(q), hay = hayOf(texts);
+    if (!typed.length) return !q.trim();
+    return typed.every(w => hay.words.includes(w) || otherForms(w).some(o => hay.words.includes(' ' + o))) || (typed.join('').length > 4 && hay.joined.includes(typed.join('')));
   };
   const nf = new Intl.NumberFormat('tr-TR');
   const money = (n, cur) => (cur === 'EUR' ? '€' : '$') + nf.format(Math.round(n));

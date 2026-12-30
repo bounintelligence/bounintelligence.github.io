@@ -91,6 +91,77 @@ const untilStart = s => `${start(s)}'${SUF[8 + s]} kadar`;
 const collator = new Intl.Collator('tr', { numeric: true });
 const fold = s => s.toLocaleUpperCase('tr').replace(/[ÇĞİÖŞÜÂÎÛ]/g, c => 'CGIOSUAIU'['ÇĞİÖŞÜÂÎÛ'.indexOf(c)]);
 const squash = s => fold(s).replace(/[^A-Z0-9]/g, '');
+
+// =====================================================================
+// Search matching, shared by all search boxes (the guide in veri/exchange.html has a smaller one of its own)
+// =====================================================================
+// Words that mean the same in Turkish and English, one group between two bars. Course names are mostly English and announcements
+// mostly Turkish: "muhasebe" finds Financial Accounting, "scholarship" finds "burs". "_" is a space. A word ending with "=" is
+// only found as a whole word (veri= is not found in "verilen"), the others also with an ending (burs -> bursları).
+const SAME_WORDS = `
+  muhasebe accounting | istatistik statistic | pazarlama marketing | finans finansal finance financial | matematik mathematic math calculus
+  | fizik physic | kimya chemistry chemical | biyoloji biology biological | psikoloji psychology | sosyoloji sociology
+  | felsefe philosophy | tarih= tarihi= history historical | hukuk law legal | edebiyat literature literary | dilbilim linguistic
+  | siyaset politika politic policy | ekonomi iktisat economic economy | mikroekonomi microeconomic | makroekonomi macroeconomic
+  | ekonometri econometric | işletme business management | yönetim management administration managerial | girişimcilik entrepreneur
+  | yazılım software | programlama programming | bilgisayar computer computing | algoritma algorithm | veritabanı database
+  | veri= verileri= data | yapı= yapıları= structure structural | olasılık probability | cebir algebra | doğrusal lineer linear
+  | diferansiyel differential | denklem equation | analiz analysis analytic | yapay artificial | zeka intelligence | makine machine mechanical
+  | öğrenme learning | derin deep | elektrik electric | elektronik electronic | devre= devreler circuit | sinyal signal
+  | işletim operating | sistem system | ağlar ağ= network | güvenlik security safety | mekanik mechanic | dinamik dynamic
+  | akışkan fluid | ısı= heat thermal | termodinamik thermodynamic | malzeme material | tasarım design | optimizasyon optimization
+  | yöneylem operations | üretim production manufacturing | tedarik supply | uluslararası international | ilişkiler relations
+  | ticaret trade commerce | bankacılık banking | piyasa market | organik organic | genetik genetic | hücre cell | insan human
+  | kaynakları resource | davranış behavior behaviour | iletişim communication | araştırma research | yöntem method
+  | giriş introduction introductory | ileri= advanced | seminer seminar | proje project | staj internship traineeship | tez thesis
+  | sanat art arts= | müzik music | sinema cinema film | fotoğraf photograph | tiyatro theatre theater drama | resim painting drawing
+  | heykel sculpture | seramik ceramic | mimari architecture | arkeoloji archaeology | mantık logic | etik ethic | çocuk child
+  | eğitim education training | öğretim teaching instruction | gelişim development | turizm tourism | otel hotel | çeviri translation
+  | sözlü oral interpreting | ingilizce english | almanca german | fransızca french | ispanyolca spanish | italyanca italian
+  | japonca japanese | çince chinese | rusça russian | korece korean | arapça arabic | farsça persian | yunanca greek
+  | portekizce portuguese | osmanlı ottoman | türkçe turkish | çevre environment | iklim climate | enerji energy | deprem earthquake
+  | inşaat construction civil | mühendislik engineering | endüstri industrial industry | toplum society | sosyal social
+  | kültür culture cultural | cinsiyet gender | oyun game | karar decision | strateji strateg | vergi tax | yatırım investment
+  | yüzme swimming | tenis tennis | futbol soccer football | sayısal numerical quantitative | modelleme model | bilim science
+  | burs scholarship grant | hibe grant | yurt dorm housing | sınav exam | sonuç result | kayıt kaydı registration enrollment
+  | başvuru application apply | tatil holiday break= | bayram holiday | kütüphane library | spor sport | yemek meal cafeteria
+  | mezuniyet graduation commencement | değişim exchange | geçiş transfer | takvim calendar schedule | öğrenci student
+  | personel staff | duyuru announcement | bahar spring | güz fall= autumn | yaz= summer | yarıyıl dönem semester term=
+  | ders course lecture | not= notlar grade | ücret harç fee fees= tuition | yabancı foreign | hazırlık preparatory prep=
+  | yeterlik yeterlilik proficiency | sağlık health medical | doktor hekim doctor physician | diş dental dentist | erişim access
+  | kampüs campus | güney south | kuzey north | servis ring shuttle | ekleme add | bırakma drop | çekilme withdraw
+  | itiraz objection appeal | mülakat interview | yedek waitlist | son_gün deadline | uzatım uzatıl uzatma extend extension
+  | çap= çift_ana_dal çift_anadal double_major double | yan_dal yandal minor | lisansüstü graduate | doktora phd doctoral
+  | yüksek_lisans master | kitap book | güncelleme update | bakım maintenance | etkinlik event | yarışma competition contest`
+  .split('|').map(g => g.trim().split(/\s+/).map(w => ({ w: fold(w.replace('=', '')).replaceAll('_', ' '), whole: w.endsWith('=') })));
+const spaced = s => ` ${fold(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+// What a search looks in. topic: text that may also match by meaning; names: text that only matches as typed (people, codes).
+function searchText(topic, names = '') {
+  const t = spaced(topic), words = t + spaced(names).slice(1);
+  return { words, topic: t, joined: words.replaceAll(' ', '') };
+}
+// The other forms of a typed word: without its ending (yurtlar -> yurt, sınavı -> sınav, exams -> exam) and the same word in the
+// other language. Each is looked for at the start of a word; up to three letters only as a whole word (law, not lawn).
+function otherForms(w) {
+  const roots = [[/L[AE]R[A-Z]{0,4}$/, 3], [/S[IU]$/, 4], [/[IU]$/, 4], [/S$/, 4]].map(([end, min]) => [w.replace(end, ''), min])
+    .filter(([r, min]) => r !== w && r.length >= min).map(([r]) => ({ w: r }));
+  // The typed word may have an ending (sınavlarımız) or not be finished yet (muhas); a longer rest is another word (datastructures).
+  const same = SAME_WORDS.filter(g => g.some(x => x.w === w || (x.w.length > 3 && w.startsWith(x.w) && w.length - x.w.length < 7) || (w.length > 3 && x.w.startsWith(w)))).flat();
+  return [...roots, ...same].map(x => ` ${x.w}${x.whole || x.w.length < 4 ? ' ' : ''}`);
+}
+// The typed text, prepared once per search; null if nothing is typed. meaning: false = names, no other forms.
+function searchQuery(text, meaning = true) {
+  const words = spaced(text).trim().split(' ').filter(Boolean);
+  if (!text.trim()) return null;
+  return { words, joined: words.join(''), forms: meaning ? words.map(otherForms) : null };
+}
+// 2: every typed word is in the text (in any order), or the text contains them written together ("linearalgebra").
+// 1: some words only match in another form. 0: no match.
+function searchHit(q, text) {
+  if (!q.words.length) return 0;
+  if (q.words.every(w => text.words.includes(w)) || (q.joined.length > 5 && text.joined.includes(q.joined))) return 2;
+  return q.forms && q.words.every((w, i) => text.words.includes(w) || q.forms[i].some(f => text.topic.includes(f))) ? 1 : 0;
+}
 // Boğaziçi Çim instructor page: the site builds the address from the name. Words are joined with hyphens, Turkish letters
 // become plain ones, punctuation at the start or end of a word is dropped, a dot inside a word stays:
 // "FAHRETTİN F. ÇAKIR" -> fahrettin-f-cakir, "A.KEREM UĞUZ" -> a.kerem-uguz. If the name has an unexpected character,
@@ -214,6 +285,8 @@ const code = r => (c => ALIASES[c] ?? c)(r.split(/[ \d]/)[0]);
 const building = r => code(r) in BUILDINGS ? code(r) : OTHER;
 const campusOf = r => BUILDINGS[code(r)]?.[1] ?? OTHER_CAMPUS[code(r)] ?? OTHER;
 const roomLabel = r => ROOM_NAMES[r] ? `${r} · ${ROOM_NAMES[r]}` : r;
+// A room is also found by its building's name and its campus ("hamlin hall", "güney kampüs").
+const roomText = r => searchText(`${ROOM_NAMES[r] ?? ''} ${BUILDINGS[code(r)]?.[0] ?? ''} ${campusOf(r)} Kampüs`, r);
 const baseCode = c => c.replace(/\.\d+$/, '');
 // Titles come in CAPITALS. Lower-case them with the tr rules if they contain a Turkish letter, otherwise with the en rules
 // (the I → ı / i problem).
@@ -309,24 +382,29 @@ function searchIndex(m) {
   if (m.index && m.indexArch === arch) return m.index;
   m.indexArch = arch;
   const e = [];
-  for (const r of m.rooms) e.push({ type: 'Derslik', label: r, sub: ROOM_NAMES[r] ?? BUILDINGS[code(r)]?.[0] ?? campusOf(r), href: `#/derslik/${enc(r)}` });
+  for (const r of m.rooms) e.push({ type: 'Derslik', label: r, sub: ROOM_NAMES[r] ?? BUILDINGS[code(r)]?.[0] ?? campusOf(r), href: `#/derslik/${enc(r)}`, text: roomText(r) });
   m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: (m.taught.get(i) ?? []).slice(0, 3).join(', ') || (DATA.offices[n] ? officeText(DATA.offices[n]) : (m.deptOf.get(i)?.[0] ?? '')), href: `#/hoca/${enc(n)}` }));
   if (HOCA_ARCH?.p) for (const n of Object.keys(HOCA_ARCH.p)) if (!m.pidx.has(n))
     e.push({ type: 'Hoca', label: n, sub: `Bu dönem ders vermiyor · en son ${lastTaught(HOCA_ARCH, n)}`, href: `#/hoca/${enc(n)}`, past: true });
   for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: titleCase(c.title) + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
   if (COURSE_ARCH?.c) { const ac = allCourses(); for (const b of Object.keys(COURSE_ARCH.c)) if (!ac.has(b))
     e.push({ type: 'Ders', label: b, sub: archCourseSub(COURSE_ARCH, b), href: `#/ders/${enc(b)}`, past: true }); }
-  for (const x of e) { x.f = fold(`${x.label} ${x.sub}`); x.fl = fold(x.label); x.sq = squash(x.label); }
+  for (const x of e) {
+    x.text ??= x.type === 'Hoca' ? searchText('', `${x.label} ${x.sub}`) : searchText(x.sub, x.label);
+    x.fl = fold(x.label); x.sq = squash(x.label);
+  }
   return m.index = e;
 }
 function search(q, m, limit = 6) {
-  const f = fold(q.trim()), toks = f.split(/\s+/).filter(Boolean), sq = squash(q);
-  if (!toks.length) return [];
-  const hits = [];
+  const f = fold(q.trim()), sq = squash(q), query = searchQuery(q);
+  if (!query) return [];
+  // "işletme" also finds the AD courses, after the direct matches and before the matches by meaning.
+  const depts = new Set(deptsForQuery(q).map(([c]) => c)), hits = [];
   for (const x of searchIndex(m)) {
-    const ok = toks.every(t => x.f.includes(t)) || (sq.length > 2 && x.sq.includes(sq));
-    if (!ok) continue;
-    const score = x.fl === f || x.sq === sq ? 0 : x.fl.startsWith(f) || x.sq.startsWith(sq) ? 1 : x.fl.split(' ').some(w => w.startsWith(toks[0])) ? 2 : 3;
+    const hit = sq.length > 2 && x.sq.includes(sq) ? 2 : searchHit(query, x.text), dept = x.type === 'Ders' && depts.has(x.label.split(' ')[0]);
+    if (!hit && !dept) continue;
+    const score = hit < 2 ? (dept ? 4 : 5) : x.fl === f || (sq && x.sq === sq) ? 0 : x.fl.startsWith(f) || (sq && x.sq.startsWith(sq)) ? 1
+      : x.fl.split(' ').some(w => w.startsWith(query.words[0])) ? 2 : 3;
     hits.push([score, x]);
   }
   hits.sort((a, b) => a[0] - b[0] || !!a[1].past - !!b[1].past || collator.compare(a[1].label, b[1].label));
@@ -381,7 +459,8 @@ function openAllSheet() {
   const sheet = h('div', { class: 'allsheet', role: 'dialog', 'aria-label': 'Bütün sayfalar', onclick: e => { if (e.target === sheet) sheet.remove(); } },
     h('div', { class: 'allpanel' },
       h('div', { class: 'allhead' }, h('b', null, 'BOUN Intelligence'), h('button', { class: 'btn small', type: 'button', onclick: () => sheet.remove() }, 'Kapat')),
-      h('div', { class: 'alltiles' }, ROUTES.map(([k, long]) => h('a', { href: `#/${k}`, class: k === cur ? 'on' : null, onclick: () => sheet.remove() }, icon(`i-${k}`), h('span', null, long))))));
+      h('div', { class: 'alltiles' }, ROUTES.map(([k, long]) => h('a', { href: `#/${k}`, class: k === cur ? 'on' : null, onclick: () => sheet.remove() }, icon(`i-${k}`), h('span', null, long)))),
+      canAddApp() ? h('button', { class: 'btn alladd', type: 'button', onclick: () => { sheet.remove(); addApp(); } }, 'Telefonuna uygulama olarak ekle') : null));
   document.body.append(sheet);
 }
 function route() {
@@ -396,6 +475,8 @@ function route() {
   // the guide and the other pages hide it.
   $('#omni').hidden = !['bos', 'derslik', 'hoca', 'ders', 'takvim'].includes(r.view);
   document.querySelector('.top .xstatus')?.remove();   // only on the guide, see renderExchange
+  $('#backBtn').hidden = !(IS_APP && r.arg);
+  drawAppTip(r.view);
   document.documentElement.classList.toggle('planpage', r.view === 'plan');
   // Semester choice only on the Classrooms and Instructors pages. Boş derslik (empty classrooms) uses the semester
   // of the selected day; the course page has its own choice.
@@ -501,8 +582,93 @@ $('#theme').addEventListener('click', () => {
   const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = t;
   store.set('bi-theme', t);
+  syncAppColor();
   document.querySelector('.xframe')?.contentWindow?.postMessage({ biTheme: t }, '*');
 });
+
+// =====================================================================
+// The site as an app on the phone (name and icons: manifest.webmanifest, opening without internet: sw.js)
+// =====================================================================
+// Android gives us an event that opens its own "install" window. iPhone has no such thing, so there we show the steps.
+const IS_APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const IS_PHONE = matchMedia('(max-width: 900px) and (pointer: coarse)').matches;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvent = null;
+const canAddApp = () => !IS_APP && IS_PHONE && (IS_IOS || !!installEvent);
+async function addApp() {
+  if (!installEvent) return openIosSteps();
+  const e = installEvent;
+  installEvent = null;   // the browser accepts it only once
+  e.prompt();
+  await e.userChoice;
+  drawAppTip();
+}
+function openIosSteps() {
+  const close = () => sheet.remove(), share = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>';
+  const sheet = h('div', { class: 'allsheet', role: 'dialog', 'aria-label': 'Ana ekrana ekle', onclick: e => { if (e.target === sheet) close(); } },
+    h('div', { class: 'allpanel' },
+      h('div', { class: 'allhead' }, h('b', null, 'Ana ekrana ekle'), h('button', { class: 'btn small', type: 'button', onclick: close }, 'Kapat')),
+      h('ol', { class: 'appsteps' },
+        /Safari\//.test(navigator.userAgent) ? null : h('li', null, 'Bu sayfayı başka bir uygulamanın içinde açmışsın. Önce Safari\'de aç.'),
+        h('li', { html: `Paylaş düğmesine ${share} bas. Göremiyorsan önce ⋯ menüsünü aç.` }),
+        h('li', null, 'Listeden "Ana Ekrana Ekle"yi seç.'),
+        h('li', null, 'Sağ üstteki "Ekle"ye bas.')),
+      h('p', { class: 'appnote' }, 'Uygulama, tarayıcıdaki kayıtlarını görmez. Ders planını ve transkriptini orada bir kez yeniden girmen gerekir.')));
+  document.body.append(sheet);
+}
+// The card on the first page, until it is closed once. After that the button stays in the "Tümü" menu.
+function drawAppTip(view = parseHash().view) {
+  const tip = $('#appTip');
+  tip.hidden = !(view === 'bos' && canAddApp() && !store.get('bi-app-tip'));
+  if (tip.hidden || tip.childNodes.length) return;
+  tip.append(h('img', { src: 'img/app-192.png', alt: '' }), h('b', null, 'Telefonuna uygulama olarak ekle'),
+    h('button', { class: 'btn small', type: 'button', onclick: addApp }, 'Ekle'),
+    h('button', { class: 'x', type: 'button', 'aria-label': 'Kapat', onclick: () => { store.set('bi-app-tip', '1'); tip.hidden = true; } }, '×'));
+}
+addEventListener('beforeinstallprompt', e => {
+  if (!IS_PHONE) return;
+  e.preventDefault(); installEvent = e; drawAppTip();
+});
+addEventListener('appinstalled', () => { installEvent = null; drawAppTip(); });
+$('#backBtn').addEventListener('click', () => { if (history.length > 1) history.back(); else location.hash = `#/${parseHash().view}`; });
+// In the app the phone's status bar has the color of the page.
+function syncAppColor() {
+  if (!IS_APP) return;
+  const meta = $('meta[name="theme-color"]') ?? document.head.appendChild(h('meta', { name: 'theme-color' }));
+  meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+}
+// The note at the top: the saved copy is open (sw.js marks it with data-saved), or the app was in the background and the site has
+// been updated since. Both are checked again when the app comes back to the screen or the connection returns.
+const IS_SAVED = document.documentElement.hasAttribute('data-saved');
+const appBar = (text, reload) => { const bar = $('#appBar'); bar.replaceChildren(text, reload ? h('button', { class: 'btn small', type: 'button', onclick: () => location.reload() }, 'Yenile') : ''); bar.hidden = false; };
+const openedVersion = Date.parse(document.lastModified);
+async function checkSite() {
+  const res = await fetch('./', { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+  if (!res?.ok) return;
+  if (IS_SAVED) appBar('İnternet geldi, güncel hali hazır.', true);
+  else if (Date.parse(res.headers.get('last-modified')) > openedVersion + 1000) appBar('Site güncellendi.', true);
+}
+function watchSite() {
+  const openedOn = isoIST();
+  let hiddenAt = 0;
+  if (IS_SAVED) {
+    const at = DATA.built ? new Date(DATA.built).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+    appBar(`Siteye ulaşılamadı, kayıtlı hali açıldı.${at ? ` Son güncelleme: ${at}` : ''}`, false);
+    addEventListener('online', checkSite);
+    setTimeout(checkSite, 3000);   // the connection may only have been slow
+  }
+  if (!IS_APP && !IS_SAVED) return;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    // The phone keeps the app open for days: on another day it starts again, so that "today" is right.
+    if (IS_APP && openedOn !== isoIST()) return location.reload();
+    if (IS_SAVED || Date.now() - hiddenAt > 30 * 6e4) checkSite();
+  });
+}
+try {
+  if (/^http/.test(location.protocol)) navigator.serviceWorker?.register('sw.js').catch(() => {});
+  if (IS_APP) navigator.storage?.persist?.().catch(() => {});   // ask the browser not to clear the saved plan and grades
+} catch {}   // embedded viewers forbid both
 
 // =====================================================================
 // Left menu width (drag its edge) and full screen (focus) mode
@@ -855,8 +1021,8 @@ function renderRoomIndex(view, m, missing) {
     body);
   const draw = () => {
     for (const b of camps.children) b.setAttribute('aria-pressed', String(b.dataset.v === roomCamp));
-    const f = squash(filter.value);
-    const rooms = m.rooms.filter(r => (!f || squash(roomLabel(r)).includes(f)) && (!roomCamp || campusOf(r) === roomCamp));
+    const f = searchQuery(filter.value), sq = squash(filter.value);
+    const rooms = m.rooms.filter(r => (!f || (sq && squash(roomLabel(r)).includes(sq)) || searchHit(f, roomText(r))) && (!roomCamp || campusOf(r) === roomCamp));
     const byCampus = groupBy(rooms, campusOf);
     body.replaceChildren(...CAMPUS_ORDER.filter(c => byCampus.has(c)).map(c => {
       const blds = [...groupBy(byCampus.get(c), building)].sort(([x], [y]) => (x === OTHER) - (y === OTHER) || collator.compare(x, y));
@@ -989,8 +1155,8 @@ function renderTeacherIndex(view, m, missing) {
   const draw = () => {
     // The search also finds instructors who do not teach this semester (archive since 2019–20: veri/hocalar.json).
     loadHocaArch(ifUnchanged(input, draw));
-    const f = fold(input.value.trim());
-    const hit = n => fold(n).includes(f) || f.split(/\s+/).every(t => fold(n).includes(t));
+    const f = searchQuery(input.value, false);
+    const hit = n => searchHit(f, searchText('', n));
     let names;
     if (f) names = m.t.people.filter(hit);
     else if (dept.value) names = m.t.depts[dept.value].map(i => m.t.people[i]);
@@ -1362,12 +1528,13 @@ function renderCourseIndex(view, missing) {
   const chips = h('div', { class: 'chips scrollx', style: 'margin-top:14px' });
   const out = h('div');
   const exams = h('div');
+  const texts = new Map();   // code -> its search text, prepared once
   // "Bölümün programını gör" (see the department's program): shown if a department is selected, or if only a department code is
   // typed in the search box
   const currBox = h('div');
   let currOpen = false;
   const drawCurr = () => {
-    const typed = input.value.trim().toUpperCase();
+    const typed = fold(input.value.trim());
     const dept = pre || (/^[A-Z]{2,5}$/.test(typed) && currPrograms(typed).length ? typed : '');
     const progs = dept ? currPrograms(dept) : [];
     if (!progs.length) { currBox.replaceChildren(); currOpen = false; return; }
@@ -1380,19 +1547,25 @@ function renderCourseIndex(view, missing) {
   const draw = () => {
     chips.replaceChildren(...prefixes.map(p => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(p === pre), onclick: () => { pre = pre === p ? '' : p; currOpen = false; go(pre ? `#/ders?p=${enc(pre)}` : '#/ders', true); draw(); } }, p)));
     drawCurr();
-    const f = fold(input.value.trim()), sq = squash(input.value);
+    const f = searchQuery(input.value), sq = squash(input.value), depts = new Set(deptsForQuery(input.value).map(([c]) => c));
+    const textOf = (b, title) => texts.get(b) ?? texts.set(b, searchText(title, b)).get(b);
+    // Order: codes that start with the typed text, codes that contain it, the courses of a department typed by name ("işletme"),
+    // then matches in the course name, last the matches by meaning ("muhasebe" -> Accounting). -1: no match.
+    const rk = (b, title) => {
+      if (!f) return 0;
+      const c = squash(b), hit = searchHit(f, textOf(b, title));
+      return sq && c.startsWith(sq) ? 0 : sq && c.includes(sq) ? 1 : depts.has(b.split(' ')[0]) ? 2 : hit === 2 ? 3 : hit ? 4 : -1;
+    };
+    // The matching codes in that order; codes are compared character by character (101 < 48S).
+    const ranked = (codes, titleOf) => codes.map(b => [rk(b, titleOf(b)), b]).filter(([r]) => r >= 0)
+      .sort(([r, x], [s, y]) => r - s || x.localeCompare(y, 'en')).map(([, b]) => b);
     let list = [...AC.keys()];
     if (pre) list = list.filter(b => b.split(' ')[0] === pre);
-    if (f) list = list.filter(b => { const hay = fold(`${b} ${AC.get(b).title}`); return squash(b).includes(sq) || f.split(/\s+/).every(t => hay.includes(t)); });
-    // First the codes that start with the typed text, then those that contain it, then matches in the name; codes are compared
-    // character by character (101 < 48S).
-    const rk = b => !sq ? 0 : squash(b).startsWith(sq) ? 0 : squash(b).includes(sq) ? 1 : 2;
-    list.sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en'));
+    list = ranked(list, b => AC.get(b).title);
     // With text in the search, also the courses not offered this year (the archive list is downloaded on the first search):
     // under a separate heading
     if (f) loadCourseArch(ifUnchanged(input, draw));
-    const arch = f && COURSE_ARCH?.c ? Object.keys(COURSE_ARCH.c).filter(b => !AC.has(b) && (!pre || b.split(' ')[0] === pre)
-      && (squash(b).includes(sq) || f.split(/\s+/).every(t => fold(`${b} ${COURSE_ARCH.c[b][0]}`).includes(t)))).sort((x, y) => rk(x) - rk(y) || x.localeCompare(y, 'en')) : [];
+    const arch = f && COURSE_ARCH?.c ? ranked(Object.keys(COURSE_ARCH.c).filter(b => !AC.has(b) && (!pre || b.split(' ')[0] === pre)), b => COURSE_ARCH.c[b][0]) : [];
     out.replaceChildren(); add(out,
       (f || pre) && !list.length && !arch.length ? emptyState('Bu isimde bir ders bulunamadı', 'Dersin kodunu doğru yazdığına emin misin?') : null,
       (f || pre) && !list.length ? null : f || pre ? h('h2', { class: 'sec' }, `${list.length} ders`) : h('p', { class: 'muted', style: 'margin-top:20px' }, 'Bir kod yaz ya da bölüm kısaltması seç.'),
@@ -1627,7 +1800,7 @@ function renderPlanner(view, _arg, _q, m) {
     noHours = LIST.length > 0 && !LIST.some(s => s.meetings.length);
     secsByPrefix = new Map(); for (const s of LIST) secsByPrefix.set(s.prefix, (secsByPrefix.get(s.prefix) || 0) + 1);
     for (const s of LIST) {
-      s._hay = fold([s.disp, s.id, s.id.replace(" ", ""), s.code, s.name, s.instr, ...(s.extras || []).map(e => e.instr)].join(" "));
+      s._hay = searchText(s.name, [s.disp, s.id, s.id.replace(" ", ""), s.code, s.instr, ...(s.extras || []).map(e => e.instr)].join(" "));
       const num = s.code.slice(s.prefix.length).trim();
       s._lvl = /^[1-4]/.test(num) ? "ug" : /^[5-9]/.test(num) ? "g" : "";
     }
@@ -1790,14 +1963,14 @@ function renderPlanner(view, _arg, _q, m) {
     return true;
   }
   function filtered(){
-    const q = fold(F.q.trim()).split(/\s+/).filter(Boolean);
+    const q = searchQuery(F.q);
     const occ = F.hideConf ? occupancy(null) : null;
     // When a full course code is searched (e.g. MATH 101 clicked in a program), the department code filter is not applied
     const exactQ = /^[a-z]{2,5}\s?\d{3}[a-z0-9]?$|^[a-z]{2,5}\s?\d{2}[a-z]$/i.test(F.q.trim());
     // Order: first the codes that start with the typed text (math -> MATH 101, 102, ...), then those that contain it, last the
     // matches in the name/instructor; each group is in code order (smallest to largest).
     const qq = squash(F.q);
-    const rank = s => { const c = squash(s.code); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : 2; };
+    const rank = s => { const c = squash(s.code); return !qq ? 0 : c.startsWith(qq) ? 0 : c.includes(qq) ? 1 : searchHit(q, s._hay) === 2 ? 2 : 3; };
     // If a department name is typed ("işletme", "iktisat", "bil"), that department's courses are included too, at the top: first
     // the departments whose name starts with the typed text, and at the same level the department with more sections
     // ("bi" -> CMPE). Course name and instructor matches come after them.
@@ -1813,7 +1986,7 @@ function renderPlanner(view, _arg, _q, m) {
       if (F.camps.size && !campsOf(s.meetings.map(m => m.r)).some(c => F.camps.has(c))) return false;
       if (F.level && s._lvl !== F.level) return false;
       if (F.pref.length && !exactQ && !F.pref.some(p => codeHit(s, p))) return false;
-      if (q.length && !q.every(w => s._hay.includes(w)) && !dOrder.has(s.prefix)) return false;
+      if (q && !searchHit(q, s._hay) && !dOrder.has(s.prefix)) return false;
       if (!matchTime(s)) return false;
       if (occ && !plan().items.some(i => i.id === s.id) && conflictsWith(s.meetings, s.id, occ).size) return false;
       return true;
@@ -1826,7 +1999,7 @@ function renderPlanner(view, _arg, _q, m) {
   const prefDepts = () => {
     const d = [...new Set(F.pref.map(p => p.replace(/\d.*$/, "")).filter(Boolean))];
     if (d.length) return d;
-    const q = F.q.trim().toUpperCase();
+    const q = fold(F.q.trim());
     if (/^[A-Z]{2,5}$/.test(q) && currPrograms(q).length) return [q];
     // If a course in the program was clicked (course code in the search box), the button of the last opened department stays
     return lastCurrDept && /^[A-Z]{2,5}\s?\w{3}$/.test(q) ? [lastCurrDept] : [];
@@ -2118,14 +2291,14 @@ function renderPlanner(view, _arg, _q, m) {
   // the text. When empty, the instructors of the candidate courses. Each instructor is listed with the matching sections.
   function insSuggest(q){
     const by = new Map(), add = (n, id) => { if (!n || n === "STAFF" || DOPT.noIns.has(n)) return; if (!by.has(n)) by.set(n, []); by.get(n).push(id); };
-    const raw = q.trim(), code = raw.replace(/\s+/g, "").toUpperCase();   // "ie" -> IE (Turkish upper-casing would give İE)
+    const raw = q.trim(), code = fold(raw).replace(/\s+/g, "");
     let mode = "";
     if (!raw) { for (const x of LIST) if (st.cands.includes(x.code)) add(x.instr, x.id); mode = "cand"; }
     else if (/^[A-Z]{2,5}\d{0,3}[A-Z]?$/.test(code) && LIST.some(x => codeHit(x, code))) {
       for (const x of LIST) if (codeHit(x, code)) add(x.instr, x.id); mode = "code";
     } else {
-      const ws = fold(raw).split(/\s+/);
-      for (const x of LIST) if (ws.every(w => fold(x.instr || "").includes(w))) add(x.instr, x.id); mode = "name";
+      const name = searchQuery(raw, false);
+      for (const x of LIST) if (searchHit(name, searchText("", x.instr || ""))) add(x.instr, x.id); mode = "name";
     }
     const rows = [...by].sort((a, b) => a[0].localeCompare(b[0], "tr"));
     return { mode, rows };
@@ -2351,7 +2524,7 @@ function renderPlanner(view, _arg, _q, m) {
     window.addEventListener("storage", e => { if (e.key === LS_KEY) { closeMenu(); syncPlans(); } }, { signal });
     let qt;
     $("q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; shown = 150; renderResults(); syncCurrBtn(); }, 120); });
-    $("pref").addEventListener("input", e => { F.pref = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean); shown = 150; renderResults(); syncCurrBtn(); });
+    $("pref").addEventListener("input", e => { F.pref = fold(e.target.value).replace(/([A-Z])\s+(?=\d)/g, '$1').split(/[\s,;]+/).filter(Boolean); shown = 150; renderResults(); syncCurrBtn(); });
     $("currBtn").onclick = () => openCurr();
     $("cm").addEventListener("click", e => {
       if (e.target === $("cm") || e.target.closest("[data-cm-close]")) return closeCurr();
@@ -2778,7 +2951,7 @@ const GPA_CODE_RE = new RegExp(`^${GPA_CODE}$`);
 const GPA_SECTION_RE = new RegExp(String.raw`^${GPA_CODE}\s*\.\d+$`, 'i');
 const GPA_PLAIN_ROW_RE = new RegExp(String.raw`^(${GPA_CODE})\s*\.?\s*\d{1,2}\s+(.+?)\s+(${MARKS.join('|')})?\s*(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)\b(.*)$`);
 // "math102 .02" -> "MATH 102", empty if the text is not a course code
-const gpaCode = text => { const code = text.replace(/\s*\.\d+\s*$/, '').trim().toUpperCase(); return GPA_CODE_RE.test(code) ? code.replace(/\s*(\w{3})$/, ' $1') : ''; };
+const gpaCode = text => { const code = fold(text.replace(/\s*\.\d+\s*$/, '').trim()); return GPA_CODE_RE.test(code) ? code.replace(/\s*(\w{3})$/, ' $1') : ''; };
 const numTR = x => x == null ? null : +String(x).replace(',', '.');
 const pendingGrade = g => !g || g === '-';   // the grade column is still empty
 function parseTranscript(txt) {
@@ -3198,7 +3371,8 @@ function renderApply(view) {
   function drawRows() {
     qBox.replaceChildren();
     const my = gnum(st.g), mm = st.m ? fold(st.m) : '';
-    const hit = (f, text) => (!st.f || f === st.f) && (!st.q || fold(text).includes(fold(st.q)));
+    const query = searchQuery(st.q);
+    const hit = (f, text) => (!st.f || f === st.f) && (!query || searchHit(query, searchText(text)));
     const gtag = need => { const n = gnum(need); return my && n ? h('span', { class: my >= n ? 'gok' : 'gwarn' }, my >= n ? 'GPA yetiyor' : 'GPA yetmiyor') : null; };
     // "0": the official PDF gives a quota of 0 this semester (no admission). If there is no number, the cell in the PDF could not
     // be read.
@@ -3575,9 +3749,9 @@ function renderCalendar(view) {
   // ---- Search (the bar at the top): searches the titles of all announcements and the calendar; follows the selected filter.
   const resBox = h('div');
   const drawSearch = () => {
-    const toks = fold(st.q.trim()).split(/\s+/).filter(Boolean);
-    if (!toks.length) return resBox.replaceChildren();
-    const hit = t => { const f = fold(t); return toks.every(x => f.includes(x)); };
+    const query = searchQuery(st.q);
+    if (!query) return resBox.replaceChildren();
+    const hit = t => searchHit(query, searchText(t));
     const news = st.k ? [] : (st.s ? [st.s] : srcKeys).flatMap(k => DATA.news.items[k].map(x => [...x, k]))
       .filter(x => hit(`${x[1]} ${DATA.news.src[x.at(-1)]?.[0] ?? ''}`)).sort((x, y) => (y[0] || '').localeCompare(x[0] || ''));
     const cal = st.s ? [] : shown().filter(e => hit(`${e.t} ${e.k}`)).sort((x, y) => (x.b < today) - (y.b < today) || x.a.localeCompare(y.a));
@@ -3619,5 +3793,7 @@ function renderCalendar(view) {
   state.term = TERMS.includes(saved) && saved >= planTerm() ? saved : planTerm();
 }
 shell();
+syncAppColor();
+watchSite();
 addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
 route();
