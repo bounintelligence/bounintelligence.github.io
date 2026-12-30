@@ -15,6 +15,7 @@ offices in syllabi. Without it those stay as they were and the rest still works.
   python3 boun_refresh.py index.html --notes-all          # re-read every Bounot note (normally only new ones are read)
   python3 boun_refresh.py index.html --no-notes           # do not look at Bounot at all
   python3 boun_refresh.py index.html --only-news          # refresh only the official announcements (fast; runs every two hours)
+  python3 boun_refresh.py index.html --due                # what the two crons start: the daily run if it is due, otherwise the two-hourly one
   python3 boun_refresh.py index.html --burehber oda.json  # import a hand-matched {"AD SOYAD": "BM 38"} (full name: room) office list
   python3 boun_refresh.py index.html --exchange "Exchange 28-29.html"  # embed the new year's Exchange guide
   python3 boun_refresh.py --test                          # parser tests, no network needed
@@ -38,14 +39,16 @@ import re
 import shutil
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 from difflib import SequenceMatcher
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unicodedata import combining, normalize
 
 BASE = 'https://registration.boun.edu.tr/scripts/'
@@ -2791,6 +2794,46 @@ def watch_refresh(data, today=None):
     return changed
 
 
+# ---------------------------------------------------------------- scheduled runs
+# GitHub starts scheduled runs late when it is busy and drops some of them, so the daily run is not tied to its own cron: the
+# first scheduled run after DAILY_AT does it, whichever cron started that run.
+ISTANBUL = dt.timezone(dt.timedelta(hours=3))
+DAILY_AT = dt.time(7, 10)   # the time of the daily cron in refresh.yml
+
+
+def stamp(now=None):
+    return (now or dt.datetime.now(ISTANBUL)).isoformat(timespec='minutes')
+
+
+def daily_due(data, now=None):
+    """Has there been no daily run since the last DAILY_AT? One that broke off ('tried') counts too, it is not repeated all day."""
+    now = now or dt.datetime.now(ISTANBUL)
+    due = dt.datetime.combine(now.date(), DAILY_AT, ISTANBUL)
+    if now < due:
+        due -= dt.timedelta(days=1)
+    return all(dt.datetime.fromisoformat(data[k]) < due for k in ('built', 'tried') if data.get(k))
+
+
+def scheduled_run(path, run, now=None):
+    """The daily run if it is due, otherwise the two-hourly one; run is main(). If the daily run breaks off, the files go back to
+    what they were, the two-hourly run takes its place and the alarm is raised."""
+    page, veri = path.read_text(encoding='utf-8'), path.parent / 'veri'
+    data, _, _ = read_data(page)
+    if daily_due(data, now):
+        print(f'günlük tarama (önceki: {data.get("built", "yok")})', file=sys.stderr)
+        with TemporaryDirectory() as tmp:
+            kept = shutil.copytree(veri, Path(tmp) / 'veri')
+            try:
+                return run([str(path)])
+            except Exception as e:
+                traceback.print_exc()
+                shutil.rmtree(veri)
+                shutil.copytree(kept, veri)
+                path.write_text(write_data(page, {**data, 'tried': stamp(now)}), encoding='utf-8')
+                raise_alarm([re.sub(r'\s+', ' ', f'günlük tarama yarıda kaldı ({type(e).__name__}: {e})')[:200]])
+    run([str(path), '--only-news', '--watch'])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('html', nargs='?', help='güncellenecek index.html')
@@ -2805,6 +2848,7 @@ def main(argv=None):
     ap.add_argument('--no-notes', action='store_true', help="Bounot'a bakma, eldeki not listesini koru")
     ap.add_argument('--only-news', action='store_true', help='sadece resmi duyuruları ve yeni açıklanan Exchange/Erasmus yerleştirmelerini yenile (ders verisine dokunmaz)')
     ap.add_argument('--watch', action='store_true', help='--only-news ile: takipteki (yeni açılan) dönemlerin ders programını ve sınav döneminde final programını da yenile')
+    ap.add_argument('--due', action='store_true', help='zamanı geldiyse günlük taramayı, gelmediyse iki saatlik taramayı yap (zamanlanmış çalışmalar bunu kullanır)')
     ap.add_argument('--exchange', type=Path, help='yeni Exchange rehberi HTML dosyasını göm (veri çekmeden)')
     ap.add_argument('--test', action='store_true', help='ağsız testleri çalıştır')
     args = ap.parse_args(argv)
@@ -2814,6 +2858,8 @@ def main(argv=None):
         ap.error('index.html yolunu verin')
 
     path = Path(args.html)
+    if args.due:
+        return scheduled_run(path, main)
     page = path.read_text(encoding='utf-8')
     if args.exchange:
         shutil.copyfile(path, path.with_suffix(path.suffix + '.bak'))
@@ -3007,7 +3053,7 @@ def main(argv=None):
         print('okunamayan kaynaklar: ' + ', '.join(f'{k} ({v[0]} gününden beri)' for k, v in broken.items()), file=sys.stderr)
     data = {
         'v': 2,
-        'built': dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).isoformat(timespec='minutes'),
+        'built': stamp(),
         'terms': dict(sorted(fresh.items(), key=lambda kv: kv[0])),
         'past': past,  # past semesters in veri/donemler (planner), newest to oldest
         'pastn': past_counts(path.parent / 'veri', past),  # section counts of the past semesters (shown in the planner's semester list)
@@ -3432,6 +3478,7 @@ def selftest():
     assert parse_dish('<h2>Ayran</h2>') == [None, '']
     selftest_placements()
     selftest_alarm()
+    selftest_schedule()
     assert guess_terms(dt.date(2027, 3, 1)) == ['2026/2027-2', '2026/2027-3']
     assert guess_terms(dt.date(2027, 9, 1)) == ['2027/2028-1', '2027/2028-2']
     print('tüm testler geçti')
@@ -3439,7 +3486,6 @@ def selftest():
 
 def selftest_placements():
     """Exchange and Erasmus placement lists, with made-up students and schools."""
-    from tempfile import TemporaryDirectory
     from types import SimpleNamespace as NS
     T = 'Exchange Program Placement Results for Outgoing Students 2028–2029'
     results = {T: ('ex', 1), 'Second Exchange Placement Results': ('ex', 2), '2027-2028 Erasmus+ Öğrenci Öğrenim Hareketliliği Başvuru Sonuçları': ('er', 1),
@@ -3521,7 +3567,6 @@ def selftest_placements():
 
 def selftest_alarm():
     """A source that stays unreadable raises an alarm on the third day and then once a week, until it can be read again."""
-    from tempfile import TemporaryDirectory
     said, day, before = [], lambda n: dt.date(2027, 3, 1) + dt.timedelta(days=n), dict(HEALTH)
 
     def run(n, broken, *failing, skip=()):
@@ -3558,6 +3603,53 @@ def selftest_alarm():
             assert (Path(tmp) / 'out').read_text(encoding='utf-8') == 'alarm=a 3 gündür okunamıyor (x); b\n'
     finally:
         del os.environ['GITHUB_OUTPUT']
+        if old is not None:
+            os.environ['GITHUB_OUTPUT'] = old
+
+
+def selftest_schedule():
+    """The first scheduled run after DAILY_AT does the daily run, and one that breaks off leaves the files as they were."""
+    at = lambda day, hour, minute=0: dt.datetime(2027, 3, day, hour, minute, tzinfo=ISTANBUL)
+    due = lambda now, built=None, tried=None: daily_due({k: stamp(v) for k, v in (('built', built), ('tried', tried)) if v}, now)
+    assert due(at(2, 7, 12), at(1, 7, 25)) and not due(at(2, 8), at(2, 7, 25))
+    assert not due(at(2, 2, 47), at(1, 7, 25))       # the daily run of the 2nd is not due at night
+    assert due(at(2, 2, 47), at(1, 6, 50))           # nothing came on the 1st after 07:10
+    assert due(at(2, 19, 37), at(1, 7, 25)) and not due(at(2, 21), at(2, 19, 48)) and due(at(3, 7, 15), at(2, 19, 48))
+    assert not due(at(2, 12), at(1, 7, 25), at(2, 10)) and due(at(3, 8), at(1, 7, 25), at(2, 10))
+    assert due(at(2, 12))                            # no date at all: the first run
+    crons = (Path(__file__).parent / '.github' / 'workflows' / 'refresh.yml').read_text(encoding='utf-8')
+    assert f"cron: '{DAILY_AT.minute} {DAILY_AT.hour - 3} * * *'" in crons, 'refresh.yml ile DAILY_AT aynı saat değil'
+    old = os.environ.pop('GITHUB_OUTPUT', None)
+    try:
+        with TemporaryDirectory() as tmp:
+            path, note, out = Path(tmp) / 'index.html', Path(tmp) / 'veri' / 'x.json', Path(tmp) / 'out'
+            note.parent.mkdir()
+            os.environ['GITHUB_OUTPUT'] = str(out)
+            calls = []
+
+            def run(argv, broken=False):
+                calls.append(argv[1:])
+                if broken and len(argv) == 1:
+                    note.write_text('half', encoding='utf-8')
+                    (note.parent / 'new.json').write_text('{}', encoding='utf-8')
+                    raise KeyError('a\nb')
+
+            def scheduled(now, broken=False):
+                calls.clear()
+                with redirect_stderr(io.StringIO()):
+                    scheduled_run(path, lambda argv: run(argv, broken), now)
+                return [' '.join(c) for c in calls], read_data(path.read_text(encoding='utf-8'))[0]
+            path.write_text(OPEN + json.dumps({'built': stamp(at(1, 7, 25))}) + CLOSE, encoding='utf-8')
+            note.write_text('whole', encoding='utf-8')
+            assert scheduled(at(2, 5)) == (['--only-news --watch'], {'built': stamp(at(1, 7, 25))})
+            assert scheduled(at(2, 10))[0] == [''] and not out.exists()
+            made, data = scheduled(at(2, 10), broken=True)
+            assert made == ['', '--only-news --watch'] and data == {'built': stamp(at(1, 7, 25)), 'tried': stamp(at(2, 10))}, (made, data)
+            assert note.read_text(encoding='utf-8') == 'whole' and [f.name for f in note.parent.iterdir()] == ['x.json']
+            assert out.read_text(encoding='utf-8').startswith('alarm=günlük tarama yarıda kaldı (KeyError: ') and out.read_text(encoding='utf-8').count('\n') == 1
+            assert scheduled(at(2, 12))[0] == ['--only-news --watch'] and scheduled(at(3, 8))[0] == ['']
+    finally:
+        os.environ.pop('GITHUB_OUTPUT', None)
         if old is not None:
             os.environ['GITHUB_OUTPUT'] = old
 

@@ -1,7 +1,9 @@
 name: BOUN Intelligence verisini yenile
 on:
   schedule:
-    - cron: '0 4 * * *'      # her gün 07:00 (İstanbul)
+    # GitHub yoğunken zamanlanmış çalışmaları geciktiriyor ya da atlıyor, en çok da saat başlarında. O yüzden saat başına kurulu
+    # çalışma yok ve günlük tarama kaçarsa sonraki iki saatlik çalışma onu yapıyor (boun_refresh.py --due).
+    - cron: '10 4 * * *'     # her gün 07:10 (İstanbul), boun_refresh.py içindeki DAILY_AT ile aynı saat
     - cron: '30 4 * * 1'     # pazartesi 07:30: syllabus linklerini ve tüm Bounot notlarını da tara
     - cron: '20 */2 * * *'   # iki saatte bir: duyurular, yeni Exchange/Erasmus yerleştirmeleri, ÇAP/yan dal/yatay PDF'leri ve ders seçim döneminde yeni dönemin ders programı, sınav döneminde final programı (değişmediyse commit yok)
   workflow_dispatch:
@@ -39,10 +41,11 @@ jobs:
               # ayın ilk pazartesisi hoca profilleri de baştan taranır (~1 saat)
               if [ "$(date +%d)" -le 7 ]; then OFF=--offices; else OFF=; fi
               python3 boun_refresh.py index.html --syllabus --notes-all $OFF ;;
-            '20 */2 * * *')
-              # duyurular + yeni yerleştirme listeleri + takipteki (yeni açılan) dönemin ders programı + sınav döneminde final programı
-              python3 boun_refresh.py index.html --only-news --watch ;;
-            '0 4 * * *' | '')   # günlük tarama, elle başlatınca saat boş gelir
+            '10 4 * * *' | '20 */2 * * *')
+              # bugünün günlük taraması yapılmadıysa o, yapıldıysa iki saatlik tarama: duyurular + yeni yerleştirme listeleri +
+              # takipteki (yeni açılan) dönemin ders programı + sınav döneminde final programı
+              python3 boun_refresh.py index.html --due ;;
+            '')   # elle başlatınca saat boş gelir: günlük tarama
               python3 boun_refresh.py index.html ;;
             *)
               echo "::error::Tanınmayan çalışma saati: ${{ github.event.schedule }}"
@@ -57,9 +60,9 @@ jobs:
           git diff --cached --quiet || git commit -m "BOUN Intelligence"
           # Bu arada başka biri push ettiyse onun üstüne al ve tekrar dene.
           git push || { git pull --rebase --quiet origin main && git push; }
-      # Bir kaynak 3 gündür okunamıyorsa çalışma burada kırmızıya düşer, GitHub da mail atar (sonra haftada bir).
+      # Bir kaynak 3 gündür okunamıyorsa (sonra haftada bir) ya da günlük tarama yarıda kaldıysa çalışma burada kırmızıya düşer, GitHub da mail atar.
       # En sonda duruyor: okunabilen veriler yukarıda kaydedilmiş olur.
-      - name: Uzun süredir okunamayan kaynak varsa haber ver
+      - name: Okunamayan kaynak ya da yarıda kalan tarama varsa haber ver
         if: steps.yenile.outputs.alarm != ''
         env:
           ALARM: ${{ steps.yenile.outputs.alarm }}
