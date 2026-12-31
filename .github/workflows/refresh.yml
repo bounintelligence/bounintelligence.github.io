@@ -39,8 +39,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: PDF okuyucuyu kur
-        run: pip install --quiet pdfplumber
+      - name: PDF ve Excel okuyucuları kur
+        run: pip install --quiet pdfplumber xlrd openpyxl
       - name: Testler
         run: python3 boun_refresh.py --test
       - name: Veriyi yenile

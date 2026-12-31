@@ -1916,7 +1916,8 @@ def parse_profile(page):
             btn.append(u)
         elif word.search(t) or word.search(urllib.parse.unquote(u.rsplit('/', 1)[-1])):
             cv.append(u)
-    return {'name': ' '.join(H.unescape(name[1]).split()), 'office': H.unescape(office[1]).strip() if office else '',
+    mail = re.search(r'<a href="mailto:([\w.+-]+@(?:bogazici|boun)\.edu\.tr)"[^>]*class="contact-item"', page[name.end():name.end() + 3000])   # only the university's own addresses
+    return {'name': ' '.join(H.unescape(name[1]).split()), 'mail': mail[1].lower() if mail else '', 'office': H.unescape(office[1]).strip() if office else '',
             'cv': list(dict.fromkeys(btn + cv)), 'avesis': list(dict.fromkeys(av))}
 
 
@@ -1993,6 +1994,15 @@ def match_links(profiles, instructors):
         if p.get('cv'):
             got['c'][n].add(p['cv'][0])
     return {k: {n: next(iter(v)) for n, v in sorted(d.items()) if len(v) == 1} for k, d in got.items()}
+
+
+def match_mails(profiles, instructors):
+    """{instructor: e-mail} from the profiles. An instructor who gets different addresses is skipped."""
+    got = defaultdict(set)
+    for name, p in match_profiles(profiles, instructors):
+        if p.get('mail'):
+            got[name].add(p['mail'])
+    return {n: next(iter(m)) for n, m in sorted(got.items()) if len(m) == 1}
 
 
 def match_offices(profiles, instructors):
@@ -2535,7 +2545,12 @@ COUNTRY_TR = {'U.S.A': 'ABD', 'USA': 'ABD', 'UNITED STATES': 'ABD', 'CANADA': 'K
               'UNITED ARAB EMIRATES': 'BAE', 'EGYPT': 'Mısır', 'MOROCCO': 'Fas', 'TUNISIA': 'Tunus', 'SOUTH AFRICA': 'Güney Afrika',
               'UNITED KINGDOM': 'Birleşik Krallık', 'SWITZERLAND': 'İsviçre', 'TURKEY': 'Türkiye', 'KOSOVO': 'Kosova', 'ALBANIA': 'Arnavutluk',
               'SERBIA': 'Sırbistan', 'MONTENEGRO': 'Karadağ', 'NORTH MACEDONIA': 'Kuzey Makedonya', 'BOSNIA-HERZEGOVINA': 'Bosna-Hersek',
-              'BOSNIA AND HERZEGOVINA': 'Bosna-Hersek'}
+              'BOSNIA AND HERZEGOVINA': 'Bosna-Hersek',
+              'GERMANY': 'Almanya', 'AUSTRIA': 'Avusturya', 'BELGIUM': 'Belçika', 'BULGARIA': 'Bulgaristan', 'CROATIA': 'Hırvatistan', 'CZECH REPUBLIC': 'Çekya',
+              'CZECHIA': 'Çekya', 'DENMARK': 'Danimarka', 'ESTONIA': 'Estonya', 'FINLAND': 'Finlandiya', 'FRANCE': 'Fransa', 'GREECE': 'Yunanistan',
+              'HUNGARY': 'Macaristan', 'ICELAND': 'İzlanda', 'IRELAND': 'İrlanda', 'ITALY': 'İtalya', 'LATVIA': 'Letonya', 'LITHUANIA': 'Litvanya',
+              'LUXEMBOURG': 'Lüksemburg', 'MALTA': 'Malta', 'NETHERLANDS': 'Hollanda', 'NORWAY': 'Norveç', 'POLAND': 'Polonya', 'PORTUGAL': 'Portekiz',
+              'ROMANIA': 'Romanya', 'SLOVAKIA': 'Slovakya', 'SLOVENIA': 'Slovenya', 'SPAIN': 'İspanya', 'SWEDEN': 'İsveç'}
 
 
 def placement_result(title):
@@ -2787,6 +2802,18 @@ def read_placements(body, url):
     return recs, digest.hexdigest()[:10]
 
 
+def read_guide(path):
+    """The Exchange guide -> (its text, the data in it)."""
+    text = path.read_text(encoding='utf-8')
+    return text, json.loads(GUIDE_DATA.search(text)[2])
+
+
+def write_guide(page, text, guide, path):
+    """Puts the data back into the guide; returns index.html with the guide's new version number."""
+    blob = json.dumps(guide, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    return save_guide(page, GUIDE_DATA.sub(lambda m: m[1] + blob + m[3], text, count=1), path)
+
+
 def has_placements(guide, prog, year, rnd):
     plc = guide['plcData'] if prog == 'ex' else guide['eras']['plc']
     return year in plc['years'] and any(r[:2] == [plc['years'].index(year), rnd] for r in plc['rows'])
@@ -2831,8 +2858,8 @@ def refresh_placements(page, guide_path, news, recheck=False, today=None):
     if not recent:
         return page
     try:
-        text = guide_path.read_text(encoding='utf-8')
-        before = guide = json.loads(GUIDE_DATA.search(text)[2])
+        text, guide = read_guide(guide_path)
+        before = guide
     except Exception as e:
         warn(f'Exchange rehberi okunamadı ({e}); yerleştirmeler eklenmedi')
         unread('yerleştirme listeleri', e)
@@ -2844,10 +2871,466 @@ def refresh_placements(page, guide_path, news, recheck=False, today=None):
             # GitHub shows the warning of the daily run; the runs in between only log it
             (warn if recheck else lambda t: print(f'  {t}', file=sys.stderr))(f'yerleştirme listesi eklenemedi: {item[1]} ({e})')
             unread('yerleştirme listeleri', e)
-    if guide is before:
+    return page if guide is before else write_guide(page, text, guide, guide_path)
+
+
+# ---------------------------------------------------------------- Exchange and Erasmus partner lists
+# The International Office publishes its two partner lists every year as Excel files, exported from the university's agreement
+# database: one row per agreement, always the same columns. The lists fill in what changes every year (which schools, departments,
+# levels, quotas, conditions). What was collected by hand (rankings, housing, scholarships, stories) stays with the school. A
+# school that leaves the list moves to the guide's former partners together with its last conditions.
+# The files are found the way a student finds them, because their addresses change: from the office's calls for applications.
+PARTNER_PAGE = 'https://intl.bogazici.edu.tr/en/pages/list-of-partners/11459'   # where the lists were in December 2026, only a last resort
+PARTNER_DAYS = 400   # last year's call still leads to the office's menu and its page of lists
+CALL = re.compile(r'\bCALL\b|APPLICATION|BASVURU|PARTNER|ANLASMA|KONTENJAN|QUOTA')
+NOT_CALL = re.compile(r'STAFF|PERSONEL|TEACHING|DERS VERME|INTERN|TRAINEE|\bSTAJ|SESSION|TOPLANTI|RESULT|SONUC|GRANT|HIBE|COMMITMENT|TAAHHUT|KA171|SCHOLARSHIP')
+SECOND_ROUND = re.compile(r'SECOND|\b2ND|IKINCI|SPRING|BAHAR')
+PARTNER_WORD = re.compile(r'PARTNER|ANLASMA|AGREEMENT')
+PARTNER_COLS = {'Agreement Code', 'University', 'Country', 'Level', 'Total Quota', 'Areas', 'Criteria', 'Notes', 'Website'}
+PARTNER_MIN = {False: 0.8, True: 0.5}   # smallest accepted size against the stored list; True: the list of a new year
+PARTNER_LEVELS = {'UNDERGRADUATE': ('Lisans', 'L'), 'UNDERGRADUATE + MASTER': ('Lisans + YL', 'LY'), 'ALL': ('Tüm seviyeler', 'LYD'),
+                  'GRADUATE': ('Lisansüstü', 'YD'), 'MASTER': ('Yüksek lisans', 'Y'), 'PHD': ('Doktora', 'D'),
+                  'UNDERGRADUATE + PHD': ('Lisans + doktora', 'LD'), 'MASTER + PHD': ('Lisansüstü', 'YD')}
+AREA_LEVEL, STATUS_LEVEL = {'BS/BA': 'L', 'MS/MA': 'Y', 'PHD': 'D'}, {'LISANS': 'L', 'MASTER': 'Y', 'PHD': 'D'}
+# Names that the Erasmus list uses next to the department's own name; the guide has one entry for both.
+AREA_SAME = {'MANAGEMENT (WITH THESIS)': 'MANAGEMENT', 'TRANSLATION & INTERPRETING': 'TRANSLATION AND INTERPRETING STUDIES',
+             'ENGLISH LITERATURE': 'WESTERN LANGUAGES & LITERATURES', 'TEACHING CHEMISTRY': 'TEACHING CHEMISTRY PR.',
+             'TEACHING PHYSICS': 'TEACHING PHYSICS PR.', 'TEACHING MATHEMATICS': 'TEACHING MATHEMATICS PR.'}
+LANG_TR = {'ENGLISH': 'İngilizce', 'GERMAN': 'Almanca', 'FRENCH': 'Fransızca', 'SPANISH': 'İspanyolca', 'ITALIAN': 'İtalyanca', 'GREEK': 'Yunanca',
+           'JAPANESE': 'Japonca', 'CHINESE': 'Çince', 'KOREAN': 'Korece', 'PORTUGUESE': 'Portekizce', 'RUSSIAN': 'Rusça', 'ARABIC': 'Arapça'}
+LANG_KEY = {'JAPANESE': 'JA', 'CHINESE': 'ZH', 'FRENCH': 'FR'}   # languages with a filter of their own in the guide
+NO_HOUSE = {'s': 'n', 'n': 'Bu okul için konaklama bilgisi bulunamadı; okulun incoming exchange sayfasına bak.'}
+NO_BURS = {'r': 'n', 'n': 'Bu okul için ek burs bilgisi bulunamadı.'}
+
+
+def list_year(text):
+    """The academic year in a file name or link text ('2027-2028', '2025-26') as the guide writes it, or ''."""
+    m = re.search(r'(?<!\d)20(\d\d) ?[-–_/] ?(?:20)?(\d\d)(?!\d)', text)
+    return f'20{m[1]}–{m[2]}' if m and int(m[2]) == int(m[1]) + 1 else ''
+
+
+def list_program(text):
+    """'er', 'ex' or '' for a folded text."""
+    return 'er' if 'ERASMUS' in text else 'ex' if re.search('EXCHANGE|DEGISIM', text) else ''
+
+
+def office_links(part, base):
+    """[(text, address)] of the links to the university's own sites in a piece of HTML. A link without a text is a leftover that a
+    visitor does not see."""
+    out = []
+    for href, txt in re.findall(r'<a [^>]*href="([^"#][^"]*)"[^>]*>(.*?)</a>', part, re.S | re.I):
+        url = urllib.parse.urljoin(base, H.unescape(href).strip())
+        if _clean(txt) and re.search(r'(^|\.)(bogazici|boun)\.edu\.tr$', urllib.parse.urlparse(url).hostname or ''):
+            out.append((_clean(txt), url))
+    return out
+
+
+def pdf_links(data):
+    """[(address, address)] of the links in a PDF, in the form of office_links()."""
+    import pdfplumber
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        return [(u, u) for u in dict.fromkeys(h.get('uri') or '' for page in pdf.pages for h in page.hyperlinks) if re.search(r'//[^/]*\.(bogazici|boun)\.edu\.tr', u)]
+
+
+def partner_calls(news, days, today):
+    """The office's newest two calls for applications for each program: [(program, date, title, address)]."""
+    out = []
+    for date, title, url in sorted((x[:3] for x in news if x[0]), reverse=True):
+        t = _fold(title)
+        prog = list_program(t)
+        if (prog and CALL.search(t) and not NOT_CALL.search(t) and not SECOND_ROUND.search(t) and 0 <= (today - dt.date.fromisoformat(date)).days <= days
+                and sum(c[0] == prog for c in out) < 2):
+            out.append((prog, date, title, url))
+    return out
+
+
+def find_partner_files(news, guide, thorough, today=None):
+    """Looks for Excel files with a partner list -> [{prog, url, year, date, page}]. From each call for applications: the files linked
+    in it, the pages it links as a partner list, such pages in the office's menu and, if the list of that year is not there, the
+    links in the call's PDF. date is the day of the call for a file linked in it, '' for a file on a page of lists (page), which
+    always has the current version. A file whose name does not tell the program is listed for both. thorough=False (the two-hourly
+    run) only follows new calls and the page where the last list was."""
+    today = today or dt.date.today()
+    source, found, pages, pdfs, years = guide.get('src', {}), {}, [], [], {}
+
+    def collect(links, year, date, page=''):
+        for text, url in links:
+            name = _fold(f'{text} {urllib.parse.unquote(urllib.parse.urlparse(url).path)}')
+            if re.search(r'\.xlsx?$', urllib.parse.urlparse(url).path, re.I):
+                if (PARTNER_WORD.search(name) or list_program(name)) and not SECOND_ROUND.search(name) and 'LOCAL NAME' not in name and url not in found:
+                    found[url] = {'url': url, 'prog': list_program(name), 'year': list_year(name) or year, 'date': date, 'page': page}
+            elif PARTNER_WORD.search(name) and not re.search(r'\.\w{2,4}$', urllib.parse.urlparse(url).path):
+                pages.append(url)
+
+    for prog, date, title, url in partner_calls(news, PARTNER_DAYS if thorough else 45, today):
+        try:
+            page = get_utf8(url)
+            body = page[page.index(CONTENT_BOX):]
+        except Exception as e:
+            print(f'  başvuru duyurusu okunamadı: {title[:60]} ({e})', file=sys.stderr)
+            continue
+        body = re.split('Güncel Duyurular|Other Announcements', body)[0]
+        year = placement_year(title, date) or placement_year(_clean(body), date) or ''
+        years.setdefault(prog, year)
+        collect(office_links(body, url), year, date)
+        pdfs += [(prog, year, date, u) for _, u in office_links(body, url) if u.lower().endswith('.pdf')]
+        pages += [u for text, u in office_links(page, url) if re.search('PARTNER', _fold(text)) and not re.search(r'\.\w{2,4}$', urllib.parse.urlparse(u).path)]
+
+    done = set()
+
+    def read_pages():
+        for url in [u for u in dict.fromkeys(pages) if u not in done][:8]:
+            done.add(url)
+            try:
+                page = get_utf8(url)
+            except Exception as e:
+                print(f'  liste sayfası okunamadı: {url} ({e})', file=sys.stderr)
+                continue
+            collect(office_links(page[max(page.find(CONTENT_BOX), 0):], url), '', '', url)
+            time.sleep(0.5)
+
+    pages += [s['p'] for s in source.values() if s.get('p')] or [PARTNER_PAGE]
+    if thorough:   # the menu also leads to the lists when no call can be read
+        pages += [PARTNER_PAGE, urllib.parse.urljoin(PARTNER_PAGE, '/en')]
+    read_pages()
+    read_pages()   # pages that the first ones link
+    if thorough and can_read_pdf():
+        for prog, year, date, url in pdfs[:4]:
+            if not any(f['prog'] == prog and f['year'] >= year for f in found.values()):
+                with reading('başvuru ilanı PDF\'i'):
+                    collect(pdf_links(get_bytes(urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]"))), year, date)
+        read_pages()
+    now = {'ex': guide['list'], 'er': guide['eras']['list']}
+    return [{**f, 'prog': prog, 'year': f['year'] or years.get(prog) or now[prog]} for f in found.values() for prog in ('ex', 'er') if f['prog'] in (prog, '')]
+
+
+def sheet_rows(data):
+    """An Excel file (.xls or .xlsx) -> its rows as {column: text}."""
+    if data[:2] == b'PK':
+        import openpyxl
+        sheets = [[list(r) for r in s.iter_rows(values_only=True)] for s in openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)]
+    else:
+        import xlrd
+        sheets = [[s.row_values(i) for i in range(s.nrows)] for s in xlrd.open_workbook(file_contents=data).sheets()]
+    cell = lambda c: '' if c is None else str(int(c)) if isinstance(c, float) and c == int(c) else re.sub(r'\s+', ' ', str(c)).strip()
+    for rows in sheets:
+        rows = [[cell(c) for c in r] for r in rows]
+        head = next((i for i, r in enumerate(rows) if PARTNER_COLS <= set(r)), None)
+        if head is not None:
+            return [dict(zip(rows[head], r)) for r in rows[head + 1:] if any(r)]
+    raise ValueError('partner listesinin sütunları bulunamadı')
+
+
+def parse_agreement(row, same={}):
+    """One row of a partner list -> the agreement as the guide stores it. Departments are written as 'KEY|L'; same has
+    the names that become another key."""
+    inc, exc, every = [], [], False
+    for part in filter(None, re.split(r'/(?!(?:BA|MA)\))', row['Areas'])):   # "/" also stands in (BS/BA) and (MS/MA)
+        out, name = part.startswith('(Excluding)'), part.replace('(Excluding)', '').strip()
+        m = re.fullmatch(r'(.+?) ?\((BS/BA|MS/MA|PHD)\)', name)
+        if name == 'BOĞAZİÇİ UNIVERSITY' and not out:
+            every = True
+        elif m:
+            (exc if out else inc).append(f'{same.get(m[1], m[1])}|{AREA_LEVEL[m[2]]}')
+        else:
+            raise ValueError(f'anlaşılmayan bölüm: {part[:60]!r}')
+    level, lv = PARTNER_LEVELS[row['Level']]
+    status = re.findall(r'(\(Excluding\) )?Status -> (\w+)', row['Criteria'])
+    only = ''.join(STATUS_LEVEL[s] for no, s in status if not no)
+    left = [x for x in lv if (not only or x in only) and x not in ''.join(STATUS_LEVEL[s] for no, s in status if no)]
+    gpa = re.search(r'GPA -> (\d(?:\.\d+)?)', row['Criteria'])
+    return {'code': row['Agreement Code'], 'level': level, 'lv': left or list(lv), 'quota': int(row['Total Quota'] or 0), 'all': every,
+            'inc': sorted(set(inc)), 'exc': sorted(set(exc)), 'gpa': float(gpa[1]) if gpa else None, 'notes': row['Notes']}
+
+
+def partner_links(row, old=None):
+    """The school's links: its website, and the links in the notes under the name of their site. The links of the entry the guide
+    already has (old) stay, some were corrected by hand; only those that came from its note change together with the note."""
+    urls = [('Web sitesi', row['Website']), ('2. web sitesi', row.get('2. Website', ''))]
+    urls += [('', u.rstrip('.,;)')) for u in re.findall(r'https?://[^\s"<>]+', row['Notes'])]
+    out = {}
+    for label, u in urls:
+        if u.startswith('http') and u not in out:
+            out[u] = label or re.sub('^www[.]', '', urllib.parse.urlparse(u).hostname or 'Bağlantı')
+    links = [{'l': label, 'u': u} for u, label in out.items()]
+    if not old:
+        return links
+    keep = [x for x in old['links'] if x['u'] not in old['notes'] or x['u'] in row['Notes']]
+    return keep + [x for x in links if x['u'] in row['Notes'] and x['u'] not in old['notes'] and x not in keep]
+
+
+def partner_country(row, guide):
+    """Turkish name of the country in a row; for Erasmus the country part of the code also tells it."""
+    prefix = row.get('Erasmus Code', '').split(' ')[0]
+    known = {i['ec'].split(' ')[0]: i['country'] for i in guide['eras']['inst'] + [{**o, 'ec': o['code']} for o in guide['eras']['old']]}
+    return (prefix and known.get(prefix)) or COUNTRY_TR.get(row['Country'].upper()) or tr_title(row['Country'])
+
+
+def same_conditions(old, new):
+    """Does a note still say the same: only small changes of wording and no other numbers."""
+    old, new = (re.sub(r'https?://\S+', '', t).strip() for t in (old, new))
+    numbers = lambda t: sorted(re.findall(r'\d+(?:[.,]\d+)?', t))
+    return old == new or (numbers(old) == numbers(new) and SequenceMatcher(None, old, new).ratio() >= 0.8)
+
+
+def exchange_conditions(row, ag):
+    """GPA, language and warnings of an Exchange agreement, read from its row (used when nobody has written them by hand)."""
+    text, language = row['Notes'], re.search(r'(?<!\) )Language -> (\w+)', row['Criteria'])
+    gpa = re.search(r'\b([23][.,]\d{1,2}|4[.,]0)\b(?: ?/ ?4(?:[.,]0+)?)? ?(?:C?GPA)|(?:C?GPA)\D{0,25}?\b([23][.,]\d{1,2})\b', text, re.I)
+    tests = [f'{name} {m[1]}' for name, pat in (('TOEFL iBT', r'TOEFL\D{0,20}(\d{2,3})\b'), ('IELTS', r'IELTS\D{0,20}(\d(?:[.,]\d)?)\b')) if (m := re.search(pat, text, re.I))]
+    cefr = re.search(r'\b(B1|B2|C1|C2)\b', text)
+    jlpt = re.search(r'JLPT ?(N\d)', text, re.I)
+    lang = ([LANG_TR.get(language[1], language[1].title()) + (f': JLPT {jlpt[1].upper()}' if jlpt else '')] if language and language[1] != 'ENGLISH' else []) + ([' / '.join(tests)] if tests else [])
+    lang += [f'En az {cefr[1]}'] if cefr and not tests else []
+    lang += ['BUEPT kabul'] if re.search(r'BUEPT', text) else []
+    return {'gpa': ag['gpa'] or (float((gpa[1] or gpa[2]).replace(',', '.')) if gpa else None), 'gpaNote': '',
+            'lang': ', '.join(lang) or ('Listedeki nota bak' if re.search('language|english', text, re.I) else 'Belirtilmemiş'),
+            'lk': LANG_KEY.get(language[1] if language else '', 'EN')}
+
+
+def exchange_warnings(ag):
+    return ([f'Sadece {ag["level"].lower()}'] if len(ag['lv']) == 1 else []) + (['Hukuk hariç'] if ag['all'] and 'LAW PR.|L' in ag['exc'] else []) \
+        + (['Kontenjan sadece 1'] if ag['quota'] == 1 else [])
+
+
+HAND = ('house', 'burs', 'hsrc', 'rname')   # collected by hand, only shown for current partners; a former partner keeps them under 'hand'
+
+
+def find_school(name, country, schools):
+    """The school with this name in the country, also under another spelling, or None."""
+    key = _words(name, UNI_DROP)
+    return next((s for s in schools if s['country'] == country and any(same_school(_words(n, UNI_DROP), key) for n in [s['name'], *s.get('also', [])])), None)
+
+
+def move_codes(plc, gone, back):
+    """Placements point to a school by its code in the current list. gone: {code that is not in the list any more: its new code or ''},
+    back: {school that is in the list again: its code}."""
+    for r in plc['rows']:
+        if r[8] in gone:
+            r[8] = gone[r[8]]
+        elif not r[8] and r[7] >= 0 and plc['unis'][r[7]] in back:
+            r[8] = back[plc['unis'][r[7]]]
+
+
+def add_departments(depts, names, ags):
+    """Departments that a list names for the first time also go to the department filter."""
+    for key in dict.fromkeys(k.split('|')[0] for a in ags for k in a['inc'] + a['exc']):
+        if all(d['k'] != key for d in depts):
+            depts.append({'k': key, 'tr': names.get(key) or key.title()})
+
+
+def merge_exchange_partners(guide, rows, year):
+    """Puts a new Exchange partner list into the guide. Every agreement is an entry of its own there."""
+    before, was, new = {r['code']: r for r in guide['rows']}, guide['list'], []
+    names = Counter(r['name'] for r in guide['rows'])
+    for row in rows:
+        ag, country = parse_agreement(row), partner_country(row, guide)
+        old = before.get(ag['code'])
+        if old and not same_school(_words(old['name'], UNI_DROP), _words(row['University'], UNI_DROP)):
+            old = None   # the code belongs to another school now
+        school = old or find_school(row['University'], country, guide['rows']) or find_school(row['University'], country, guide['old']) or {}
+        known = {**school, **school.get('hand', {})}
+        keep = {k: known[k] for k in ('name', 'cost', 'qs', 'the', 'rk', 'qsSub', 'theSub', *HAND) if k in known and k != 'hsrc'}
+        entry = {'burs': NO_BURS, 'code': ag['code'], 'name': row['University'], 'country': country,
+                 'region': school.get('region') or next((r['region'] for r in guide['rows'] + guide['old'] if r['country'] == country), 'Diğer'),
+                 'cost': None, 'house': NO_HOUSE, 'level': ag['level'], 'lv': ag['lv'], 'quota': ag['quota'], 'qs': '', 'the': '', 'rname': '',
+                 **({} if school else {'rk': 'Sıralama eklenmedi'}), **keep}
+        twin = next((r for r in guide['rows'] if ag['notes'] and same_conditions(r['notes'], ag['notes'])), None)
+        written = old and (old['crit'], set(old['lv'])) == (row['Criteria'], set(ag['lv'])) and same_conditions(old['notes'], ag['notes'])
+        entry.update({k: old[k] for k in ('gpa', 'gpaNote', 'lang', 'lk')} if written else {**exchange_conditions(row, ag), **({k: twin[k] for k in ('lang', 'lk')} if twin else {})})
+        auto = exchange_warnings(ag)
+        entry['tr'] = [t for t in old['tr'] if t in auto or t not in exchange_warnings(old)] if written else []
+        entry['tr'] += [t for t in auto if t not in entry['tr'] and not (written and t in exchange_warnings(old))]
+        entry.update({'all': ag['all'], 'inc': ag['inc'], 'exc': ag['exc'], 'buDept': ' / '.join(filter(None, [row.get('BU Dept'), row.get('BU Dept 2')])), 'notes': ag['notes'], 'crit': row['Criteria'],
+                      'links': partner_links(row, old)})
+        new.append(entry)
+    codes, now = {r['code'] for r in new}, {r['name']: r['code'] for r in reversed(new)}
+    gone = {c: now.get(r['name'], '') for c, r in before.items() if c not in codes}
+    for story in guide['stories']:
+        story['code'] = list(dict.fromkeys(filter(None, (gone.get(c, c) for c in story['code'])))) or story['code']
+    for name in dict.fromkeys(before[c]['name'] for c, to in gone.items() if not to):
+        ags = [r for r in guide['rows'] if r['name'] == name]
+        kept, r = next((o for o in guide['old'] if o['name'] == name), {}), ags[0]
+        stories = [{k: s[k] for k in ('who', 'term', 'gpa', 'cost', 'url')} for s in guide['stories'] if {a['code'] for a in ags} & set(s['code'])]
+        entry = {**kept, **{k: r[k] for k in ('name', 'country', 'region', 'qs', 'the', 'cost', 'lk', 'rk') if k in r},
+                 'hand': {k: r[k] for k in HAND if r.get(k)},
+                 'ag': [{'code': a['code'], 'y': was, **{k: a[k] for k in ('level', 'lv', 'quota', 'all', 'inc', 'exc', 'gpa', 'lang', 'notes')}} for a in ags],
+                 'web': next((x['u'] for x in r['links']), ''), 'st': stories or kept.get('st', [])}
+        guide['old'] = [o for o in guide['old'] if o['name'] != name] + [entry]
+    move_codes(guide['plcData'], gone, {n: c for n, c in now.items() if n not in names})
+    add_departments(guide['depts'], guide['plcDepts'], new)
+    guide['rows'], guide['list'] = new, year
+
+
+def merge_erasmus_partners(guide, rows, year):
+    """Puts a new Erasmus partner list into the guide. There a school has one entry with all of its agreements."""
+    eras = guide['eras']
+    plain = lambda code: code.replace(' ', '')
+    before, was, new, first = {plain(i['ec']): i for i in eras['inst']}, eras['list'], {}, {}
+    for row in rows:
+        ec = plain(row['Erasmus Code'])
+        if not ec:
+            raise ValueError(f'Erasmus kodu yok: {row["University"][:60]}')
+        language = re.findall(r'(?<!\) )Language -> (\w+)', row['Criteria'])
+        ag = parse_agreement(row, AREA_SAME)
+        first.setdefault(ec, row)
+        new.setdefault(ec, []).append({**{k: ag[k] for k in ('code', 'level', 'lv', 'quota', 'all', 'inc', 'exc')},
+                                       'lang': ', '.join(LANG_TR.get(x, x.title()) for x in language), 'gpa': ag['gpa'], 'notes': ag['notes']})
+    inst = []
+    for ec, ags in new.items():
+        row, country = first[ec], partner_country(first[ec], guide)
+        old = before.get(ec)
+        school = old or next((o for o in eras['old'] if plain(o['code']) == ec), None) or find_school(row['University'], country, eras['old']) or {}
+        entry = {'ec': row['Erasmus Code'], 'name': row['University'], 'country': country, 'city': '', 'cost': None, 'qs': '', 'the': '', 'rname': '', 'rk': False,
+                 'ag': ags, 'links': partner_links(row), 'quota': 0, 'langs': [], 'house': NO_HOUSE, 'burs': NO_BURS, 'hsrc': ''}
+        entry.update({k: v for k, v in {**school, **school.get('hand', {})}.items() if k not in ('ag', 'code', 'y', 'also', 'hand')})
+        place = {a['code']: n for n, a in enumerate(old['ag'])} if old else {}
+        ags.sort(key=lambda a: place.get(a['code'], len(place)))   # the order the guide already has; new ones go last
+        inst.append({**entry, 'ag': ags, 'quota': sum(a['quota'] for a in ags), 'langs': sorted({a['lang'] for a in ags if a['lang']}, key=_fold)})
+    place = {ec: n for n, ec in enumerate(before)}
+    inst.sort(key=lambda i: place.get(plain(i['ec']), len(place)))
+    gone = {i['ec']: '' for ec, i in before.items() if ec not in new}
+    for i in (before[plain(ec)] for ec in gone):
+        kept = next((o for o in eras['old'] if o['name'] == i['name']), {})
+        entry = {**kept, **{k: v for k, v in i.items() if k not in ('ec', *HAND)}, 'rname': i['rname'], 'hand': {k: i[k] for k in HAND if i.get(k)},
+                 'code': i['ec'], 'y': was, 'also': kept.get('also', [])}
+        eras['old'] = [o for o in eras['old'] if o['name'] != i['name']] + [entry]
+    move_codes(eras['plc'], gone, {i['name']: i['ec'] for i in inst if plain(i['ec']) not in before})
+    add_departments(eras['depts'], guide['plcDepts'], [a for i in inst for a in i['ag']])
+    eras.update(inst=inst, total=len(rows), list=year)
+
+
+def partner_rows(data, prog):
+    """The agreements of a program in an Excel file. What the file is shows in its content, not in its name: the type of the
+    agreements, and for a second application round the places that are already taken. [] if it is not a list of this program."""
+    kind = {'ex': 'EXCHANGE', 'er': 'ERASMUS'}[prog]
+    rows = [r for r in sheet_rows(data) if r['Agreement Code'] and kind in r.get('Agreement Type', kind).upper() and r.get('Movement Type', '') in ('Student', '')]
+    places = lambda column: sum(int(r.get(column) or 0) for r in rows)
+    left = next((c for c in rows[0] if re.fullmatch(r'Rema\w+ Quota', c)), None) if rows else None
+    return [] if left and places(left) < 0.9 * places('Total Quota') else rows
+
+
+def add_partners(guide, prog, files, recheck, today=None):
+    """The guide with the newest of these files put in as the program's partner list, or None if there is nothing new in them."""
+    source, now, kind = guide.get('src', {}), guide['list'] if prog == 'ex' else guide['eras']['list'], {'ex': 'Exchange', 'er': 'Erasmus'}[prog]
+    old = source.get(prog, {})
+    fresh = lambda f: f['date'] > old.get('d', '')   # linked in a call that is newer than the list the guide has
+    for f in sorted(files, key=lambda f: (f['year'], fresh(f), not f['date']), reverse=True):
+        url, year = f['url'], f['year']
+        if year < now or (year == now and f['date'] and not fresh(f) and url != old.get('u')):
+            continue
+        if year == now and url == old.get('u') and not recheck:
+            return None
+        data = get_bytes(urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]"))
+        digest = hashlib.sha1(data).hexdigest()[:10]
+        entry = {'u': url, 'p': f['page'], 'sha': digest, 'd': f['date'] or (today or dt.date.today()).isoformat(), 'seen': [*old.get('seen', []), *([old['sha']] if old else [])][-6:]}
+        if digest == old.get('sha'):   # the same file, maybe at a new address
+            moved = {**old, 'u': url, 'p': f['page'] or old.get('p', '')}
+            return None if moved == old else {**guide, 'src': {**source, prog: moved}}
+        rows = [] if digest in old.get('seen', []) else partner_rows(data, prog)
+        if not rows:   # an older version of the list, the list of a second round or of the other program
+            continue
+        count = len(guide['rows']) if prog == 'ex' else guide['eras']['total']
+        if len(rows) < PARTNER_MIN[year > now] * count:
+            raise ValueError(f'liste çok küçük ({count} yerine {len(rows)} anlaşma)')
+        if len({r['Agreement Code'] for r in rows}) < len(rows):
+            raise ValueError('aynı anlaşma iki kez yazılmış')
+        if sum(not r['Areas'] for r in rows) > 0.05 * len(rows):
+            raise ValueError('bölümler boş geldi')
+        new = json.loads(json.dumps(guide))   # a list that fails halfway must not leave anything behind
+        (merge_exchange_partners if prog == 'ex' else merge_erasmus_partners)(new, rows, year)
+        new['src'] = {**source, prog: entry}
+        print(f'  partner listesi: {kind} {year} {"eklendi" if year > now else "yenilendi"} ({len(rows)} anlaşma, {url})', file=sys.stderr)
+        return new
+    return None
+
+
+def refresh_partners(page, guide_path, news, recheck=False, today=None):
+    """Puts the office's newest partner lists into the guide; returns index.html, with the guide's new version number if something
+    changed. news: the office's announcements. The two-hourly run only downloads a list with a new address; with recheck (the daily
+    run) the search goes deeper and the files are compared too."""
+    HEALTH.setdefault('partner listesi', '')
+    text, guide = read_guide(guide_path)
+    today = today or dt.date.today()
+    before, files = guide, find_partner_files(news, guide, recheck, today)
+    for prog in ('ex', 'er'):
+        try:
+            mine = [f for f in files if f['prog'] == prog]
+            if not mine:
+                raise ValueError('duyurularda ve liste sayfalarında dosya bulunamadı')
+            guide = add_partners(guide, prog, mine, recheck, today) or guide
+            called = max((placement_year(title, date) or '' for call, date, title, _ in partner_calls(news, PARTNER_DAYS, today) if call == prog), default='')
+            if recheck and called > (guide['list'] if prog == 'ex' else guide['eras']['list']):
+                raise ValueError(f'{called} başvuru duyurusu çıktı ama listesi bulunamadı')
+        except Exception as e:
+            (warn if recheck else lambda t: print(f'  {t}', file=sys.stderr))(f'{"Erasmus" if prog == "er" else "Exchange"} partner listesi yenilenemedi ({e})')
+            unread('partner listesi', e)
+    return page if guide is before else write_guide(page, text, guide, guide_path)
+
+
+# ---------------------------------------------------------------- living costs in the guide
+COST_SITE = 'https://livingcost.org/cost/'
+ECB_RATES = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'
+COST_FIELDS = {'total': 'Total with rent', 'norent': 'Without rent', 'rent': 'Rent & Utilities', 'food': 'Food', 'transport': 'Transport'}
+COST_LOST = 0.1    # the refresh is given up if a larger share of the city pages than this cannot be read
+
+
+def parse_cost(page):
+    """A city page -> (day of its last update as written there, {field: US dollars a month for one person})."""
+    text = re.sub(r'(?:\s*\|)+\s*', '|', re.sub(r'<[^>]+>', '|', re.sub(r'<(script|style)\b.*?</\1>', '', H.unescape(page), flags=re.S)))
+    day = re.search(r'Updated:\|([A-Z][a-z]+ \d+, \d{4})\|', text)
+    found = {k: re.search(re.escape(label) + r'\|\$([\d,]+(?:\.\d+)?)\|', text) for k, label in COST_FIELDS.items()}
+    if not day or not all(found.values()):
+        raise ValueError('şehir sayfası okunamadı')
+    return day[1], {k: float(m[1].replace(',', '')) for k, m in found.items()}
+
+
+def euro_rates():
+    """The European Central Bank's rates of the day, as the guide stores them."""
+    x = get_utf8(ECB_RATES)
+    rate = {c: float(v) for c, v in re.findall(r"currency='([A-Z]{3})' rate='([\d.]+)'", x)}
+    y, m, d = map(int, re.search(r"time='(\d+)-(\d+)-(\d+)'", x).groups())
+    return {'date': f'{d} {AYLAR[m - 1].capitalize()} {y}', 'usdcad': round(rate['CAD'] / rate['USD'], 3), 'eurusd': round(rate['USD'], 4), 'usdtry': round(rate['TRY'] / rate['USD'], 2)}
+
+
+def refresh_costs(page, guide_path, delay=0.7):
+    """The living costs of every city in the guide, when livingcost.org has published new ones (it updates all of its pages on the
+    same day, a few times a year). Its prices are in US dollars; those that the guide shows in euros use that day's rate."""
+    text, guide = read_guide(guide_path)
+    eras = guide['eras']
+    costs = [(s['cost'], prog) for prog, schools in (('ex', guide['rows'] + guide['old']), ('er', eras['inst'] + eras['old'])) for s in schools if s.get('cost')]
+    urls = sorted({c['url'] for c, _ in costs if c['url'].startswith(COST_SITE)})
+    day, _ = parse_cost(get_utf8(urls[0]))
+    if day == eras['lcUpdated']:
+        print(f'  yaşam maliyetleri: {day} gününden beri yeni veri yok', file=sys.stderr)
         return page
-    blob = json.dumps(guide, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
-    return save_guide(page, GUIDE_DATA.sub(lambda m: m[1] + blob + m[3], text, count=1), guide_path)
+    rates, got = euro_rates(), {}
+    for u in urls:
+        try:
+            got[u] = parse_cost(get_utf8(u))[1]
+        except Exception as e:
+            if blocked(e):
+                raise
+        time.sleep(delay)
+    for c, prog in costs:
+        new = got.get(c['url'])
+        old = c['usd'] if prog == 'er' else c['total'] * (eras['eurusd'] if c['cur'] == 'EUR' else 1)
+        if not new or not 0.5 < new['total'] / old < 2:   # a jump like that is a mistake on the page
+            got.pop(c['url'], None)
+            continue
+        euro = rates['eurusd'] if prog == 'er' or c['cur'] == 'EUR' else 1
+        c.update({k: round(v / euro) for k, v in new.items()})
+        if prog == 'er':
+            c['usd'] = round(new['total'])
+        else:
+            other = (c.get('nb') or {}).get('total')
+            c['avg'] = round((c['total'] + other) / 2) if other is not None else c['total']
+            c['usd'] = round(c['avg'] * euro)
+    if len(got) < (1 - COST_LOST) * len(urls):
+        raise ValueError(f'{len(urls)} şehirden {len(got)} tanesi okunabildi')
+    guide['rates'], eras['eurusd'], eras['lcUpdated'] = rates, rates['eurusd'], day
+    print(f'  yaşam maliyetleri: {len(got)} şehir yenilendi ({day})', file=sys.stderr)
+    return write_guide(page, text, guide, guide_path)
 
 
 def watch_refresh(data, today=None):
@@ -3042,7 +3525,8 @@ def main(argv=None):
         # every two hours: general announcements, new Exchange/Erasmus placement results, ÇAP/minor/transfer announcements; a new
         # quota PDF is turned into text and then into a table. With --watch also the schedules of the watched semesters and, around the exams, the exam schedule.
         news = fetch_news(data.get('news', {}))
-        new_page = refresh_placements(page, path.parent / 'veri' / 'exchange.html', news['items'].get('intl', []))
+        guide = path.parent / 'veri' / 'exchange.html'
+        new_page = refresh_placements(refresh_partners(page, guide, news['items'].get('intl', [])), guide, news['items'].get('intl', []))
         apply_ = dict(data.get('apply', {}))
         try:
             an = fetch_apply_news(apply_.get('news', [])) or apply_.get('news', [])
@@ -3130,7 +3614,7 @@ def main(argv=None):
     everyone = set().union(*(v['people'] for v in fresh.values())) if fresh else set()
     if args.profiles:
         src['profiles'] = json.loads(args.profiles.read_text(encoding='utf-8'))
-    staff = data.get('staff', '')
+    staff, emails = data.get('staff', ''), data.get('emails', {})
     if args.offices or args.profiles_raw:
         vd = path.parent / 'veri'
         load = lambda name: json.loads((vd / name).read_text(encoding='utf-8')) if (vd / name).exists() else {}
@@ -3148,6 +3632,9 @@ def main(argv=None):
             links = {k: keep_unread(old_links.get(k, {}), new, failed) for k, new in links.items()}
             (vd / 'hocalink.json').write_text(json.dumps(links, ensure_ascii=False, separators=(',', ':'), sort_keys=True), encoding='utf-8')
             src['profiles'] = offices
+            mails = {n: m for n, m in match_mails(profs, everyone).items() if n not in emails}   # the ones checked by hand stay
+            emails = dict(sorted({**emails, **mails}.items()))
+            print(f'  profillerden {len(mails)} yeni e-posta', file=sys.stderr)
             staff = stamp()
     if args.burehber:
         src['burehber'] = json.loads(args.burehber.read_text(encoding='utf-8'))
@@ -3166,7 +3653,11 @@ def main(argv=None):
         cal = filled(fetch_calendar(cal))
         print(f'  akademik takvim: {len(cal)} etkinlik', file=sys.stderr)
     news = fetch_news(news)
-    page = refresh_placements(page, path.parent / 'veri' / 'exchange.html', news['items'].get('intl', []), recheck=True)
+    guide = path.parent / 'veri' / 'exchange.html'
+    page = refresh_placements(refresh_partners(page, guide, news['items'].get('intl', []), recheck=True), guide, news['items'].get('intl', []), recheck=True)
+    if args.syllabus and not args.offices:   # once a week, but not on top of the longest run of the month
+        with reading('yaşam maliyetleri', 'eskileri korunuyor'):
+            page = refresh_costs(page, guide)
     finals = refresh_finals(path.parent / 'veri', fresh, data.get('finals', {}))
 
     reqs = data.get('req', {})
@@ -3240,8 +3731,7 @@ def main(argv=None):
         'notes': notes,
         # The NoteKnock list is not fetched automatically (the site is closed to bots); the hand-made list is kept as it is.
         'noteknock': data.get('noteknock', []),
-        # Instructor e-mails (bogazici.edu.tr department pages + AVESİS, December 2026); updated by hand, kept as they are.
-        'emails': data.get('emails', {}),
+        'emails': emails,  # collected by hand in December 2026 (department pages + AVESİS); new instructors get theirs from the staff profiles
         'cal': cal,
         'news': news,
         'finals': finals,
@@ -3340,7 +3830,8 @@ def selftest():
     finally:
         globals().update(real)
         time.sleep = real_sleep
-    selftest_changes()
+    with redirect_stderr(io.StringIO()):   # its made-up lost departments would show as warnings on GitHub
+        selftest_changes()
     cal = {'1': ['Akademik kayıt sisteminin açılışı (10:00)', '2027-01-13', '', 'Kayıt', 'x']}
     assert registration_soon(cal, dt.date(2027, 1, 8)) and not registration_soon(cal, dt.date(2026, 12, 13))
     d = {'terms': {'2026/2027-1': {'m': [1]}, '2026/2027-2': {'m': []}}, 'tchg': {'2026/2027-1': '2026-12-01'}, 'cal': cal}
@@ -3527,12 +4018,13 @@ def selftest():
     assert list(d) == ['CMPE 210'] and d['CMPE 210'][5] == 'New text.', d
     # Profile: CV and AVESIS links in the person block; links in the menu do not count. Matching ignores titles and initials.
     pg = ('<a href="/cv_menu.pdf">menu</a><div class="person-detail-module2"><div class="person-name"> Professor Dilek Altun Bölüm Başkanı </div>'
-          '<a href="mailto:x@y"><strong>Office :</strong> ETA 210 </a><a href="/media/web/userfiles/files/cv_daltun_2025.pdf">CV</a>'
+          '<a href="mailto:Dilek.Altun@bogazici.edu.tr" title="E-mail" class="contact-item"></a><a href="mailto:x@y"><strong>Office :</strong> ETA 210 </a><a href="/media/web/userfiles/files/cv_daltun_2025.pdf">CV</a>'
           '<a href="https://avesis.bogazici.edu.tr/dilek.altun">AVESIS</a><a href="/files/makale_2019.pdf">Bir makale</a></div><footer><a href="https://x.com/u">x</a></footer>')
     pr = parse_profile(pg)
-    assert pr == {'name': 'Professor Dilek Altun Bölüm Başkanı', 'office': 'ETA 210', 'cv': ['https://bogazici.edu.tr/media/web/userfiles/files/cv_daltun_2025.pdf'],
+    assert pr == {'name': 'Professor Dilek Altun Bölüm Başkanı', 'mail': 'dilek.altun@bogazici.edu.tr', 'office': 'ETA 210', 'cv': ['https://bogazici.edu.tr/media/web/userfiles/files/cv_daltun_2025.pdf'],
                   'avesis': ['https://avesis.bogazici.edu.tr/dilek.altun']}, pr
     assert parse_profile('<html>no profile</html>') is None
+    assert match_mails([pr, {'name': 'Ali Kaya', 'mail': 'a@boun.edu.tr'}, {'name': 'ALİ KAYA', 'mail': 'b@boun.edu.tr'}], {'DİLEK ALTUN', 'ALİ KAYA'}) == {'DİLEK ALTUN': pr['mail']}
     lk = match_links([pr, {'name': 'Fatih Yılmaz', 'cv': ['c.pdf'], 'avesis': []}, {'name': 'Ali Kaya', 'cv': ['k.pdf'], 'avesis': []}],
                      {'DİLEK ALTUN', 'FATİH F.YILMAZ', 'ALİ KAYA', 'ALİ R.KAYA'})
     assert lk == {'a': {'DİLEK ALTUN': 'https://avesis.bogazici.edu.tr/dilek.altun'}, 'c': {'ALİ KAYA': 'k.pdf', 'DİLEK ALTUN': pr['cv'][0], 'FATİH F.YILMAZ': 'c.pdf'}}, lk
@@ -3678,6 +4170,7 @@ def selftest():
     assert parse_dish(dp) == [457, 'Dana Kuşbaşı; Arpa Şehriye; Tuz'], parse_dish(dp)
     assert parse_dish('<h2>Ayran</h2>') == [None, '']
     selftest_placements()
+    selftest_partners()
     selftest_alarm()
     selftest_schedule()
     assert guess_terms(dt.date(2027, 3, 1)) == ['2026/2027-2', '2026/2027-3']
@@ -3815,6 +4308,83 @@ def selftest_placements():
             assert run(second, recheck=True) == second and 'başvuru sayısı tutmuyor (2, beklenen 4)' in warned[0], warned
     finally:
         globals().update(real)
+
+
+def selftest_partners():
+    """Partner lists and living costs of the guide, with made-up schools."""
+    real = {k: globals()[k] for k in ('get_utf8', 'get_bytes', 'sheet_rows', 'can_read_pdf', 'pdf_links', 'warn')}
+    m, office = 'https://m.bogazici.edu.tr/f/', 'https://intl.bogazici.edu.tr/en/'
+    page = lambda *links, menu='': menu + f'<div class="{CONTENT_BOX}">' + ''.join(f'<a class="x" href="{u}">{t}</a>' for t, u in links) + '</div>Other Announcements<a href="/en/partners-of-the-week">Partners</a>'
+    menu = '<a href="/en/yeni/okullar">List of Partners</a>'
+    site = {office + 'a/1': page(('Partner List', '/en/brand/new-page'), ('announcement', m + 'ilan.pdf'), menu=menu), office + 'a/2': page(('başvuru ilanı', m + 'ilan2.pdf')),
+            office + 'brand/new-page': page(('Exchange list', m + 'partnerlist_2028-2029.xls'), ('', m + 'partnerlist_2027-2028.xls'), ('Exchange 2nd list', m + 'second.xls'), ('Local names', m + 'local-names.xlsx')),
+            office + 'pdf/partner-page': page(('Kurumlar (partner)', m + 'kurumlar.xls'))}
+    news = [['2028-01-10', 'Applications for Erasmus+ Mobility for Studies 2028-2029', office + 'a/2'], ['2027-11-20', 'Call for Online Applications for 2028–2029 Exchange Program', office + 'a/1'],
+            ['2028-01-12', 'Erasmus+ Staff Mobility Applications', office + 'a/9'], ['2028-04-20', 'Call for 2028-2029 Second Exchange Online Applications', office + 'a/8'], ['2027-12-24', 'Exchange Program Placement Results', office + 'a/7']]
+    have = {'list': '2027–28', 'eras': {'list': '2027–28'}, 'src': {'ex': {'u': m + 'x.xls', 'p': office + 'old/address', 'sha': '1', 'd': '2026-12-31'}}}
+
+    def fake(url):
+        if url not in site:
+            raise OSError('404')
+        return site[url]
+    try:
+        assert [c[3][-1] for c in partner_calls(news, 400, dt.date(2028, 4, 25))] == ['2', '1']
+        globals().update(get_utf8=fake, warn=lambda text: None, can_read_pdf=lambda: True, get_bytes=lambda url: url.encode(), pdf_links=lambda data: [(office + 'pdf/partner-page',) * 2] if b'ilan2' in data else [])
+        with redirect_stderr(io.StringIO()):   # the dead addresses are part of the test
+            files = {(f['prog'], f['url'].rsplit('/', 1)[1]): (f['year'], f['page']) for f in find_partner_files(news, have, True, dt.date(2028, 1, 15))}
+        # every old address is dead: the Exchange list comes from the link in its call, the Erasmus one from the PDF of its call
+        assert files == {('ex', 'partnerlist_2028-2029.xls'): ('2028–29', office + 'brand/new-page'), ('ex', 'kurumlar.xls'): ('2028–29', office + 'pdf/partner-page'),
+                         ('er', 'kurumlar.xls'): ('2028–29', office + 'pdf/partner-page')}, files
+        with redirect_stderr(io.StringIO()):
+            assert find_partner_files(news, have, False, dt.date(2028, 4, 25)) == []   # two-hourly, no new call, the known page is gone: left to the daily run
+        # the call of a new year is out but its list is nowhere: that raises the alarm after a few days
+        with TemporaryDirectory() as tmp:
+            guide_file = Path(tmp) / 'g.html'
+            guide_file.write_text('<script type="application/json" id="data">' + json.dumps({**have, 'rows': [], 'src': {}}) + '</script>', encoding='utf-8')
+            globals()['get_bytes'] = lambda url: b'x'
+            globals()['sheet_rows'] = lambda data: []
+            for calls, want in ((news, '2028–29 başvuru duyurusu çıktı ama listesi bulunamadı'), (news[2:], '')):
+                HEALTH.clear()
+                site[PARTNER_PAGE] = page(('Exchange', m + 'exchange.xls'), ('Erasmus', m + 'erasmus.xls'))
+                with redirect_stderr(io.StringIO()):
+                    assert refresh_partners('', guide_file, calls, True, dt.date(2028, 1, 15)) == '' and HEALTH['partner listesi'] == want, HEALTH
+        # what a file is shows in its content
+        line = lambda kind, total, left: {'Agreement Code': '1', 'Agreement Type': kind, 'Total Quota': total, 'Remaning Quota': left}
+        globals()['sheet_rows'] = lambda data: data
+        assert [len(partner_rows([line('Erasmus', '2', '2'), line('Exchange', '3', '3')], p)) for p in ('ex', 'er')] == [1, 1] and partner_rows([line('Exchange', '3', '1')], 'ex') == []
+    finally:
+        globals().update(real)
+    row = lambda code, uni, **k: {'Agreement Code': code, 'Erasmus Code': '', 'University': uni, 'Country': 'JAPAN', 'Level': 'ALL', 'Total Quota': '2', 'Areas': 'BOĞAZİÇİ UNIVERSITY',
+                                  'Criteria': '', 'Notes': '', 'Website': 'http://x.jp', **{a.replace('_', ' '): v for a, v in k.items()}}
+    ag = parse_agreement(row('1', 'A', Areas='MANAGEMENT (BS/BA)/MANAGEMENT (WITH THESIS) (MS/MA)/(Excluding) LAW PR. (BS/BA)', Criteria='GPA -> 2.75/Status -> LISANS/(Excluding) Status -> PHD'), AREA_SAME)
+    assert (ag['inc'], ag['exc'], ag['lv'], ag['gpa'], ag['all']) == (['MANAGEMENT|L', 'MANAGEMENT|Y'], ['LAW PR.|L'], ['L'], 2.75, False), ag
+    told = exchange_conditions(row('1', 'A', Notes='Min 3.0 GPA. JLPT n4. TOEFL iBT 80, BUEPT accepted', Criteria='Language -> JAPANESE'), {**ag, 'gpa': None})
+    assert told == {'gpa': 3.0, 'gpaNote': '', 'lang': 'Japonca: JLPT N4, TOEFL iBT 80, BUEPT kabul', 'lk': 'JA'}, told
+    plc = lambda *rows: {'years': ['2026–27'], 'depts': ['MANAGEMENT'], 'unis': ['Kyoto College', 'Osaka Institute', 'Nara School'], 'ctry': ['Japonya'] * 3, 'rows': [list(r) for r in rows]}
+    guide = {'rows': [], 'old': [{'name': 'Nara School', 'country': 'Japonya', 'region': 'Doğu Asya', 'qs': '50', 'the': '', 'cost': {'total': 1}, 'ag': [], 'also': ['Nara Sch.']}], 'list': '2025–26',
+             'stories': [{'code': ['10'], 'who': 'İşletme', 'term': 'Güz', 'gpa': '3', 'cost': '1', 'url': 'u'}], 'depts': [], 'plcDepts': {'MANAGEMENT': 'İşletme'},
+             'plcData': plc([0, 1, 'L', 0, -1, 80, 'G', 0, '', 0], [0, 1, 'L', 0, -1, 80, 'G', 2, '', 0]), 'eras': {'inst': [], 'old': [], 'list': '2025–26', 'depts': [], 'plc': plc(), 'total': 0}}
+    merge_exchange_partners(guide, [row('10', 'Kyoto College'), row('11', 'Osaka Institute', Total_Quota='1')], '2026–27')
+    kyoto = guide['rows'][0]
+    assert (kyoto['rk'], kyoto['cost'], kyoto['region'], guide['rows'][1]['tr'], guide['list']) == ('Sıralama eklenmedi', None, 'Doğu Asya', ['Kontenjan sadece 1'], '2026–27'), guide['rows']
+    kyoto.update(house={'s': 'v', 'n': 'Yurt var'}, lang='Elle yazılmış', tr=['Elle yazılmış uyarı'])
+    del kyoto['rk']
+    merge_exchange_partners(guide, [row('10', 'Kyoto College', Total_Quota='1'), row('11', 'Osaka Institute')], '2026–27')   # same conditions, other quotas
+    assert (guide['rows'][0]['lang'], guide['rows'][0]['quota'], guide['rows'][0]['tr'], guide['rows'][1]['tr']) == ('Elle yazılmış', 1, ['Elle yazılmış uyarı', 'Kontenjan sadece 1'], []), guide['rows']
+    merge_exchange_partners(guide, [row('12', 'Nara School'), row('11', 'Osaka Institute')], '2027–28')   # Kyoto leaves, Nara comes back
+    left = next(o for o in guide['old'] if o['name'] == 'Kyoto College')
+    assert (left['ag'][0]['y'], left['ag'][0]['lang'], left['st'][0]['url'], left['hand']['house']['s']) == ('2026–27', 'Elle yazılmış', 'u', 'v'), left
+    assert (guide['rows'][0]['qs'], guide['rows'][0]['cost'], [r[8] for r in guide['plcData']['rows']]) == ('50', {'total': 1}, ['', '12']), guide
+    merge_exchange_partners(guide, [row('13', 'Kyoto College'), row('11', 'Osaka Institute')], '2028–29')   # and comes back with a new code
+    assert (guide['rows'][0]['house']['n'], [r[8] for r in guide['plcData']['rows']]) == ('Yurt var', ['13', '']), guide['rows'][0]
+    bonn = {'Erasmus_Code': 'D BONN01', 'Country': 'GERMANY', 'Criteria': 'Language -> GERMAN'}
+    merge_erasmus_partners(guide, [row('20', 'Bonn', **bonn), row('21', 'Bonn', **{**bonn, 'Criteria': 'Language -> ENGLISH'}), row('22', 'Wien', Erasmus_Code='A WIEN01', Country='AUSTRIA')], '2026–27')
+    e = guide['eras']['inst'][0]
+    assert (e['country'], e['quota'], sorted(e['langs']), e['rk'], guide['eras']['total']) == ('Almanya', 4, ['Almanca', 'İngilizce'], False, 3), e
+    merge_erasmus_partners(guide, [row('22', 'Wien', Erasmus_Code='A WIEN01', Country='AUSTRIA')], '2027–28')
+    assert [(o['code'], o['y'], len(o['ag'])) for o in guide['eras']['old']] == [('D BONN01', '2026–27', 2)], guide['eras']['old']
+    city = 'Updated: <b>June 21, 2026</b>' + ''.join(f'<p>{label}<b>${v}</b><b>$9,999</b></p>' for label, v in zip(COST_FIELDS.values(), ('1,254', '663', '592', '454', '86.7')))
+    assert parse_cost(city) == ('June 21, 2026', {'total': 1254, 'norent': 663, 'rent': 592, 'food': 454, 'transport': 86.7})
 
 
 def selftest_alarm():
