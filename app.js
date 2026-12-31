@@ -279,6 +279,16 @@ function h(tag, props, ...kids) {
   for (const k of kids.flat(Infinity)) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
   return e;
 }
+// The number keypad of a phone has "," or "." depending on its region, and type="number" empties the box at the one it does not
+// expect. GPA boxes are therefore text boxes with inputmode="decimal": both count as the decimal point, and the box shows a point.
+const decimal = v => { const [a, ...b] = v.replace(/,/g, '.').replace(/[^0-9.]/g, '').split('.'); return b.length ? `${a}.${b.join('')}` : a; };
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.inputMode !== 'decimal' || decimal(t.value) === t.value) return;
+  const at = decimal(t.value.slice(0, t.selectionStart)).length;
+  t.value = decimal(t.value);
+  t.setSelectionRange(at, at);
+}, true);
 const icon = (id, cls = 'i') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', cls); s.innerHTML = `<use href="#${id}"/>`; return s; };
 
 const code = r => (c => ALIASES[c] ?? c)(r.split(/[ \d]/)[0]);
@@ -3562,7 +3572,7 @@ function renderGpa(view) {
       }),
       h('button', { class: 'gaddsem', type: 'button', onclick: () => { st.future.push({ rows: [] }); save(); draw(); } }, '+ Sonraki dönemi ekle'),
       Cs ? (() => {
-        const tin = h('input', { class: 'input gcr', type: 'number', min: 0, max: 4, step: 0.01, value: st.target, placeholder: '3.00', onchange: e => { st.target = e.target.value; save(); draw(); } });
+        const tin = h('input', { class: 'input gcr', type: 'text', inputmode: 'decimal', value: st.target, placeholder: '3.00', onchange: e => { st.target = e.target.value; save(); draw(); } });
         const T = +st.target; const span = st.future.filter(f => f.rows.length).length > 1 ? 'planladığın dönemlerde' : nowGraded.size ? 'notu girilmeyen derslerde' : 'bu dönem';
         let msg = 'Bir hedef GPA yaz.';
         if (T > 0) { const need = Math.ceil((T * (Cb + Cs) - Pb) / Cs * 1000 - 1e-6) / 1000; msg = need > 4 ? `Bu derslerle ${short3(T)} olmuyor (gereken ${f3(need)} > 4.00).` : need <= 0 ? `${span[0].toUpperCase() + span.slice(1)} ne alırsan al ${short3(T)} üstünde kalıyorsun.` : `GPA ${short3(T)} için ${span} en az ${f3(need)} ortalama gerekiyor.`; }
@@ -3642,7 +3652,7 @@ function renderApply(view) {
   const ctl = h('div', { class: 'qctl' },
     h('input', { class: 'input', type: 'search', placeholder: 'Program ara', value: st.q, oninput: e => { st.q = e.target.value; drawRows(); } }),
     majors.length ? h('label', { class: 'qlbl' }, 'Ana dalım', majorSel) : null,
-    h('label', { class: 'qlbl' }, 'GPA\'m', h('input', { class: 'input', type: 'number', step: 0.01, min: 0, max: 4, value: st.g, style: 'width:90px', oninput: e => { st.g = e.target.value; store.set('bi-gnomine', st.g); drawRows(); } })),
+    h('label', { class: 'qlbl' }, 'GPA\'m', h('input', { class: 'input', type: 'text', inputmode: 'decimal', value: st.g, style: 'width:90px', oninput: e => { st.g = e.target.value; store.set('bi-gnomine', st.g); drawRows(); } })),
     h('label', { class: 'qlbl qchk' }, h('input', { type: 'checkbox', checked: st.z, onchange: e => { st.z = e.target.checked; store.set('bi-hidezero', st.z ? '1' : ''); drawRows(); } }), 'Kontenjanı 0 olanları gizle'));
   const draw = () => {
     chips.replaceChildren(...[['', 'Hepsi'], ...Object.entries(KIND)].map(([k, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(st.k === k), onclick: () => { st.k = k; draw(); } }, l)));

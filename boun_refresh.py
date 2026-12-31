@@ -2375,10 +2375,10 @@ EXCHANGE_SCORE = """
 <div class="sc-card">
   <div><div class="sc-lbl">Program</div><div class="sc-seg" id="scProg"><button type="button" data-v="erasmus" aria-pressed="true">Erasmus</button><button type="button" data-v="exchange" aria-pressed="false">Exchange</button></div></div>
   <div class="sc-grid">
-    <label class="sc-f">Not ortalaman (GNO)<input id="scG" type="number" min="2.5" max="4" step="0.01" placeholder="3.45" inputmode="decimal"></label>
-    <label class="sc-f">Başvuranlar arasındaki en yüksek GNO<input id="scMax" type="number" min="2.5" max="4" step="0.01" value="4.00" inputmode="decimal"></label>
-    <label class="sc-f">Bölüm GNO ortalaması (tahmini)<input id="scAvg" type="number" step="0.01" value="3.10" inputmode="decimal"></label>
-    <label class="sc-f">Bölüm standart sapması (tahmini)<input id="scSd" type="number" step="0.01" value="0.35" inputmode="decimal"></label>
+    <label class="sc-f">Not ortalaman (GNO)<input id="scG" type="text" placeholder="3.45" inputmode="decimal"></label>
+    <label class="sc-f">Başvuranlar arasındaki en yüksek GNO<input id="scMax" type="text" value="4.00" inputmode="decimal"></label>
+    <label class="sc-f">Bölüm GNO ortalaması (tahmini)<input id="scAvg" type="text" value="3.10" inputmode="decimal"></label>
+    <label class="sc-f">Bölüm standart sapması (tahmini)<input id="scSd" type="text" value="0.35" inputmode="decimal"></label>
   </div>
   <div><div class="sc-lbl">Dil (BUEPT; IELTS/TOEFL denkliği)</div><div class="sc-seg" id="scLang"><button type="button" data-v="100" aria-pressed="false">A · 100</button><button type="button" data-v="96" aria-pressed="false">B · 96</button><button type="button" data-v="92" aria-pressed="true">C / C+ · 92</button></div></div>
   <div><div class="sc-lbl">Ek puanlar ve kesintiler</div><div class="sc-checks" id="scAdj"></div></div>
@@ -2391,8 +2391,8 @@ EXCHANGE_SCORE = """
   </div>
 </div>
 <p class="note">Erasmus ve Exchange yerleştirmesinde sıralama üniversite puanıyla yapılır: akademik başarı yüzde 50, dil seviyesi yüzde 50, üstüne ek puanlar ve kesintiler. Dil puanı ve ek puan/kesinti tablosu resmi; akademik kısmın iç hesabı resmi olarak yayımlanmadığı için tahmindir.</p>
-<p class="note">Başvuranlar arasındaki en yüksek GNO sonuçlar açıklanmadan bilinmez; 4,00 temkinli bir tahmin. Bölüm ortalaması ve standart sapma da tahmini: bölümünün gerçek değerlerini biliyorsan değiştir, akademik puanın 12,5'lik kısmını bu iki sayı belirliyor.</p>
-<p class="note">Hesap: akademik = (GNO − 2,50) / (en yüksek GNO − 2,50) × 37,5 + bölüm içi z-puanının (−2 ile 2,5 arası) 0–12,5'e ölçeklenmiş hâli; dil = dil puanı × 0,5. Akademik kısmın bu bölünmesi resmi olarak yayımlanmadı (Uluslararası İlişkiler Ofisi'nin eski "Puan Hesaplama Yöntemi" sayfası kaldırıldı); bilgilendirme toplantılarında anlatılan ve <a href="https://exchange.boun101.com/" target="_blank" rel="noopener">boun101</a>'in kullandığı yöntem. Yüzde 50 / 50 ağırlık, dil puanları (A = 100, B = 96, C = 92) ve ek puan/kesinti tablosu Uluslararası İlişkiler Ofisi'nin <a href="https://web.archive.org/web/20250520220249/https://intl.bogazici.edu.tr/sites/intl.bogazici.edu.tr/files/erasmus_staj_basvuru_ilani_2024_-_ka131_0.pdf" target="_blank" rel="noopener">Erasmus ilanından</a>; Exchange kesintileri <a href="https://intl.bogazici.edu.tr/en/announcements/call-for-online-applications-for-20272028-exc/9839" target="_blank" rel="noopener">2027–28 Exchange duyurusundan</a>. Gerçek puan ancak sonuçlarda belli olur.</p>
+<p class="note">Başvuranlar arasındaki en yüksek GNO sonuçlar açıklanmadan bilinmez; 4.00 temkinli bir tahmin. Bölüm ortalaması ve standart sapma da tahmini: bölümünün gerçek değerlerini biliyorsan değiştir, akademik puanın 12.5'lik kısmını bu iki sayı belirliyor.</p>
+<p class="note">Hesap: akademik = (GNO − 2.50) / (en yüksek GNO − 2.50) × 37.5 + bölüm içi z-puanının (−2 ile 2.5 arası) 0–12.5'e ölçeklenmiş hâli; dil = dil puanı × 0.5. Akademik kısmın bu bölünmesi resmi olarak yayımlanmadı (Uluslararası İlişkiler Ofisi'nin eski "Puan Hesaplama Yöntemi" sayfası kaldırıldı); bilgilendirme toplantılarında anlatılan ve <a href="https://exchange.boun101.com/" target="_blank" rel="noopener">boun101</a>'in kullandığı yöntem. Yüzde 50 / 50 ağırlık, dil puanları (A = 100, B = 96, C = 92) ve ek puan/kesinti tablosu Uluslararası İlişkiler Ofisi'nin <a href="https://web.archive.org/web/20250520220249/https://intl.bogazici.edu.tr/sites/intl.bogazici.edu.tr/files/erasmus_staj_basvuru_ilani_2024_-_ka131_0.pdf" target="_blank" rel="noopener">Erasmus ilanından</a>; Exchange kesintileri <a href="https://intl.bogazici.edu.tr/en/announcements/call-for-online-applications-for-20272028-exc/9839" target="_blank" rel="noopener">2027–28 Exchange duyurusundan</a>. Gerçek puan ancak sonuçlarda belli olur.</p>
 </section></div>
 <script>
 (function () {
@@ -2434,7 +2434,15 @@ EXCHANGE_SCORE = """
       return '<label><input type="checkbox" data-p="' + a[0] + '"><span><b>' + (a[0] > 0 ? '+' : '') + a[0] + '</b> ' + a[1] + '</span></label>';
     }).join('');
   }
-  function num(id) { var v = parseFloat(String($(id).value).replace(',', '.')); return isNaN(v) ? null : v; }
+  // Telefonun sayı klavyesinde ülkeye göre virgül ya da nokta çıkıyor. İkisi de ondalık ayırıcı sayılır, kutuda nokta olarak durur.
+  // (type="number" virgülü görünce kutuyu boş sayıyordu, o yüzden bu kutular type="text".)
+  function decimal(v) { var p = v.replace(/,/g, '.').replace(/[^0-9.]/g, '').split('.'); return p.length > 1 ? p[0] + '.' + p.slice(1).join('') : p[0]; }
+  document.addEventListener('input', function (e) {
+    var t = e.target; if (t.inputMode !== 'decimal' || decimal(t.value) === t.value) return;
+    var at = decimal(t.value.slice(0, t.selectionStart)).length;
+    t.value = decimal(t.value); t.setSelectionRange(at, at);
+  }, true);
+  function num(id) { var v = parseFloat($(id).value); return isNaN(v) ? null : v; }
   function calc() {
     var g = num('scG'), mx = num('scMax'), avg = num('scAvg'), sd = num('scSd'), w = $('scWarn');
     var x = [].reduce.call($('scAdj').querySelectorAll('input:checked'), function (t, c) { return t + +c.dataset.p; }, 0);
@@ -2442,7 +2450,7 @@ EXCHANGE_SCORE = """
     $('scL').textContent = L.toFixed(2); $('scX').textContent = (x > 0 ? '+' : '') + x;
     w.hidden = true;
     if (g == null) { $('scA').textContent = '–'; $('scT').textContent = '–'; return; }
-    var msg = g < 2.5 || g > 4 ? 'GNO 2,50 ile 4,00 arasında olmalı (lisans için başvuru alt sınırı 2,50).' : mx == null || mx <= 2.5 || mx > 4 ? 'En yüksek GNO 2,50 ile 4,00 arasında olmalı.' : g > mx ? 'GNO, en yüksek GNO\\'dan büyük olamaz.' : '';
+    var msg = g < 2.5 || g > 4 ? 'GNO 2.50 ile 4.00 arasında olmalı (lisans için başvuru alt sınırı 2.50).' : mx == null || mx <= 2.5 || mx > 4 ? 'En yüksek GNO 2.50 ile 4.00 arasında olmalı.' : g > mx ? 'GNO, en yüksek GNO\\'dan büyük olamaz.' : '';
     if (msg) { w.textContent = msg; w.hidden = false; $('scA').textContent = '–'; $('scT').textContent = '–'; return; }
     var p1 = (g - 2.5) / (mx - 2.5) * 37.5, p2 = 0;
     if (avg != null && sd > 0) { var z = (g - avg) / sd; p2 = Math.max(0, Math.min(1, (z + 2) / 4.5)) * 12.5; }
@@ -2468,6 +2476,9 @@ def embed_exchange(page, path, out):
     x = re.sub(r'<link rel="stylesheet" href="https://fonts.googleapis.com/css2\?family=Bricolage[^"]*">',
                '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">', x)
     x = x.replace('</style>', EXCHANGE_SKIN + '</style>', 1)
+    # A phone keypad has "," or "." as the decimal separator, and type="number" empties the box at the wrong one: plain text boxes
+    # (and their CSS rule) instead; the calculator's script below turns "," into "."
+    x = x.replace('type="number"', 'type="text"')
     # Score calculator at the very bottom of the page (before "Kaynaklar" [sources]); it is added again when the guide is
     # replaced with a new file
     i = x.rfind('</main>')
