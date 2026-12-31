@@ -3872,6 +3872,16 @@ function drawYemek(box, Y) {
   const dayName = iso => { const n = isoDiff(iso, ist().day); return n === 0 ? 'Bugün' : n === 1 ? 'Yarın' : fmtISO(iso, { weekday: 'long' }); };
 
   const nowEl = h('div', { class: 'ynow' }), campEl = h('div', { class: 'chips scrollx' }), dayEl = h('div', { class: 'chips scrollx ydays' });
+  // The days are wider than the page. On a computer there is an arrow at each end that has more (the CSS hides them on phones).
+  const arrow = (cls, label, path, by) => h('button', { class: `yarrow ${cls}`, type: 'button', 'aria-label': label, html: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`,
+    onclick: () => dayEl.scrollBy({ left: by * dayEl.clientWidth * .7, behavior: 'smooth' }) });
+  const strip = h('div', { class: 'ystrip' }, arrow('prev', 'Önceki günler', 'M15 5l-7 7 7 7', -1), dayEl, arrow('next', 'Sonraki günler', 'M9 5l7 7-7 7', 1));
+  const drawArrows = () => {
+    strip.classList.toggle('left', dayEl.scrollLeft > 4);
+    strip.classList.toggle('right', dayEl.scrollLeft + dayEl.clientWidth < dayEl.scrollWidth - 4);
+  };
+  dayEl.addEventListener('scroll', drawArrows, { passive: true });
+  new ResizeObserver(drawArrows).observe(dayEl);
   const mealsEl = h('div', { class: 'ymeals' }), dietEl = h('div', { class: 'seg', role: 'group', 'aria-label': 'Menü türü' }), hoursEl = h('div');
 
   // "What's on now": the meal being served at the selected campus right now, or the next one
@@ -3937,12 +3947,13 @@ function drawYemek(box, Y) {
   add(box,
     nowEl,
     h('p', { class: 'ylabel' }, 'Kampüs'), campEl,
-    days.length ? [h('p', { class: 'ylabel' }, 'Gün'), dayEl, h('div', { class: 'ydiet' }, dietEl), mealsEl]
+    days.length ? [h('p', { class: 'ylabel' }, 'Gün'), strip, h('div', { class: 'ydiet' }, dietEl), mealsEl]
       : h('p', { class: 'muted' }, 'Yemekhane bu günler için henüz menü yayımlamadı.'),
     hoursEl,
     h('p', { class: 'muted', style: 'font-size:13px;margin-top:24px' }, 'Menü ve saatler ', h('a', { href: YEMEK_URL, target: '_blank', rel: 'noopener' }, 'yemekhane.bogazici.edu.tr'),
       " adresinden her sabah alınır. Yemeğe dokununca içeriği açılır. Tatil ve sınav dönemlerinde saatler değişebilir; paket yemek saatleri ayrıdır, yemekhaneye sor."));
-  drawDays(); drawDiet(); drawAll();
+  drawDays(); drawDiet(); drawAll(); drawArrows();
+  document.fonts?.ready.then(drawArrows);   // the days get wider or narrower with the site's own font
   clearInterval(yemekTimer);
   yemekTimer = setInterval(() => { if (!document.getElementById('yemekPage')) return clearInterval(yemekTimer); drawNow(); drawMeals(); }, 30000);
 }

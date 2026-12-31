@@ -1045,7 +1045,23 @@
   .ynow.on .ydot { background: var(--free); box-shadow: 0 0 0 4px color-mix(in srgb, var(--free) 25%, transparent); }
   .ynow.off .ydot { background: var(--faint); }
   .ylabel { margin: 8px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .chips.ydays { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+  .ystrip { position: relative; min-width: 0; }
+  .chips.ydays { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .ydays::-webkit-scrollbar { display: none; }
+  .yarrow { display: none; }
+  /* Fareyle kullananlar için: şeridin devamı olan kenarda ok, altındaki gün yumuşakça silinir */
+  @media (hover: hover) and (pointer: fine) {
+    .ystrip { --l: 0px; --r: 0px; }
+    .ystrip.left { --l: 64px; }
+    .ystrip.right { --r: 64px; }
+    .ystrip .ydays { -webkit-mask-image: linear-gradient(to right, transparent calc(var(--l) * .45), #000 var(--l), #000 calc(100% - var(--r)), transparent calc(100% - var(--r) * .45)); mask-image: linear-gradient(to right, transparent calc(var(--l) * .45), #000 var(--l), #000 calc(100% - var(--r)), transparent calc(100% - var(--r) * .45)); }
+    .ystrip.left .yarrow.prev, .ystrip.right .yarrow.next { display: grid; }
+    .yarrow { place-items: center; position: absolute; top: 50%; translate: 0 -50%; z-index: 1; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+    .yarrow:hover { border-color: var(--primary); color: var(--primary); }
+    .yarrow.prev { left: 0; }
+    .yarrow.next { right: 0; }
+    .yarrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  }
   .ydays .yday { flex: none; display: grid; justify-items: center; gap: 0; line-height: 1.15; min-width: 74px; }
   .ydays .yday small { font-weight: 500; font-size: 12px; opacity: .8; }
   .ydiet { margin-top: 8px; }
@@ -1548,6 +1564,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=614673562f"></script>
+<script src="app.js?v=086c70943c"></script>
 </body>
 </html>
