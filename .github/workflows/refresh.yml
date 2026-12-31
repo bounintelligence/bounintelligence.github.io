@@ -26,7 +26,7 @@ concurrency:
   queue: max   # bekleyenler sırayla çalışsın (varsayılanda yeni gelen çalışma, sırada bekleyeni iptal eder)
 jobs:
   refresh:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # "latest" bir gün kendiliğinden yeni sürüme geçer
     # Ayın ilk pazartesisi en uzun çalışma, registration yavaşsa dakika olarak: syllabus linkleri 2 dönem × 30, syllabus
     # dosyaları 15, kontenjan 20, ders geçmişi 2 × 10, profiller ~60, kalan her şey ~50. Toplam ~225, üstü pay.
     timeout-minutes: 240
@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: PDF ve Excel okuyucuları kur
-        run: pip install --quiet pdfplumber xlrd openpyxl
+        run: pip install --quiet -r requirements.txt   # sürümler sabit: yeni çıkan bir sürüm botu durduramasın
       - name: Testler
         run: python3 boun_refresh.py --test
       - name: Veriyi yenile
@@ -49,7 +49,7 @@ jobs:
           MOD: ${{ inputs.mod || 'zamanli' }}   # zamanlanmış çalışmada mod boş gelir
         run: |
           if [ "$MOD" = gunluk ]; then
-            python3 boun_refresh.py index.html
+            python3 boun_refresh.py index.html --due --daily
           else
             python3 boun_refresh.py index.html --due
           fi

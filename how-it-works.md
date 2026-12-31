@@ -20,6 +20,8 @@ BOUN Intelligence is a static site on GitHub Pages. There is no backend, no data
 | `veri/finaller/<YYYY-YYYY-S>.json` | The final exam schedule of a finished semester, in the same format as `finals`. Registration only shows the newest one, so the scraper stores the old one here when the page moves on. The course page downloads it. |
 | `veri/yemek.json` | Cafeteria hours, the daily menus and every dish's calories and ingredients, loaded when the Meals page opens. Versioned by its own hash, `yv`. |
 | `boun_refresh.py` | The scraper, around 4,400 lines. It uses only the standard library, plus `pdfplumber` for PDFs and `xlrd` and `openpyxl` for the partner lists. |
+| `site_check.py` | Opens the refreshed site in a headless Chrome before it is published. |
+| `requirements.txt` | The packages the scraper gets on GitHub, with fixed versions. |
 | `.github/workflows/refresh.yml` | The schedule that runs the scraper and commits its output. |
 
 A few design decisions shape everything else:
@@ -47,7 +49,7 @@ The scraper writes one JSON object. Its top-level keys are:
 | `ring` | Shuttle routes, stops and departures. |
 | `notes`, `noteknock` | Past exam and lecture-note listings. |
 | `hv`, `tchg` | The `veri/` version hash, and the last date each semester's data changed (used by watch mode). |
-| `weekly`, `staff`, `tried` | The last weekly scans, the last staff profile scan, and the last daily scan that broke off. |
+| `weekly`, `staff`, `tried`, `warned` | The last weekly scans, the last staff profile scan, the last daily scan that broke off, and the last alarm of the check before publishing. |
 | `lost` | Departments that vanished from registration and keep their old courses for now, with the first day. |
 
 A semester entry is built for size. Instructor names are interned into a `people` array and referenced by index everywhere else:
@@ -111,7 +113,9 @@ A course page fetches only its department's file, and an instructor page fetches
 
 **What starts a run.** GitHub doesn't guarantee its own schedule: when it is busy, a run can start hours late or never (on 30 December 2026, only 1 of 9 had come by the evening). Runs started by hand or through the API haven't been dropped so far, so a job on [cron-job.org](https://cron-job.org) also starts the workflow every two hours: a `POST` to `/repos/<owner>/<repo>/actions/workflows/refresh.yml/dispatches` with `{"ref": "main", "inputs": {"mod": "zamanli"}}` and a fine-grained token that only has the Actions permission of this repository. The token expires after a year. Without it the site falls back to the two crons in `refresh.yml`. Starting the workflow by hand on GitHub always does the full daily scan.
 
-**Dropped and broken runs.** Because no scan is tied to its own cron, a dropped run is made up for by the next one. `daily_due()` and `weekly_scans()` look at the dates in the embedded JSON: `built` (last daily scan), `weekly` and `staff` (last staff profile scan). If the weekly scans break off, `scheduled_run()` puts the files back and does a plain daily scan, and the next day tries the weekly ones again. If the daily scan breaks off, the two-hourly one takes its place and the day is noted under `tried`, so the long scan isn't repeated all day. Both raise the alarm.
+**Dropped and broken runs.** Because no scan is tied to its own cron, a dropped run is made up for by the next one. `daily_due()` and `weekly_scans()` look at the dates in the embedded JSON: `built` (last daily scan), `weekly` and `staff` (last staff profile scan). If a scan breaks off, `scheduled_run()` puts the files back and the next smaller one follows: weekly, daily, two-hourly. The next day tries the weekly scans again. When the daily scan has failed, the day is noted under `tried`, so the long scan isn't repeated all day.
+
+**A look at the site before publishing.** A run can end well and still leave data that a page can't handle. So after every scan `site_check.py` serves the refreshed folder on the runner and opens every page in headless Chrome (there is one on GitHub's runners), plus a course, an instructor and a classroom that all current semesters have. A page counts as broken if its script stopped with an error, if it stayed empty, if a file in `veri/` can't be used, or if something that always has to be there is missing. Broken pages are opened once more, then in the version that is online now. If a page works there and not in the new version, the scan is treated like one that broke off: nothing of it is published. If it is broken in both, or Chrome doesn't start, the data isn't to blame and is published. Either way the alarm is raised, for the two-hourly run once a day (`warned`). The check doesn't judge amounts, because a summer school has far fewer courses than a fall. `python3 site_check.py` checks the folder it is in.
 
 Every run starts with `boun_refresh.py --test`, an offline test suite over the parsers, and a failing test stops the run before anything is written. A `concurrency` group keeps runs from overlapping, and `queue: max` lets waiting runs take their turn instead of being cancelled by a newer one. The job times out after 240 minutes: the first Monday run, with the staff profile scan, takes about two hours, and more when registration is slow. The last step stages `index.html` and `veri/` and commits only if `git diff --cached` is not empty. The two-hourly run rewrites the file only when its data actually changed. The daily run always stamps a new build time, so it commits once a day.
 

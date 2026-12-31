@@ -16,6 +16,7 @@ offices in syllabi. Without it those stay as they were and the rest still works.
   python3 boun_refresh.py index.html --no-notes           # do not look at Bounot at all
   python3 boun_refresh.py index.html --only-news          # refresh only the official announcements (fast; runs every two hours)
   python3 boun_refresh.py index.html --due                # what scheduled runs start: the daily run (on Mondays with the weekly scans) if it is due, otherwise the two-hourly one
+  python3 boun_refresh.py index.html --due --daily        # the daily run now, with the same safety net (what "Run workflow" on GitHub does)
   python3 boun_refresh.py index.html --burehber oda.json  # import a hand-matched {"AD SOYAD": "BM 38"} (full name: room) office list
   python3 boun_refresh.py index.html --exchange "Exchange 28-29.html"  # embed the new year's Exchange guide
   python3 boun_refresh.py --test                          # parser tests, no network needed
@@ -3462,30 +3463,57 @@ def weekly_scans(data, now=None):
     return ['--syllabus', '--notes-all'] + ([] if staff else ['--offices'])
 
 
-def scheduled_run(path, run, now=None):
-    """The daily run if it is due, otherwise the two-hourly one; run is main(). The first daily run of the week does the weekly scans
-    too. If it breaks off, the files go back to what they were and a plain daily run follows; the next day tries the weekly scans
-    again. If the plain one breaks off as well, the two-hourly run takes its place. Either way the alarm is raised."""
-    page, veri = path.read_text(encoding='utf-8'), path.parent / 'veri'
+def checked_site(site, old):
+    """Raises RuntimeError if the refreshed site has a page that does not work and did work in the old copy. A page that is broken in
+    both is not the new data's fault: the data is published and the problem returned as a text, like one of the check itself."""
+    try:
+        import site_check
+        bad, both = site_check.compare(site, old)
+    except Exception as e:
+        return f'site yayından önce denenemedi ({type(e).__name__}: {e})'
+    if bad:
+        raise RuntimeError(f'yenilenen sitede bozuk sayfa var, yayınlanmadı: {site_check.listed(bad)}')
+    return f'sitede bozuk sayfa var: {site_check.listed(both)}' if both else ''
+
+
+def scheduled_run(path, run, now=None, check=checked_site, daily=False):
+    """The daily run if it is due (or asked for with daily), otherwise the two-hourly one; run is main(). The first daily run of the week
+    does the weekly scans too. After every run the refreshed site is opened and looked at (check). If a run breaks off or breaks a
+    page, the files go back to what they were and the next smaller one follows: weekly, daily, two-hourly. The next day tries the
+    long scans again. The alarm is raised every time a long scan fails, for the rest once a day."""
+    site, page = path.parent, path.read_text(encoding='utf-8')
     data, _, _ = read_data(page)
-    if daily_due(data, now):
-        extra, alarm = weekly_scans(data, now), []
-        with TemporaryDirectory() as tmp:
-            kept = shutil.copytree(veri, Path(tmp) / 'veri')
-            for name, args in [('haftalık', extra), ('günlük', [])] if extra else [('günlük', [])]:
-                print(f'{name} tarama (önceki günlük: {data.get("built", "yok")}, haftalık: {data.get("weekly", "yok")})', file=sys.stderr)
-                try:
-                    run([str(path), *args])
-                    return raise_alarm(alarm)
-                except Exception as e:
-                    traceback.print_exc()
-                    shutil.rmtree(veri)
-                    shutil.copytree(kept, veri)
-                    path.write_text(page, encoding='utf-8')
-                    alarm.append(re.sub(r'\s+', ' ', f'{name} tarama yarıda kaldı ({type(e).__name__}: {e})')[:200])
-        path.write_text(write_data(page, {**data, 'tried': stamp(now)}), encoding='utf-8')
-        raise_alarm(alarm)
-    run([str(path), '--only-news', '--watch'])
+    now = now or dt.datetime.now(ISTANBUL)
+    runs, alarm, warned = [], [], done_since(data, 'warned', now - dt.timedelta(hours=20))
+    if daily or daily_due(data, now):
+        extra = [] if daily else weekly_scans(data, now)
+        runs = [('haftalık', extra)] * bool(extra) + [('günlük', [])]
+        print(f'günlük tarama zamanı (önceki günlük: {data.get("built", "yok")}, haftalık: {data.get("weekly", "yok")})', file=sys.stderr)
+    with TemporaryDirectory() as tmp:
+        old = shutil.copytree(site, Path(tmp) / 'site', ignore=shutil.ignore_patterns('.git', '__pycache__', '*.bak'))
+        for name, args in runs + [('iki saatlik', ['--only-news', '--watch'])]:
+            try:
+                run([str(path), *args])
+                trouble = check(site, old)
+                if trouble:
+                    print(f'  {trouble}', file=sys.stderr)
+                    if not warned:
+                        alarm.append(trouble)
+                        fresh = path.read_text(encoding='utf-8')
+                        path.write_text(write_data(fresh, {**read_data(fresh)[0], 'warned': stamp(now)}), encoding='utf-8')
+                break
+            except Exception as e:
+                traceback.print_exc()
+                shutil.rmtree(site / 'veri')
+                shutil.copytree(old / 'veri', site / 'veri')
+                if name != 'iki saatlik' or not warned:
+                    alarm.append(re.sub(r'\s+', ' ', f'{name} tarama yarıda kaldı ({type(e).__name__}: {e})')[:300])
+                if name == 'günlük':
+                    data['tried'] = stamp(now)
+                elif name == 'iki saatlik' and not warned:
+                    data['warned'] = stamp(now)
+                path.write_text(write_data(page, data), encoding='utf-8')
+    raise_alarm(alarm)
 
 
 def main(argv=None):
@@ -3503,6 +3531,7 @@ def main(argv=None):
     ap.add_argument('--only-news', action='store_true', help='sadece resmi duyuruları ve yeni açıklanan Exchange/Erasmus yerleştirmelerini yenile (ders verisine dokunmaz)')
     ap.add_argument('--watch', action='store_true', help='--only-news ile: takipteki (yeni açılan) dönemlerin ders programını ve sınav döneminde final programını da yenile')
     ap.add_argument('--due', action='store_true', help='zamanı geldiyse günlük taramayı (haftada bir uzun taramalarla), gelmediyse iki saatlik taramayı yap (zamanlanmış çalışmalar bunu kullanır)')
+    ap.add_argument('--daily', action='store_true', help='--due ile: zamanı gelmese de günlük taramayı yap')
     ap.add_argument('--exchange', type=Path, help='yeni Exchange rehberi HTML dosyasını göm (veri çekmeden)')
     ap.add_argument('--test', action='store_true', help='ağsız testleri çalıştır')
     args = ap.parse_args(argv)
@@ -3513,7 +3542,7 @@ def main(argv=None):
 
     path = Path(args.html)
     if args.due:
-        return scheduled_run(path, main)
+        return scheduled_run(path, main, daily=args.daily)
     page = path.read_text(encoding='utf-8')
     if args.exchange:
         shutil.copyfile(path, path.with_suffix(path.suffix + '.bak'))
@@ -4173,6 +4202,7 @@ def selftest():
     selftest_partners()
     selftest_alarm()
     selftest_schedule()
+    selftest_site_check()
     assert guess_terms(dt.date(2027, 3, 1)) == ['2026/2027-2', '2026/2027-3']
     assert guess_terms(dt.date(2027, 9, 1)) == ['2027/2028-1', '2027/2028-2']
     print('tüm testler geçti')
@@ -4429,6 +4459,23 @@ def selftest_alarm():
             os.environ['GITHUB_OUTPUT'] = old
 
 
+def selftest_site_check():
+    """How the check before publishing reads a rendered page (Chrome itself is not needed here)."""
+    from site_check import MIN_SCHOOLS, pages, problem
+    shown = lambda text, errors='': f'<html lang="tr"{errors}><body><main><div id="view">{text}</div></main><script>"yüklenemedi"</script></body></html>'
+    long = '<p>Boş derslikler</p>' + '<i>oda</i> ' * 60
+    assert problem('#/bos', shown(long), ['Boş derslikler']) == '' and problem('#/bos', shown(long), ['Ring']) == "sayfada 'Ring' yok"
+    assert problem('#/bos', '', []) == 'sayfa açılmadı' and problem('#/bos', shown('kısa'), []) == 'sayfa boş'
+    assert problem('#/bos', shown(long, ' data-errors="x &lt; y (app.js:3)"'), []) == 'kod hatası: x < y (app.js:3)'
+    assert problem('#/yemek', shown(long + 'Menü şu an yüklenemedi.'), []) == 'bir veri dosyası açılmıyor'
+    card, old = '<details class="uni" id="u">okul bilgisi</details>', '<details class="uni old">okul</details>'
+    guide = lambda n: f'<html><div id="viewList">{card * n}{old * 90}</div><div id="viewEras">{card * 90}</div></html>'
+    assert problem('veri/exchange.html', guide(MIN_SCHOOLS), []) == '' and problem('veri/exchange.html', guide(3), []) == 'listede 3 güncel okul var'
+    term = lambda rows: {'people': ['A B', 'C D'], 'm': rows}   # the examples are in every semester that has class hours
+    asked = pages({'terms': {'1': term([['X 1.01', '', 0, 'M', 1, 'ALH'], ['Y 1.01', '', 1, 'M', 1, 'NH 101']]), '2': term([['Y 1.02', '', 1, 'T', 1, '']]), '3': term([])}})
+    assert [a for a in asked if a.count('/') == 2] == ['#/ders/Y%201', '#/hoca/C%20D', '#/derslik/NH%20101'], asked
+
+
 def selftest_schedule():
     """The first scheduled run after DAILY_AT does the daily run, and one that breaks off leaves the files as they were."""
     at = lambda day, hour, minute=0: dt.datetime(2027, 3, day, hour, minute, tzinfo=ISTANBUL)
@@ -4467,10 +4514,10 @@ def selftest_schedule():
                     path.write_text('half', encoding='utf-8')
                     raise KeyError('a\nb')
 
-            def scheduled(now, *broken):
+            def scheduled(now, *broken, check=lambda site, old: '', **options):
                 calls.clear()
                 with redirect_stderr(io.StringIO()):
-                    scheduled_run(path, lambda argv: run(argv, broken), now)
+                    scheduled_run(path, lambda argv: run(argv, broken), now, check, **options)
                 return calls, read_data(path.read_text(encoding='utf-8'))[0]
             news, was = '--only-news --watch', {'built': stamp(at(1, 7, 25)), 'weekly': stamp(at(1, 7, 25)), 'staff': stamp(at(1, 7, 25))}
             path.write_text(OPEN + json.dumps(was) + CLOSE, encoding='utf-8')
@@ -4484,6 +4531,24 @@ def selftest_schedule():
             assert scheduled(at(2, 10), '') == (['', news], {**was, 'tried': stamp(at(2, 10))}) and whole()
             assert len(alarms()) == 2 and alarms()[1].startswith('alarm=günlük tarama yarıda kaldı (KeyError: '), alarms()
             assert scheduled(at(2, 12))[0] == [news] and scheduled(at(3, 8))[0] == ['']
+            assert scheduled(at(2, 12), daily=True)[0] == ['']   # started by hand: the daily run although it is not due
+            # A run that ends well but breaks a page is taken back too; the next one down the line gets its chance.
+            path.write_text(OPEN + json.dumps(was) + CLOSE, encoding='utf-8')
+            out.unlink()
+
+            def spoil(site, old):
+                assert (old / 'veri' / 'x.json').read_text(encoding='utf-8') == 'whole'
+                if calls[-1] in bad:
+                    note.write_text('spoiled', encoding='utf-8')
+                    raise RuntimeError('sayfa bozuk')
+                return ''
+            bad = ['']
+            assert scheduled(at(2, 10), check=spoil) == (['', news], {**was, 'tried': stamp(at(2, 10))}) and whole() and 'günlük tarama yarıda kaldı (RuntimeError: sayfa bozuk)' in alarms()[0]
+            bad = [news]   # the alarm of the two-hourly run comes once a day
+            assert scheduled(at(2, 12), check=spoil)[1]['warned'] == stamp(at(2, 12)) and whole() and len(alarms()) == 2
+            assert scheduled(at(2, 14), check=spoil)[1]['warned'] == stamp(at(2, 12)) and whole() and len(alarms()) == 2
+            assert scheduled(at(3, 6), check=lambda site, old: 'Chrome yok')[1]['warned'] == stamp(at(2, 12)) and len(alarms()) == 2
+            assert scheduled(at(3, 9), check=lambda site, old: 'Chrome yok')[1]['warned'] == stamp(at(3, 9)) and alarms()[2] == 'alarm=Chrome yok'
     finally:
         os.environ.pop('GITHUB_OUTPUT', None)
         if old is not None:

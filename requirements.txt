@@ -1,0 +1,13 @@
+# What the scraper needs on GitHub, with everything that comes along. The versions are fixed so that a new release cannot stop the bot.
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==51.0.1
+et-xmlfile==2.0.0
+openpyxl==3.1.5
+pdfminer-six==20260107
+pdfplumber==0.11.11
+pillow==13.0.0
+pycparser==3.12
+pypdfium2==5.16.1
+typing-extensions==4.16.0
+xlrd==2.0.2
