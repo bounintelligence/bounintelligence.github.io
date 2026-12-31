@@ -301,12 +301,22 @@ def fetch_finals(rooms, old):
     return {'term': term, **lists}
 
 
-def refresh_finals(terms, old):
-    """The exam schedule matched to the classrooms of these semesters, or the old schedule if it cannot be read."""
+def finals_file(vdir, term):
+    return vdir / 'finaller' / (term.replace('/', '-') + '.json')   # 2026/2027-1 -> veri/finaller/2026-2027-1.json
+
+
+def refresh_finals(vdir, terms, old):
+    """The exam schedule matched to the classrooms of these semesters, or the old schedule if it cannot be read. Registration has one
+    page, for the newest semester: when it moves on, the finished schedule goes to veri/finaller and stays on the course pages."""
     finals = old
     with reading('final programı', 'eski program korunuyor'):
         finals = fetch_finals(sorted(set().union(*(t['rooms'] for t in terms.values()))), old)
         print(f'  final programı: {len(finals["rows"])} sınav, {len(finals["ex"])} E/mazeret', file=sys.stderr)
+    if old.get('rows') and finals['term'] != old['term']:
+        f = finals_file(vdir, old['term'])
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(old, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        print(f'  final programı: {old["term"]} saklandı, sayfa {finals["term"]} dönemine geçti', file=sys.stderr)
     return finals
 
 
@@ -3043,7 +3053,7 @@ def main(argv=None):
         if args.watch:
             terms_changed = watch_refresh(data)
             if exams_near(finals):
-                finals = refresh_finals(data.get('terms', {}), finals)
+                finals = refresh_finals(path.parent / 'veri', data.get('terms', {}), finals)
         if new_page != page or terms_changed or news != data.get('news') or apply_ != data.get('apply') or finals != data.get('finals', {}):
             data['news'], data['apply'], data['finals'] = news, apply_, finals
             note_changes(path.parent / 'veri', old, data.get('terms', {}))
@@ -3157,7 +3167,7 @@ def main(argv=None):
         print(f'  akademik takvim: {len(cal)} etkinlik', file=sys.stderr)
     news = fetch_news(news)
     page = refresh_placements(page, path.parent / 'veri' / 'exchange.html', news['items'].get('intl', []), recheck=True)
-    finals = refresh_finals(fresh, data.get('finals', {}))
+    finals = refresh_finals(path.parent / 'veri', fresh, data.get('finals', {}))
 
     reqs = data.get('req', {})
     with reading('ön koşullar'):
@@ -3489,8 +3499,14 @@ def selftest():
         assert fetch_curricula({'Fizik': [1]}) == {'Fizik': [1]}
         globals()['get_utf8'] = lambda url: '<small>2026/2027-2</small></html>'   # a new semester started: the old list is dropped
         assert fetch_finals([], finals) == {'term': '2026/2027-2', 'rows': [], 'ex': []}
-        globals()['get_utf8'] = lambda url: 'yarım'   # half a page: the old schedule stays
-        assert refresh_finals({}, finals) == finals
+        with TemporaryDirectory() as tmp:   # ...from the page's data, but it is kept in veri/finaller
+            kept, room = finals_file(Path(tmp), '2026/2027-1'), {'t': {'rooms': []}}
+            assert refresh_finals(Path(tmp), room, finals)['term'] == '2026/2027-2' and json.loads(kept.read_text(encoding='utf-8')) == finals
+            kept.unlink()
+            globals()['get_utf8'] = lambda url: '<small>2026/2027-1</small></html>'   # same semester: nothing to keep yet
+            assert refresh_finals(Path(tmp), room, finals) == finals and not kept.exists()
+            globals()['get_utf8'] = lambda url: 'yarım'   # half a page: the old schedule stays
+            assert refresh_finals(Path(tmp), room, finals) == finals and not kept.exists()
         # Bounot: a note whose page is broken stays, a note that left the sitemap drops out.
         globals()['get_utf8'] = lambda url: '<loc>https://www.bounot.com/note/1/a</loc>' if url.endswith('.xml') else other
         assert fetch_notes({'note/1/a': ['A'], 'note/2/b': ['B']}, full=True) == ({'note/1/a': ['A']}, 0)

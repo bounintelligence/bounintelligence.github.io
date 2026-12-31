@@ -1469,6 +1469,46 @@ function changeList(b, file) {
     h('article', { class: 'card section fade' }, table(rows.slice(0, CHANGES_SHOWN)),
       older.length ? h('details', { class: 'chgmore' }, h('summary', null, `Daha eski ${older.length} değişiklik`), table(older)) : null)];
 }
+// "Final sınavı" section of a course page. all: the final exam schedule of the page's semester ({ term, rows, ex }).
+function courseFinals(b, all) {
+  const fr = finalsFor(b, all), t = DATA.terms[all.term];
+  return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${all.term} final programı`)),
+    // One line per section: code.section · instructor · final (date time · room) · make-up. The final exam schedule only has
+    // surnames, so the rows of two instructors with the same surname cannot be told apart (AD 213: two Erdoğans, two separate
+    // rooms): those sections show both rooms joined with "ya da" (or).
+    h('article', { class: 'card section fade' }, h('div', { class: 'flist' }, (() => {
+      const bySec = new Map(), loose = [];
+      for (const r of fr) {
+        const w = finalWho(b, r[4], all.term);
+        if (!w.secs.length) { loose.push([r, w]); continue; }
+        for (const sc of w.secs) { if (!bySec.has(sc)) bySec.set(sc, { w, rows: [] }); bySec.get(sc).rows.push(r); }
+      }
+      const when = r => `${fmtISO(r[0], { day: 'numeric', month: 'short', weekday: 'short' })} ${r[1]}–${r[2]}`;
+      // Rows with many rooms ("TÜM NEW HALL" [all of New Hall] = 21 rooms) show registration's short form; hovering shows the rooms
+      const place = r => r[6]?.length > 6 && r[5] ? h('span', { title: r[6].join(', ') }, titleCase(r[5]))
+        : r[6]?.length ? r[6].map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (r[5] || 'derslik açıklanmadı');
+      // Rows of the same kind (final or make-up): if the time is the same, the rooms are joined with "ya da"; if the times differ,
+      // the times are written too
+      const part = rows => {
+        if (!rows.length) return null;
+        const sameTime = rows.every(r => when(r) === when(rows[0]));
+        return sameTime ? [when(rows[0]), ' · ', rows.map((r, i) => [i ? h('span', { class: 'muted' }, ' ya da ') : null, place(r)])]
+          : rows.map((r, i) => [i ? h('span', { class: 'muted' }, ' ya da ') : null, when(r), ' · ', place(r)]);
+      };
+      const line = (code, w, rows) => {
+        const fin = rows.filter(r => !r[7]), mz = rows.filter(r => r[7]);
+        return [h('b', { class: 'fcode' }, code),
+          h('div', null, w.name ? [h('span', { class: 'fname', title: w.both ? 'Final programında sadece soyadı yazıyor; bu derste aynı soyadlı birden çok hoca var, salonları ayırt edilemiyor' : null }, w.name), ' · '] : null,
+            part(fin) ?? h('span', { class: 'muted' }, 'final programında yok'),
+            mz.length ? [h('span', { class: 'muted' }, ' · Mazeret: '), part(mz)] : null)];
+      };
+      const order = [...bySec.keys()].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
+      return [...order.map(sc => { const { w, rows } = bySec.get(sc);
+          return line(`${b}.${sc}`, { ...w, name: w.both ? personName(t.people[t.courses[`${b}.${sc}`][3]]) : w.name, both: w.both }, rows); }),
+        ...loose.map(([r, w]) => line(b, w, [r]))];
+    })()),
+      h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
+}
 function renderCourse(view, arg, _q, m) {
   const b = baseCode(arg);
   const ac = b ? allCourses().get(b) : null;
@@ -1488,6 +1528,10 @@ function renderCourse(view, arg, _q, m) {
   });
   const changes = h('div');
   veri(`degisim/${m.term.replace('/', '-')}.json`).then(file => changes.replaceChildren(...changeList(b, file)));
+  // Registration only has the newest final exam schedule. Once it is about a later semester, this one's is in veri/finaller.
+  const finals = h('div'), showFinals = all => { if (all) finals.replaceChildren(...(courseFinals(b, all) ?? [])); };
+  if (DATA.finals?.term === m.term) showFinals(DATA.finals);
+  else if (DATA.finals?.term > m.term) veri(`finaller/${m.term.replace('/', '-')}.json`).then(showFinals);
   add(view,
     h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
     h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
@@ -1522,45 +1566,7 @@ function renderCourse(view, arg, _q, m) {
         exam ? h('div', { class: 'muted', style: 'font-size:13px' }, `Final: ${exam}`) : null);
     })),
     changes,
-    (() => {
-      const fr = DATA.finals?.term === m.term ? finalsFor(b) : [];
-      return fr.length ? [h('h2', { class: 'sec' }, 'Final sınavı', h('small', null, `${DATA.finals.term} final programı`)),
-        // One line per section: code.section · instructor · final (date time · room) · make-up. The final exam schedule only has
-        // surnames, so the rows of two instructors with the same surname cannot be told apart (AD 213: two Erdoğans, two separate
-        // rooms): those sections show both rooms joined with "ya da" (or).
-        h('article', { class: 'card section fade' }, h('div', { class: 'flist' }, (() => {
-          const bySec = new Map(), loose = [];
-          for (const r of fr) {
-            const w = finalWho(b, r[4]);
-            if (!w.secs.length) { loose.push([r, w]); continue; }
-            for (const sc of w.secs) { if (!bySec.has(sc)) bySec.set(sc, { w, rows: [] }); bySec.get(sc).rows.push(r); }
-          }
-          const when = r => `${fmtISO(r[0], { day: 'numeric', month: 'short', weekday: 'short' })} ${r[1]}–${r[2]}`;
-          // Rows with many rooms ("TÜM NEW HALL" [all of New Hall] = 21 rooms) show registration's short form; hovering shows the rooms
-          const place = r => r[6]?.length > 6 && r[5] ? h('span', { title: r[6].join(', ') }, titleCase(r[5]))
-            : r[6]?.length ? r[6].map((x, i) => [i ? ', ' : '', h('a', { href: `#/derslik/${enc(x)}` }, x)]) : (r[5] || 'derslik açıklanmadı');
-          // Rows of the same kind (final or make-up): if the time is the same, the rooms are joined with "ya da"; if the times differ,
-          // the times are written too
-          const part = rows => {
-            if (!rows.length) return null;
-            const sameTime = rows.every(r => when(r) === when(rows[0]));
-            return sameTime ? [when(rows[0]), ' · ', rows.map((r, i) => [i ? h('span', { class: 'muted' }, ' ya da ') : null, place(r)])]
-              : rows.map((r, i) => [i ? h('span', { class: 'muted' }, ' ya da ') : null, when(r), ' · ', place(r)]);
-          };
-          const line = (code, w, rows) => {
-            const fin = rows.filter(r => !r[7]), mz = rows.filter(r => r[7]);
-            return [h('b', { class: 'fcode' }, code),
-              h('div', null, w.name ? [h('span', { class: 'fname', title: w.both ? 'Final programında sadece soyadı yazıyor; bu derste aynı soyadlı birden çok hoca var, salonları ayırt edilemiyor' : null }, w.name), ' · '] : null,
-                part(fin) ?? h('span', { class: 'muted' }, 'final programında yok'),
-                mz.length ? [h('span', { class: 'muted' }, ' · Mazeret: '), part(mz)] : null)];
-          };
-          const order = [...bySec.keys()].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
-          return [...order.map(sc => { const { w, rows } = bySec.get(sc);
-              return line(`${b}.${sc}`, { ...w, name: w.both ? personName(DATA.terms[DATA.finals.term].people[DATA.terms[DATA.finals.term].courses[`${b}.${sc}`][3]]) : w.name, both: w.both }, rows); }),
-            ...loose.map(([r, w]) => line(b, w, [r]))];
-        })()),
-          h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration final programı. Saat aralığı slotun tamamı; sınavın kendisi daha kısa sürebilir.'))] : null;
-    })(),
+    finals,
     (() => { const l = notesFor(b); return l.length ? [h('h2', { class: 'sec' }, 'Çıkmış sorular ve ders notları', h('small', null, `${l.length} dosya · ${noteSrcCount(l)}`)), noteLinks(l),
       h('p', { class: 'muted', style: 'font-size:13px;margin-top:10px' }, NOTE_FOOT)] : null; })(),
     ext.hist,
@@ -3063,7 +3069,8 @@ function finalsOn(date) {
 }
 // Does hourly slot s (8+s:00–8+s:50) overlap with an exam in that room on that day?
 const finalAt = (date, r, s) => finalsOn(date).get(r)?.find(x => 8 + s < x.b && 8 + s + 50 / 60 > x.a) ?? null;
-const finalsFor = code => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ...(DATA.finals?.ex ?? []).map(x => [...x, 'E / mazeret'])]
+// all: the schedule to look in; the course page also passes the stored schedule of a finished semester.
+const finalsFor = (code, all = DATA.finals) => [...(all?.rows ?? []).map(x => [...x, '']), ...(all?.ex ?? []).map(x => [...x, 'E / mazeret'])]
   .filter(x => squash(x[3]) === squash(code)).sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));
 
 // An exam row only has the instructor's surname and the number of students ("ERDOĞAN (54)"). The number is dropped, and the
@@ -3073,8 +3080,8 @@ const finalsFor = code => [...(DATA.finals?.rows ?? []).map(x => [...x, '']), ..
 // the name.
 const nameWords = s => ` ${fold(s).replace(/[^A-Z0-9]+/g, ' ').trim()}`;
 const hasSurname = (name, sur) => nameWords(name).endsWith(nameWords(sur));
-const finalWho = (code, who) => {
-  const sur = (who || '').replace(/\s*\(\d+\)\s*$/, '').trim(), t = DATA.terms[DATA.finals?.term];
+const finalWho = (code, who, term = DATA.finals?.term) => {
+  const sur = (who || '').replace(/\s*\(\d+\)\s*$/, '').trim(), t = DATA.terms[term];
   const secs = [], names = new Set();
   if (t && sur) for (const [c, v] of Object.entries(t.courses)) {
     if (c.split('.')[0] !== code) continue;
