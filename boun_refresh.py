@@ -786,6 +786,88 @@ def split_inline_heads(line):
             out.append(tm.group(0)); rest = rest[tm.end():].lstrip()
 
 
+# Headings the two patterns above do not cover. If such a line is not seen as a heading, it and the text under it stick to the
+# course before it (about 400 lines on the program pages):
+#   several courses at once     "AE 480-499 Special Topics (3+0+0) 3 ECTS 5", "IE 490, IE 493 - IE 499 ...", "PSY 48A-Z ..."
+#   no hours                    "AD 790 Ph.D. Thesis in Management ECTS 120", "HTR 311 History of the Turkish Republic I 2 ECTS 3"
+#   hours on the next line      "PRED 214 Language Development" / "(Dil Gelişimi) (3+0+0) 3 ECTS 5"
+#   odd signs after the code    "ED540: Social Contexts ...", "SCED 663- Fundamental Research ..."
+_CODE = r'[A-Za-z]{2,5}\s?\d{2,3}[A-Za-z0-9]?'
+_ODD_HEAD = re.compile(rf'\W*({_CODE})\b((?:\s*(?:[-–,/&]|and\b)\s*(?:(?:[A-Za-z]{{2,5}}\s?)?\d{{2,3}}[A-Z0-9]?|[A-Z])\b|\s+[A-Z]{{2,5}}\s?\d{{2,3}}[A-Z0-9]?\b)*)'
+                       r'\s*[-–:]?\s+(["“A-ZÇĞİÖŞÜ0-9].+)')
+_HOURS = re.compile(r'\(\s*(\d+)\s*\+\s*(\d+)\s*\+?\s*(\d+)\s*\)')
+# ECTS is misspelled on some pages ("ETCS 8", "ECST 6", "ECS 2", "EC 6", and once with Cyrillic letters)
+_ECTS = r'(?:ECTS|AKTS|ETCS|ECST|ECS|EC|\u0410\u041aTS)\b\W*'
+_ECTS_NUM = re.compile(rf'(?i)\b{_ECTS}(\d+(?:[.,]\d+)?)')
+_NO_GRADE = r'\(?\s*(?:pass\s*/\s*fail|p\s*/\s*f|non-?credit|NC\b)\s*\)?'
+# What can be left of a heading at the start of the description: "Pass / Fail", "(ECTS 5)", "> ECTS 8", "- Pass/Fail"
+_HEAD_REST = re.compile(rf'(?i)[\s>,/–-]*(?:{_NO_GRADE}|\(?\s*{_ECTS}(\d+(?:[.,]\d+)?)\s*\)?|ECTS(?=\s*(?:\(|$)))\s*')
+
+
+def odd_head(lines, i):
+    """The heading that starts at lines[i] in one of the forms above -> (code, fields, number of lines), or None. code is '' if the
+    heading is about several courses: its text belongs to none of them."""
+    m = _ODD_HEAD.match(lines[i])
+    if not m or DESC_HEAD.match(lines[i]) or _HEAD_INLINE.match(lines[i]):
+        return None
+    text, used = m[3], 1
+    if len(text) > 200 or not (_HOURS.search(text) or _ECTS_NUM.search(text)):
+        # The rest of the heading is on the next one or two lines: the Turkish name in parentheses, the hours
+        if len(text) > 130 or text.endswith('.'):
+            return None
+        for n in lines[i + 1:i + 3]:
+            if len(n) > 200 or _ODD_HEAD.match(n) or not (n.startswith('(') or _HOURS.search(n)):
+                break
+            name = n[:_HOURS.search(n).start()].strip() if _HOURS.search(n) else ''
+            text = text + n[len(name):] if name and text.endswith(name) else f'{text} {n}'   # the name written twice
+            used += 1
+            if _HOURS.search(n):
+                break
+        if used == 1 and not m[2]:
+            return None
+    if m[2]:
+        return '', None, used
+    h = _HOURS.search(text)
+    e = _ECTS_NUM.search(text, h.end() if h else 0)
+    if h:
+        name, rest = text[:h.start()], text[h.end():]
+    else:   # "History of the Turkish Republic I 2 ECTS 3", "M.S. Thesis (Yüksek Lisans Tezi) ECTS 60"
+        c = re.search(r'\s(\d+)\s*$', text[:e.start()]) if e else None
+        name, rest = (text[:c.start()], text[c.start():]) if c else (text[:e.start()], text[e.start():]) if e else (text, '')
+    credit = re.match(r'\s*(\d+(?:[.,]\d+)?)', rest)
+    # The Turkish name before the hours, unless it is on its own line after the heading
+    tr = None if lines[i + used:] and re.fullmatch(r'\(.*\)', lines[i + used]) else re.search(r'\(((?:[^()]|\([^()]*\))+)\)\s*$', name)
+    return re.sub(r'([A-Z]+) ?', r'\1 ', m[1].upper(), count=1), [(name[:tr.start()] if tr else name).strip(' -–'), tr[1].strip() if tr else '',
+        '+'.join(h.groups()) if h else '', credit[1] if credit else '', e[1] if e else '', '', ''], used
+
+
+def section_title(line):
+    """A title between the courses ("SUMMER TRAINING", "(ii) Caucasian Languages") or an elective without a code ("HSS HSS Elective
+    3 ECTS 4", "Department / Complementary Elective (3+0+0) 3 ECTS 6"): what follows is not about the course above."""
+    return (len(line) < 120 and line == line.upper() and len(re.findall(r'[^\W\d_]{4,}', line)) > 1 and line[-1] not in '.,;:'
+            or bool(re.fullmatch(r'\([ivx]+\) [A-Z][\w ]{3,60}', line)
+                    or re.fullmatch(r'[A-Z][^().]{3,80}\s(?:\([\d+ ]+\)\s*)?\d+\s*ECTS\s*:?\s*\d+', line)
+                    or re.match(r'Courses offered (?:for|by) ', line)))
+
+
+def heading_lines(text):
+    """Lines of the section, with the typing accidents around the headings repaired."""
+    out = []
+    for l in text.split('\n'):
+        l = re.sub(r'\s+', ' ', l).strip()
+        if not re.search(r'\w', l) and l != '(':   # "." on its own
+            continue
+        l = re.sub(r'^([A-Z]{2,5}) (?=\1 ?\d)', '', l)                         # "HIST HIST 336 History of ..."
+        l = re.sub(r'^([A-Z]{2,5} ?\d{3})(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü]{3})', r'\1 ', l)   # "HIST 213History of ..."
+        # The Turkish name broken in the middle: "... ECTS 5 (" / "Çeviri I)", "(... Beklentileri (AOKA=Avrupa," / "Ortadoğu))"
+        if out and len(out[-1]) < 200 and (out[-1].endswith('(') or out[-1].startswith('(') and l.endswith(')')
+                                           and (out[-1] + l).count('(') == (out[-1] + l).count(')') and out[-1].count('(') > out[-1].count(')')):
+            out[-1] += ' ' + l
+        else:
+            out.append(l)
+    return out
+
+
 def parse_desc(page):
     """COURSE DESCRIPTIONS section of a program page ->
     {code: [English name, Turkish name, hours, credits, ECTS, description, prerequisite]}."""
@@ -796,25 +878,32 @@ def parse_desc(page):
     page = re.sub(r'<!--.*?-->', '', page, flags=re.S)
     for m in re.finditer(r'accordion-title[^>]*>\s*(?:COURSES? DESCRIPTIONS?|DERS TANIMLARI)[^<]*</a>.*?<dd[^>]*>(.*?)</dd>', page, re.S | re.I):
         x = re.sub(r'(?i)<br\s*/?>|</p>|</li>|</h\d>|</div>', '\n', m.group(1))
-        lines = [p for l in H.unescape(re.sub(r'<[^>]+>', '', x)).replace('\xa0', ' ').split('\n')
-                 for p in (split_inline_heads(re.sub(r'\s+', ' ', l).strip()) or [''])]
+        raw = heading_lines(H.unescape(re.sub(r'<[^>]+>', '', x)).replace('\xa0', ' '))
+        lines, i = [], 0
+        while i < len(raw):
+            odd = odd_head(raw, i)
+            lines += [odd] if odd else split_inline_heads(raw[i])
+            i += odd[2] if odd else 1
         cur = None
         for l in lines:
+            if isinstance(l, tuple):
+                cur = l[1]
+                if cur:
+                    out[l[0]] = cur
+                continue
             hm = DESC_HEAD.match(l)
             if hm:
                 cur = out[f'{hm.group(1).upper()} {hm.group(2).upper()}'] = [hm.group(3).strip(), '', hm.group(4).replace(' ', ''), hm.group(5) or '', hm.group(6) or '', '', '']
                 continue
-            if not cur or not l:
+            if section_title(l):
+                cur = None
+            if not cur:
                 continue
             if not cur[5]:
-                # Extras after the heading that ended up on their own line: "Pass / Fail", "(Pass/Fail)", "(ECTS 5)", "ECTS 5"
-                while True:
-                    em = re.match(r'(?i)\(?\s*(?:pass\s*/\s*fail|p\s*/\s*f|non-?credit)\s*\)?\s*', l) \
-                        or re.match(r'(?i)\(?\s*/?\s*(?:ects|akts)\s*:?\s*(\d+(?:[.,]\d+)?)\s*\)?\s*', l)
-                    if not em or not em.group(0).strip():
-                        break
-                    if em.lastindex and not cur[4]:
-                        cur[4] = em.group(1)
+                # Extras after the heading that ended up on their own line
+                while em := _HEAD_REST.match(l):
+                    if em[1] and not cur[4]:
+                        cur[4] = em[1]
                     l = l[em.end():]
                 if not l:
                     continue
@@ -824,12 +913,15 @@ def parse_desc(page):
             tm = re.match(r'\(((?:[^()]|\([^()]*\)){2,160})\)\s*(.*)', l) if not cur[1] and not cur[5] else None
             if tm:
                 cur[1] = tm.group(1).strip()
-                if not tm.group(2):
+                l = tm.group(2).lstrip(' )')
+                if not l:
                     continue
-                l = tm.group(2)
+            elif not cur[1] and not cur[5] and l[0] == '(' and ')' not in l and len(l) < 120:   # not closed: "(Sismolojiye Giriş"
+                cur[1] = l[1:].strip()
+                continue
             pm = re.match(r'(?i)pre-?requisites?\s*:?\s*(.*)', l)
             if pm:
-                cur[6] = pm.group(1).strip().rstrip('.')
+                cur[6] = pm.group(1).strip().rstrip('.') if re.search(r'\w', pm.group(1)) else ''   # "Prerequisite: -"
                 continue
             cur[5] = (cur[5] + ' ' + l).strip()
     return out
@@ -852,14 +944,15 @@ def program_ids(kind, url):
 
 
 def fetch_descriptions(old, delay=0.6):
-    """Course descriptions from every undergraduate and graduate program page (~110 pages). The longest text of a course wins.
+    """Course descriptions from every undergraduate and graduate program page (~110 pages). Of the entries of a course, one with
+    hours and then the longest text wins; what it lacks (Turkish name, text, ...) comes from the other pages.
     If even one page cannot be read, the old descriptions stay too: we do not know which page a missing course came from."""
     out, failed = {}, False
 
     def add(found):
         for k, v in found.items():
-            if k not in out or len(v[5]) > len(out[k][5]):
-                out[k] = v
+            a, b = (v, out.get(k, v)) if k not in out or (v[2] > '', len(v[5])) > (out[k][2] > '', len(out[k][5])) else (out[k], v)
+            out[k] = [x or y for x, y in zip(a, b)]
     for kind, list_url in [('lisans', PROGRAMS), ('lisansustu', 'https://bogazici.edu.tr/tr/pages/lisansustu-programlari/302')]:
         for i in program_ids(kind, list_url):
             time.sleep(delay)
@@ -4127,6 +4220,33 @@ def selftest():
     assert d['CAU 101'][1:] == ['Başlangıç Düzeyi Lazca', '3+0+0', '3', '5', 'Sound system.', ''], d
     assert d['CE 463'][1] == 'Akıllı Ulaşım Sistemlerine (AUS) Giriş' and d['CE 463'][5] == 'Sensors.', d
     assert d['HIST 690'][5] == 'Research.', d
+    # The other forms of a heading (odd_head): the text under it never sticks to the course above.
+    def section(*ls):
+        return parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p>' + '<br />'.join(ls) + '</p></dd>')
+    first = ('PRED 212 Curriculum Development (3+0+2) 4 ECTS 8', '(Program Geliştirme)', 'The role of the teacher.')
+    d = section(*first, 'PRED 214 Language Development', '(Dil Gelişimi ) (3+0+0) 3 ECTS 5', 'Early literacy.', 'Prerequisite: PRED 203.')
+    assert d['PRED 212'][5:] == ['The role of the teacher.', ''], d
+    assert d['PRED 214'] == ['Language Development', 'Dil Gelişimi', '3+0+0', '3', '5', 'Early literacy.', 'PRED 203'], d
+    for several in ('AE 480-499 Special Topics (3+0+0) 3 ECTS 5', 'IE 490, IE 493 - IE 499 Special Studies (3+0+0) 3 ECTS 6', 'PSY 48A-Z Selected Topics (3+0+0) 3 ECTS 6',
+                    'PRED 480,481,482 Special Topics (3+0+0) 3 ECTS 5', 'BIO 480-490 and BIO 493-499 Special Topics', 'PHYS 683-689, 691-699 PHYS 68A-69Z Special Topics (4+1+0) 4 ECTS 10',
+                    'ATA 611/612 Topics in History (2+2+0) 3 ECTS 6', 'ED 49A – 49Z Special Studies (3+0+0) 3 ECTS 5-6', 'SUMMER TRAINING', 'HSS HSS Elective 3 ECTS 4',
+                    'Department / Complementary Elective (3+0+0) 3 ECTS 6'):
+        d = section(*first, several, '(Özel Konular)', 'Any other text.', 'Prerequisite: Consent of the instructor.')
+        assert list(d) == ['PRED 212'] and d['PRED 212'][5:] == ['The role of the teacher.', ''], (several, d)
+    for line, code, want in (('AD 790 Ph.D. Thesis in Management ECTS 120', 'AD 790', ['Ph.D. Thesis in Management', 'Özel', '', '', '120']),
+                             ('HTR 311 Turkish Republic I 2 ECTS 3', 'HTR 311', ['Turkish Republic I', 'Özel', '', '2', '3']),
+                             ('CE 200 Surveying (Summer Course (20 days)) 3 ECTS 5', 'CE 200', ['Surveying (Summer Course (20 days))', 'Özel', '', '3', '5']),
+                             ('ED540: Social Contexts (2+0+2) 3 ECTS 8', 'ED 540', ['Social Contexts', 'Özel', '2+0+2', '3', '8']),
+                             ('SCED 663- Research II (3+0+2) 4 ECTS 10', 'SCED 663', ['Research II', 'Özel', '3+0+2', '4', '10']),
+                             ('HIST HIST 336 Byzantine Empire (3+0+0) 3 ECTS 5', 'HIST 336', ['Byzantine Empire', 'Özel', '3+0+0', '3', '5']),
+                             ('HIST 213History of Europe (3+0+0) 3 ECTS 5', 'HIST 213', ['History of Europe', 'Özel', '3+0+0', '3', '5']),
+                             ('EE 553 Nonlinear Control (3+0+0) 3 ETCS 8', 'EE 553', ['Nonlinear Control', 'Özel', '3+0+0', '3', '8']),
+                             ('ME 602 Continua II (3+0+0) 3> ECTS 8', 'ME 602', ['Continua II', 'Özel', '3+0+0', '3', '8'])):
+        d = section(*first, line, '(Özel)', 'Own text.')
+        assert d['PRED 212'][5] == 'The role of the teacher.' and d[code] == want + ['Own text.', ''], (line, d)
+    # Sentences that begin with a course code are not headings; "Prerequisite: -" means none.
+    d = section(*first, 'HUM 101 is the first course of a series.', 'MATH 101, MATH 102 or consent of the instructor.', 'Prerequisite: -')
+    assert list(d) == ['PRED 212'] and d['PRED 212'][5].endswith('consent of the instructor.') and d['PRED 212'][6] == '', d
     assert split_majors('FELSEFE\nSİYASET BİLİMİ & ULUSLARARASI\nİLİŞKİLER\nREHBERLİK VE PSİKOLOJİK\nDANIŞMANLIK') == \
         ['FELSEFE', 'SİYASET BİLİMİ & ULUSLARARASI İLİŞKİLER', 'REHBERLİK VE PSİKOLOJİK DANIŞMANLIK']
     assert tr_title('İKTİSADİ VE İDARİ BİLİMLER FAKÜLTESİ') == 'İktisadi ve İdari Bilimler Fakültesi'
