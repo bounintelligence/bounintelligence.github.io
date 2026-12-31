@@ -191,9 +191,11 @@ const plPersonHTML = (n, esc) => {
 const SYL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>';
 // The section's quota page (registration): department quotas, class-year quotas, the surname restriction and the
 // enrollment count at that moment. It changes often, so the data is not copied and we link to the live page.
-// Only the quotas of the current semesters are open.
+// Registration only keeps the quotas of the newest semester: an older one's page is empty, or shows the new semester's numbers if
+// the section is open again. So only the newest semester has the link.
+const QUOTA_TERM = TERMS.filter(t => Object.keys(DATA.terms[t].courses).length).at(-1);
 const quotaUrl = (id, term = state.term) => {
-  const m = /^([A-Z]+)\s*(\w+)\.(\d+)$/.exec(id);
+  const m = term === QUOTA_TERM && /^([A-Z]+)\s*(\w+)\.(\d+)$/.exec(id);
   return m ? `https://registration.bogazici.edu.tr/scripts/quotasearch.asp?abbr=${m[1]}&code=${m[2]}&section=${m[3]}&donem=${encodeURIComponent(term)}` : '';
 };
 const QUOTA_ICON = '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
@@ -2963,7 +2965,7 @@ function renderPlanner(view, _arg, _q, m) {
     note.textContent = isPast ? 'Geçmiş dönemde kontenjan bilgisi yok (registration bu sayfaları siliyor).'
       : !QD ? 'Bu dönemin bölüm kontenjanları henüz yok. Registration yayımlayınca bot ekliyor (sonra her pazartesi güncelliyor).'
       : F.elig && !myDept ? 'Önce bölümünü seç.'
-      : myDept ? "Kartlarda bölümüne kapalı ya da hoca onayı gereken section'lar işaretli. Kontenjanı henüz girilmemiş section'lar gizlenmez. Güncel sayılar için Kontenjan linki." : '';
+      : myDept ? "Kartlarda bölümüne kapalı ya da hoca onayı gereken section'lar işaretli. Kontenjanı henüz girilmemiş section'lar gizlenmez. " + (term === QUOTA_TERM ? 'Güncel sayılar için Kontenjan linki.' : 'Registration yeni dönem açılınca eskinin kontenjan sayfalarını kaldırıyor, buradaki bilgi son kayıttan.') : '';
   }
 
   // ---------- Init ----------

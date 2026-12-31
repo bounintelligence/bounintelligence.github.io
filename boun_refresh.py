@@ -1664,6 +1664,7 @@ def syllabus_archive_url(short, course, sec, ext):
 # ---------------------------------------------------------------- department quotas (who can take it)
 
 QUOTA_PAGE = BASE + 'quotasearch.asp'
+QUOTA_WIPED = 20    # sections with a quota that have to be asked before their emptiness means anything
 
 
 def quota_page_url(term, code):
@@ -1758,41 +1759,44 @@ def fetch_dept_quotas(term, codes, todo=None, old=None, deadline=None, workers=6
     return {'d': names, 's': out}, vals.count(None), vals.count('gone'), vals.count('later')
 
 
-def update_dept_quotas(vdir, fresh, full=(), budget=20 * 60):
-    """veri/kota/<semester>.json: every section of the semesters in full is read again, in the others only those without a record (a
-    new semester or section, or one that could not be read before). A section that cannot be read or is not reached keeps its old
-    record until the next full scan. The total time for all semesters is limited to budget seconds. The newest semester is read
-    first, so if time runs out, the one that stays old is the ending semester. The file of a semester that left the list is deleted."""
-    deadline = time.time() + budget
-    for k, v in sorted(fresh.items(), reverse=True):
-        codes = list(v.get('courses', {}))
-        if not codes:
-            continue
-        f = quota_file(vdir, k)
-        try:
-            old = json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
-        except Exception:
-            old = None
-        todo = codes if k in full or not old else [c for c in codes if c not in old.get('s', {})]
-        if not todo:
-            print(f'  {k}: bölüm kontenjanları tamam ({len(old["s"])} şube)', file=sys.stderr)
-            continue
-        try:
-            q, failed, gone, later = fetch_dept_quotas(k, codes, todo, old, deadline)
-        except Exception as e:
-            print(f'  {k}: bölüm kontenjanları okunamadı ({e}); eski dosya korunuyor', file=sys.stderr)
-            unread('bölüm kontenjanları', e)
-            continue
-        HEALTH.setdefault('bölüm kontenjanları', '')
-        if q['s']:   # with no data at all (not published yet), no file is written: the next run tries again
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-        print(f'  {k}: bölüm kontenjanları {len(q["s"])}/{len(codes)} şube ({len(todo)} istendi'
-              + (f', {failed} okunamadı' if failed else '') + (f', {gone} registration\'da yok' if gone else '')
-              + (f', {later} sonraya kaldı' if later else '') + ')', file=sys.stderr)
+def update_dept_quotas(vdir, fresh, full=False, budget=20 * 60):
+    """veri/kota/<semester>.json of the newest semester: with full every section is read again, otherwise only those without a record (a
+    new section, or one that could not be read before). A section that cannot be read or is not reached in budget seconds keeps its
+    old record until the next full scan. Registration only keeps the quotas of the newest semester: for an older one its pages are
+    empty or have the new semester's rows. So an older file stays as it is, and it is deleted when its semester leaves the list."""
     for f in (vdir / 'kota').glob('*.json') if (vdir / 'kota').exists() else []:
         if f.stem.replace('-', '/', 1) not in fresh:
-            f.unlink()   # finished semester: registration deletes its quota pages
+            f.unlink()
+    k = max((t for t, v in fresh.items() if v.get('courses')), default=None)
+    if not k:
+        return
+    codes, f = list(fresh[k]['courses']), quota_file(vdir, k)
+    try:
+        old = json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
+    except Exception:
+        old = None
+    known = (old or {}).get('s', {})
+    todo = codes if full or not old else [c for c in codes if c not in known]
+    if not todo:
+        print(f'  {k}: bölüm kontenjanları tamam ({len(known)} şube)', file=sys.stderr)
+        return
+    try:
+        q, failed, gone, later = fetch_dept_quotas(k, codes, todo, old, time.time() + budget)
+    except Exception as e:
+        print(f'  {k}: bölüm kontenjanları okunamadı ({e}); eski dosya korunuyor', file=sys.stderr)
+        unread('bölüm kontenjanları', e)
+        return
+    HEALTH.setdefault('bölüm kontenjanları', '')
+    had = [c for c in todo if known.get(c)]
+    if len(had) >= QUOTA_WIPED and sum(not q['s'].get(c) for c in had) > len(had) / 2:   # the semester is over and the next one is not in the list yet
+        print(f'  {k}: registration kontenjanları kaldırmış; eldeki kayıt korunuyor', file=sys.stderr)
+        return
+    if q['s']:   # with no data at all (not published yet), no file is written: the next run tries again
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(q, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    print(f'  {k}: bölüm kontenjanları {len(q["s"])}/{len(codes)} şube ({len(todo)} istendi'
+          + (f', {failed} okunamadı' if failed else '') + (f', {gone} registration\'da yok' if gone else '')
+          + (f', {later} sonraya kaldı' if later else '') + ')', file=sys.stderr)
 
 
 def quota_file(vdir, term):
@@ -3630,9 +3634,8 @@ def main(argv=None):
 
     # Department quotas (the planner's "my department can take it" filter): all on Mondays, missing ones on other days; 20 min
     # at most.
-    # Every Monday, and every day around registration for the watched semester: departments enter their quotas until the last day.
-    daily = watch if registration_soon(data.get('cal', {})) else ()
-    update_dept_quotas(path.parent / 'veri', fresh, full=set(fresh) if args.syllabus else daily)
+    # Every Monday, and every day around registration: departments enter their quotas until the last day.
+    update_dept_quotas(path.parent / 'veri', fresh, full=args.syllabus or registration_soon(data.get('cal', {})))
 
     # Which semesters' data changed today: watch mode looks at this date.
     tchg = dict(data.get('tchg', {}))
@@ -3944,20 +3947,30 @@ def selftest():
             assert sorted(asked) == ['HIST 105.01', 'MIS 233.01'] and 'MIS 233.01' in q['s'] and len(q['s']) == 5, (asked, q)
             # Monday (full): all are requested again. If the time is already up, no request is sent and the file is not damaged.
             asked.clear()
-            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full={T})
+            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full=True)
             assert len(asked) == 6, asked
             asked.clear()
-            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full={T}, budget=0)
+            update_dept_quotas(vd, {T: {'courses': dict.fromkeys(pages)}}, full=True, budget=0)
             assert not asked and len(json.loads(quota_file(vd, T).read_text(encoding='utf-8'))['s']) == 5
-            # Semester whose quotas are not published: given up after ~60 requests, no file is written.
+            # The next semester is open but its quotas are not published: given up after ~60 requests, no file is written. The older semester
+            # is not asked any more and keeps its record.
             asked.clear()
-            fall = dict.fromkeys(pages)
+            fall, kept = dict.fromkeys(pages), quota_file(vd, T).read_text(encoding='utf-8')
             many = {f'HIST {100 + i}.01': None for i in range(200)}
             for c in many:
                 pages[c] = 'Quota Information No Such Course In This Semester...'
-            update_dept_quotas(vd, {T: {'courses': fall}, '2026/2027-2': {'courses': many}})
-            assert 60 <= len(asked) - 1 <= 80 and not quota_file(vd, '2026/2027-2').exists(), len(asked)   # only HIST 105 in fall
-            assert asked[-1] == 'HIST 105.01', asked[-1]   # the new semester is scanned first, so if time runs out the ending one stays old
+            update_dept_quotas(vd, {T: {'courses': fall}, '2026/2027-2': {'courses': many}}, full=True)
+            assert 60 <= len(asked) <= 80 and set(asked) <= set(many) and not quota_file(vd, '2026/2027-2').exists(), len(asked)
+            assert quota_file(vd, T).read_text(encoding='utf-8') == kept
+            # Published, then wiped at the end of the semester: the record stays. A few sections without a quota are normal.
+            some = dict(list(many.items())[:40])
+            for wiped, stays in (((), False), (list(some)[:3], False), (some, True)):
+                was = quota_file(vd, '2026/2027-2').read_text(encoding='utf-8') if stays else ''
+                for c in some:
+                    pages[c] = qpage(c, [('HISTORY', 'UNDERGRADUATE', 'Unlimited')]) if c not in wiped else 'Quota Information ... if any, for ' + c + '</HTML>'
+                update_dept_quotas(vd, {T: {'courses': fall}, '2026/2027-2': {'courses': some}}, full=True)
+                now = json.loads(quota_file(vd, '2026/2027-2').read_text(encoding='utf-8'))['s']
+                assert (json.dumps(now) == json.dumps(json.loads(was)['s'])) if stays else sum(not r for r in now.values()) == len(wiped), (len(wiped), now)
             # Finished semester: its file is deleted.
             update_dept_quotas(vd, {'2026/2027-2': {'courses': {}}})
             assert not quota_file(vd, T).exists()

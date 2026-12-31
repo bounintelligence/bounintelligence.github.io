@@ -238,7 +238,7 @@ The records go into the guide's own JSON in `veri/exchange.html`, and `plcSrc` t
 
 **Usually offered.** `offerSummary()` counts the fall and spring semesters since 2019–20 in which a course had at least one section, out of the semesters the archive covers. Offered in at least 70% of both terms, it is "every semester". At least 60% of one term and at most 30% of the other gives "usually in Fall" or "usually in Spring". Two semesters or fewer is "rarely", and anything else is "irregularly".
 
-**Quotas** are deliberately not scraped. Enrollment counts change by the minute, so every section links to its live `quotasearch.asp?abbr=…&code=…&section=…&donem=…` page. Registration deletes these pages after the semester ends, but the link is kept anyway.
+**Quotas** are deliberately not scraped. Enrollment counts change by the minute, so every section of the newest semester links to its live `quotasearch.asp?abbr=…&code=…&section=…&donem=…` page. Registration only keeps the quotas of the newest semester. For an older one the page is empty, or shows the new semester's numbers if the section is open again, so older semesters have no link (`QUOTA_TERM`). The list of departments a section was open to stays from the last scan: `update_dept_quotas()` only reads the newest semester, and it keeps its record too if most of its quotas are gone at once.
 
 **Course planner.**
 
