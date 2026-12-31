@@ -943,6 +943,11 @@
   .cdesc .cdh { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
   .cdesc .cdm { margin-left: auto; font-size: 13px; }
   .cdesc p { margin: 0; line-height: 1.55; }
+  /* Ön koşullar açıklamayla aynı kutuda: üstünde açıklama varsa araya ince bir çizgi girer */
+  .cdesc .reqs { grid-template-columns: max-content 1fr; margin: 0; }
+  .cdesc .reqs.under { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .cdesc .reqs a, .cdesc .reqs .cc { white-space: nowrap; }
+  .cdesc .cdsrc { font-size: 12px; }
   .histrows { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 14px; }
   .histrows .ht { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .plink { color: var(--text); text-decoration: none; border-bottom: 1px dotted var(--muted); }
@@ -1564,6 +1569,6 @@
 
 <!-- Arayüz kodu: app.js (?v= değeri dosyanın sürümü; app.js değişince güncellenir, eski önbellek karışmaz). -->
 
-<script src="app.js?v=086c70943c"></script>
+<script src="app.js?v=fa5b9877d3"></script>
 </body>
 </html>

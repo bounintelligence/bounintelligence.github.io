@@ -1246,8 +1246,8 @@ const hocaLinks = n => {
 const shortTerm = t => `${t.slice(2, 4)}/${t.slice(7)}`;
 // "19/20-1" -> "Güz 2019–20"; summer school uses the calendar year: "19/20-3" -> "Yaz okulu 2020"
 const termLabel = s => String(s).endsWith('-3') ? `Yaz okulu 20${s.slice(3, 5)}` : `${TERM_NAME(s)} 20${s.slice(0, 2)}–${s.slice(3, 5)}`;
-// Additions to the course page: the catalog description and who taught it semester by semester. The placeholders appear at
-// once, the content fills in when the file arrives.
+// Additions to the course page: one card with the catalog description and the prerequisites under it, and who taught the course
+// semester by semester. The prerequisites are there at once, the rest fills in when the file arrives.
 // "In which semester it is usually offered": from the fall and spring semesters in the archive since 2019–20.
 // The archive covers fall, spring and summer schools; the "açıldı" (offered) count uses fall/spring, summer schools are
 // counted separately.
@@ -1276,20 +1276,24 @@ function offerSummary(rows) {
   return { text, tip: `2019–20'den bu yana · Güz: ${avail[1]} dönemin ${f}${trIn(f)} açıldı · Bahar: ${avail[2]} dönemin ${sp}${trIn(sp)} açıldı` };
 }
 
-function courseExtra(b) {
-  const desc = h('div'), hist = h('div'), often = h('span', { class: 'pill often', hidden: true });
+function courseExtra(b, m) {
+  const reqs = reqList(b, m), source = h('p', { class: 'muted cdsrc' }, reqSource(b));
+  const about = h('article', { class: 'card cdesc fade' }, reqs, source);
+  const hist = h('div'), often = h('span', { class: 'pill often', hidden: true });
   deptFile(b).then(f => {
     const c = f?.[b];
-    if (!c || !desc.isConnected && !hist.isConnected) return;
+    if (!c || !about.isConnected && !hist.isConnected) return;
     const d = c.d;
-    // If registration has no prerequisite row but the catalog names one, the prerequisites card shows it instead of "Yok" (none).
-    const none = d?.[6] && document.querySelector('dd.reqnone');
+    // If registration has no prerequisite row but the catalog names one, it is shown instead of "Yok" (none).
+    const none = d?.[6] && reqs.querySelector('dd.reqnone');
     if (none) { none.classList.remove('reqnone'); none.replaceChildren(h('span', { class: 'muted' }, "Registration'da yok · katalogda: "), d[6]); }
-    if (d) desc.replaceChildren(h('article', { class: 'card cdesc fade' },
-      h('div', { class: 'cdh' }, h('b', null, d[0]), d[1] ? h('span', { class: 'muted' }, d[1]) : null,
+    if (d) {
+      about.prepend(h('div', { class: 'cdh' }, h('b', null, d[0]), d[1] ? h('span', { class: 'muted' }, d[1]) : null,
         h('span', { class: 'muted cdm' }, [d[2] && `${d[2]} saat`, d[3] && `${d[3]} kredi`, d[4] && `${d[4]} AKTS`].filter(Boolean).join(' · '))),
-      d[5] ? h('p', null, d[5]) : null,
-      h('p', { class: 'muted', style: 'font-size:12px;margin:0' }, 'Açıklama bölümün bogazici.edu.tr sayfasındaki ders kataloğundan.')));
+        ...(d[5] ? [h('p', null, d[5])] : []));
+      reqs.classList.add('under');
+      source.prepend('Açıklama bölümün bogazici.edu.tr sayfasındaki ders kataloğundan. ');
+    }
     const rows = c.h ?? [];
     if (rows.length) { const o = offerSummary(rows); often.textContent = o.text; often.title = o.tip; often.hidden = false; }
     if (rows.length) hist.replaceChildren(
@@ -1322,7 +1326,7 @@ function courseExtra(b) {
       })()),
       h('p', { class: 'muted', style: 'font-size:12.5px;margin-top:8px' }, "Kaynak: registration ders programı arşivi, bütün section'lar."));
   });
-  return { desc, hist, often };
+  return { about, hist, often };
 }
 // A course that is not offered this year but was in the past: archive page (if there is none, falls back to the course list).
 function renderCourseArchive(view, b, m) {
@@ -1333,14 +1337,14 @@ function renderCourseArchive(view, b, m) {
     if (f === null) return view.replaceChildren(loadFailed(b));
     const c = f?.[b];
     if (!c) { view.replaceChildren(); return renderCourseIndex(view, b); }
-    const ext = courseExtra(b), dept = b.split(' ')[0];
+    const ext = courseExtra(b, m), dept = b.split(' ')[0];
     view.replaceChildren();
     add(view,
       h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
       h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
       h('h1', { class: 'title fade' }, c.d?.[0] || titleCase(c.n || b)),
       h('div', { class: 'meta' }, h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"), h('span', { class: 'pill' }, 'Şu an açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null, ext.often),
-      ext.desc, reqBlock(b, m), ext.hist);
+      ext.about, ext.hist);
   });
 }
 // Addition to the instructor page: the courses taught in each semester, newest first (hocalar.json + the department files needed for
@@ -1517,7 +1521,7 @@ function renderCourse(view, arg, _q, m) {
   if (b && !m.sections.has(b) && ac) m = model(ac.terms[0]);   // only in the other semester: this page shows that one, the choice stays for the other pages
   if (b && !m.sections.has(b) && /^[A-Z]{1,6} \w{2,4}$/.test(b)) return renderCourseArchive(view, b, m); // course not offered this year
   if (!b || !m.sections.has(b)) return renderCourseIndex(view, arg);
-  const ext = courseExtra(b);
+  const ext = courseExtra(b, m);
   const secs = m.sections.get(b).sort(collator.compare);
   const [title, cr] = m.t.courses[secs[0]];
   const exams = [...new Set(secs.map(c => m.t.courses[c][2]).filter(Boolean))];
@@ -1544,8 +1548,7 @@ function renderCourse(view, arg, _q, m) {
       h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"),
       cr ? h('span', { class: 'pill' }, `${cr} kredi`) : null, h('span', { class: 'pill' }, `${secs.length} section`), ext.often,
       exams.map(e => { const x = examInfo(e); return h('span', { class: `pill ${x && x.days >= 0 && x.days <= 14 ? 'acc' : ''}` }, `Final: ${x ? `${x.text} · ${x.rel}` : e}`); })),
-    ext.desc,
-    reqBlock(b, m),
+    ext.about,
     h('h2', { class: 'sec' }, "Section'lar"),
     h('div', { class: 'grid-cards' }, secs.map(c => {
       const [, , exam, p] = m.t.courses[c];
@@ -3235,7 +3238,8 @@ const reqUnlocks = code => {
   if (!REQ_REV) { REQ_REV = new Map(); for (const [c, r] of Object.entries(DATA.req ?? {})) for (const row of r.p ?? []) for (const m of row.matchAll(REQ_CODE)) push(REQ_REV, `${m[1]} ${m[2]}`, c); }
   return [...new Set(REQ_REV.get(baseCode(code)) ?? [])].sort((a, b) => a.localeCompare(b, 'en'));
 };
-function reqBlock(code, m) {
+// The prerequisite rows of the course card
+function reqList(code, m) {
   const r = reqFor(code), next = reqUnlocks(code);
   const link = t => t.split(REQ_CODE).length > 1 ? t.replace(REQ_CODE, '\u0000$1 $2\u0000').split('\u0000').filter(Boolean).map(x => /^[A-Z]{2,5} \w{3}$/.test(x) && m.sections.has(x) ? h('a', { href: `#/ders/${enc(x)}` }, x) : x) : t;
   const dl = [];
@@ -3245,11 +3249,12 @@ function reqBlock(code, m) {
   dl.push(h('dt', null, 'Ön koşul'), r?.p?.length ? h('dd', null, reqParts(r.p).map(x => x.sep ? h('span', { class: 'muted' }, x.sep) : link(x.t))) : h('dd', { class: 'reqnone' }, none()));
   if (reqCond(r?.g).length) dl.push(h('dt', null, 'Şart'), h('dd', null, reqCond(r.g).join(' · ')));
   for (const c of r?.c ?? []) dl.push(h('dt', null, 'Eş koşul'), h('dd', null, link(c), h('span', { class: 'muted' }, ' · aynı dönemde ya da daha önce')));
-  dl.push(h('dt', null, 'Açtığı dersler'), h('dd', null, next.length ? next.flatMap((c, i) => [i ? ', ' : '', m.sections.has(c) ? h('a', { href: `#/ders/${enc(c)}` }, c) : c]) : none()));
-  return [h('h2', { class: 'sec' }, 'Ön koşullar', h('small', null, 'registration ön koşul kontrolü')),
-    h('article', { class: 'card section fade' }, h('dl', { class: 'meet' }, dl),
-      h('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' }, 'Kaynak: registration ön koşul kontrolü. "ve" ile yazılanların hepsi, "veya" ile yazılanlardan biri gerekir.'))];
+  dl.push(h('dt', null, 'Açtığı dersler'), h('dd', null, next.length ? next.flatMap((c, i) => [i ? ', ' : '', m.sections.has(c) ? h('a', { href: `#/ders/${enc(c)}` }, c) : h('span', { class: 'cc' }, c)]) : none()));
+  return h('dl', { class: 'meet reqs' }, dl);
 }
+// Where the rows come from. "ve" / "veya" are only explained when the course has such a condition.
+const reqSource = code => 'Ön koşullar registration ön koşul kontrolünden.'
+  + (reqParts(reqFor(code)?.p ?? []).some(x => x.sep) ? ' "ve" ile yazılanların hepsi, "veya" ile yazılanlardan biri gerekir.' : '');
 
 // =====================================================================
 // View: GPA calculator (several semesters)
