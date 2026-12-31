@@ -302,7 +302,7 @@ const roomText = r => searchText(`${ROOM_NAMES[r] ?? ''} ${BUILDINGS[code(r)]?.[
 const baseCode = c => c.replace(/\.\d+$/, '');
 // Titles come in CAPITALS. Lower-case them with the tr rules if they contain a Turkish letter, otherwise with the en rules
 // (the I → ı / i problem).
-const titleCase = s => { const L = /[ÇĞİÖŞÜ]/.test(s) ? 'tr' : 'en'; return s.toLocaleLowerCase(L).replace(/(^|[\s(/-])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase(L))
+const titleCase = (s, L = /[ÇĞİÖŞÜ]/.test(s) ? 'tr' : 'en') => { return s.toLocaleLowerCase(L).replace(/(^|[\s(/-])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase(L))
   .replace(/(?<=\s)(Ve|Ile|İle|Of|And|In|For|To|The|On|At|With)\b/g, w => w === 'İle' ? 'ile' : w.toLowerCase())
   .replace(/\b(Ii|Iii|Iv|Vi|Vii|Viii)\b/g, w => w.toUpperCase()); };
 
@@ -357,13 +357,43 @@ function model(term = state.term) {
 }
 // Courses are searched across all semesters together (a course missing in fall is still found through spring); each course
 // carries the semesters it is offered in.
+// Course names. The scraper has the full name of a course whose name registration shortens (DATA.names, from the program pages:
+// "LANGUAGE DEVELOPMENT&LITERACY IN EARLY" -> Language Development and Literacy in Early Years). For the others, the usual short
+// forms are written out and the missing spaces are added: "SP.TP.SPACE PROPULSION" -> Special Topics: Space Propulsion.
+const NAME_CAPS = /\b(Ai|It|Eu|Em|Ms|Phd|Efl|Tefl|Etm|Mis|Its(?=\))|Gis|Gps|Gnss|Mri|Vlsi|Cbt|Emdr|Gpcr|Crispr|Rf|Ic|3d|B2b)\b/g;
+function courseTitle(s) {
+  if (/\p{Ll}{3}/u.test(s) && !/^\p{Lu}{4}/u.test(s)) return s;   // already a full name
+  // An English name with a Turkish letter in it ("SELECTED TOPİCS İN ...", "... IN TÜRKİYE") is lower-cased with the English rules
+  const english = /[ÇĞİÖŞÜ]/.test(s) && /(^|[^\p{L}])(OF|AND|[Iİ]N|THE|FOR|TO|WITH|SP|SEL|SPEC[Iİ]AL|SELECTED|\p{L}+(?:[Iİ]NG|'S))(?!\p{L})/u.test(s);
+  if (english) s = s.replaceAll('İ', 'I');
+  const topic = s.match(/^(SP|SEL)(?:ECIAL|ECTED|\.|(?= ))\s*(TO?P(?:ICS)?|ST(?:UD(?:IES)?)?)(?!\p{L})[.\s]*:?\s*(.*)$/u);
+  if (topic) s = `${topic[1] === 'SP' ? 'SPECIAL' : 'SELECTED'} ${topic[2][0] === 'T' ? 'TOPICS' : 'STUDIES'}${/^((IN|ON|FOR|FROM|OF|[IVX]+|\d+)\b|[^\p{L}(]|$)/u.test(topic[3]) ? ' ' : ': '}${topic[3]}`.trim();
+  s = s.replace(/(?<!\bR)\s*&\s*|\s*&\s*(?!R\b)/g, ' & ')   // but R&R
+    .replace(/\s+([,;:])/g, '$1').replace(/([,;:)])(?=\p{L})/gu, '$1 ').replace(/(?<=\p{L}{2})\((?=\p{L}{2}|\p{L}-)/gu, ' (').replace(/\.(?=\p{L}{2})/gu, '. ');
+  return titleCase(s, english ? 'en' : undefined)
+    .replace(/: \p{Ll}|\.\p{Ll}(?!\p{L})/gu, m => m.toUpperCase()).replace(/(?<=\p{Ll} )(A|An|As|By|From)(?= \p{L})/gu, m => m.toLowerCase())
+    .replace(NAME_CAPS, m => m === 'Phd' ? 'PhD' : m.toUpperCase()).replace(/\bR&r\b/g, 'R&R').replace(/\b([QF])mri\b/g, (m, a) => a.toLowerCase() + 'MRI');
+}
+// The names of a semester's sections, once when its data arrives; every page then shows them as they are.
+function nameCourses(term) {
+  const titles = new Map();   // the sections of a course mostly have the same name
+  for (const [c, v] of Object.entries(term?.courses ?? {})) {
+    const name = v[0];
+    v[0] = DATA.names?.[baseCode(c)]?.[name] ?? titles.get(name) ?? titles.set(name, courseTitle(name)).get(name);
+  }
+  return term;
+}
+Object.values(DATA.terms).forEach(nameCourses);
+// "Financial Management (A-J)": the surnames belong to the section, not to the course
+const withoutGroup = name => name.replace(/\s*\(\p{Lu}{1,3}\s*-\s*\p{Lu}{1,3}\)$/u, '');
+
 const TERM_NAME = t => ({ 1: 'Güz', 2: 'Bahar', 3: 'Yaz' })[String(t).at(-1)] ?? t;
 let ALLC = null;
 function allCourses() {
   if (ALLC) return ALLC;
   ALLC = new Map();
   for (const t of TERMS) for (const [c, v] of Object.entries(DATA.terms[t].courses)) {
-    const b = baseCode(c), e = ALLC.get(b) ?? ALLC.set(b, { title: v[0], terms: [] }).get(b);
+    const b = baseCode(c), e = ALLC.get(b) ?? ALLC.set(b, { title: withoutGroup(v[0]), terms: [] }).get(b);
     if (!e.terms.includes(t)) e.terms.push(t);
   }
   return ALLC;
@@ -384,7 +414,7 @@ function loadHocaArch(then) {
 let COURSE_ARCH = null;
 const courseArchFile = () => veri('dersindex.json');
 const archCourseSub = (ca, b) => { const [n, i] = ca.c[b];
-  return `${titleCase(n)} · ${i >= 0 ? `şu an açılmıyor · en son ${termLabel(ca.terms[i])}` : "katalogda var · 2019-20'den beri açılmadı"}`; };
+  return `${courseTitle(n)} · ${i >= 0 ? `şu an açılmıyor · en son ${termLabel(ca.terms[i])}` : "katalogda var · 2019-20'den beri açılmadı"}`; };
 function loadCourseArch(then) {
   if (COURSE_ARCH) return;
   courseArchFile().then(ca => { if (ca?.c) { COURSE_ARCH = ca; then(); } });
@@ -398,7 +428,7 @@ function searchIndex(m) {
   m.t.people.forEach((n, i) => e.push({ type: 'Hoca', label: n, sub: (m.taught.get(i) ?? []).slice(0, 3).join(', ') || (DATA.offices[n] ? officeText(DATA.offices[n]) : (m.deptOf.get(i)?.[0] ?? '')), href: `#/hoca/${enc(n)}` }));
   if (HOCA_ARCH?.p) for (const n of Object.keys(HOCA_ARCH.p)) if (!m.pidx.has(n))
     e.push({ type: 'Hoca', label: n, sub: `Bu dönem ders vermiyor · en son ${lastTaught(HOCA_ARCH, n)}`, href: `#/hoca/${enc(n)}`, past: true });
-  for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: titleCase(c.title) + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
+  for (const [b, c] of allCourses()) e.push({ type: 'Ders', label: b, sub: c.title + (TERMS.length > 1 ? ` · ${c.terms.map(TERM_NAME).join(', ')}` : ''), href: `#/ders/${enc(b)}` });
   if (COURSE_ARCH?.c) { const ac = allCourses(); for (const b of Object.keys(COURSE_ARCH.c)) if (!ac.has(b))
     e.push({ type: 'Ders', label: b, sub: archCourseSub(COURSE_ARCH, b), href: `#/ders/${enc(b)}`, past: true }); }
   for (const x of e) {
@@ -954,7 +984,7 @@ function renderRoom(view, room, _q, m) {
     const mts = m.at.get(room).get(d + s) ?? [];
     if (!mts.length) return { key: 'free', cls: 'free', nodes: [] };
     const labels = label(mts), people = [...new Set(mts.filter(x => x.p >= 0).map(x => m.t.people[x.p]))];
-    const title = `${DAYNAME[d]} ${start(s)} · ${labels.join(', ')}${people.length ? ' · ' + people.join(', ') : ''}\n${titleCase(m.t.courses[mts[0].code]?.[0] ?? '')}`;
+    const title = `${DAYNAME[d]} ${start(s)} · ${labels.join(', ')}${people.length ? ' · ' + people.join(', ') : ''}\n${m.t.courses[mts[0].code]?.[0] ?? ''}`;
     return { key: labels.join('|'), cls: 'busy', title, href: `#/ders/${enc(baseCode(mts[0].code))}`,
       nodes: [h('div', { class: 'c' }, labels[0]), h('div', { class: 'r' }, labels.length > 1 ? `+${labels.length - 1} ders` : people[0] ? people[0].split(' ').at(-1) : '')] };
   }, m.live);
@@ -978,7 +1008,7 @@ function renderRoom(view, room, _q, m) {
       h('span', null, h('i', { style: 'background:var(--busy)' }), 'Dolu'), h('span', null, h('i', { style: 'outline:2px solid var(--accent)' }), 'Şu an'),
       h('span', { class: 'grow' }), copyBtn, pngBtn),
     courses.length ? h('h2', { class: 'sec' }, 'Bu derslikteki dersler', h('small', null, courses.length)) : null,
-    h('div', { class: 'chips' }, courses.map(c => h('a', { class: 'chip', href: `#/ders/${enc(c)}`, title: titleCase(m.t.courses[m.sections.get(c)?.[0]]?.[0] ?? '') }, c)))];
+    h('div', { class: 'chips' }, courses.map(c => h('a', { class: 'chip', href: `#/ders/${enc(c)}`, title: withoutGroup(m.t.courses[m.sections.get(c)?.[0]]?.[0] ?? '') }, c)))];
   const body = h('div');
   const tabBtn = (k, label) => h('button', { type: 'button', role: 'tab', 'data-k': k, onclick: () => { tab = k; draw(); } }, label);
   const tabs = h('div', { class: 'seg roomtabs', role: 'tablist', 'aria-label': 'Program' }, tabBtn('ders', 'Ders programı'), tabBtn('fin', `Final programı · ${roomFins.length} sınav`));
@@ -1108,7 +1138,7 @@ function renderTeacher(view, name, _q, m) {
     const lbl = [...new Set(here.map(labelOf))];
     const rooms = [...new Set(here.flatMap(x => x.rooms))];
     return { key: lbl.join('|') + '@' + rooms.join(), cls: 'mine', href: `#/ders/${enc(baseCode(here[0].code))}`,
-      title: `${lbl.join(', ')} · ${rooms.join(', ') || 'oda belirsiz'}\n${titleCase(m.t.courses[here[0].code]?.[0] ?? '')}`,
+      title: `${lbl.join(', ')} · ${rooms.join(', ') || 'oda belirsiz'}\n${m.t.courses[here[0].code]?.[0] ?? ''}`,
       nodes: [h('div', { class: 'c' }, lbl.join(', ')), h('div', { class: 'r' }, rooms.join(', ') || '—')] };
   }, m.live);
   // Daily list (easier to read than the table on mobile): consecutive hours of the same course + room take one line.
@@ -1130,7 +1160,7 @@ function renderTeacher(view, name, _q, m) {
     h('div', { class: 'list' }, taught.map(b => {
       const secs = (m.sections.get(b) ?? []).filter(c => m.t.courses[c][3] === p || (m.byCode.get(c) ?? []).some(x => x.p === p));
       const exam = examOf(m, secs);
-      return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(m.t.courses[m.sections.get(b)?.[0]]?.[0] ?? '')),
+      return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, withoutGroup(m.t.courses[m.sections.get(b)?.[0]]?.[0] ?? '')),
         h('span', { class: 'x' }, secs.map(c => c.split('.').at(-1)).join(', ') + (exam ? ` · final ${exam}` : '')));
     })),
     teacherHistory(name),
@@ -1147,7 +1177,7 @@ function renderTeacher(view, name, _q, m) {
       const all = [...groups, ...[...own].sort(([a], [b2]) => collator.compare(a, b2))];
       return all.length ? [h('h2', { class: 'sec' }, 'Çıkmış sorular ve ders notları', h('small', null, `${all.reduce((n, [, l]) => n + l.length, 0)} dosya · ${noteSrcCount(all.flatMap(([, l]) => l))}`)),
         all.map(([b, l]) => h('div', { class: 'notegrp' }, h('h3', null, m.sections.has(b) ? h('a', { href: `#/ders/${enc(b)}` }, b) : b,
-          m.sections.has(b) ? h('span', { class: 'muted', style: 'font-weight:500' }, ` · ${titleCase(m.t.courses[m.sections.get(b)[0]][0])}`) : null), noteLinks(l, name))),
+          m.sections.has(b) ? h('span', { class: 'muted', style: 'font-weight:500' }, ` · ${withoutGroup(m.t.courses[m.sections.get(b)[0]][0])}`) : null), noteLinks(l, name))),
         h('p', { class: 'muted', style: 'font-size:13px;margin-top:10px' }, '"bu hoca" etiketi, notu yükleyenin bu hocayı seçtiği dosyaları gösterir. ' + NOTE_FOOT)] : null;
     })(),
   );
@@ -1215,7 +1245,7 @@ const loadOnce = (url, read = r => r.json()) => VERI[url] ??= fetch(url)
 const veri = f => loadOnce(`veri/${f}?v=${DATA.hv || ''}`);
 const deptFile = b => veri(`dersler/${b.split(' ')[0]}.json`);
 const hocaFile = () => veri('hocalar.json');
-const pastTerm = t => veri(`donemler/${t.replace('/', '-')}.json`);
+const pastTerm = t => veri(`donemler/${t.replace('/', '-')}.json`).then(nameCourses);
 // A page whose file could not be downloaded does not say "bulunamadı" (not found): the button opens the page again and the
 // file is requested again.
 const retryButton = () => h('button', { class: 'btn', type: 'button', onclick: route }, 'Tekrar dene');
@@ -1342,7 +1372,7 @@ function renderCourseArchive(view, b, m) {
     add(view,
       h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
       h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
-      h('h1', { class: 'title fade' }, c.d?.[0] || titleCase(c.n || b)),
+      h('h1', { class: 'title fade' }, c.d?.[0] || courseTitle(c.n || b)),
       h('div', { class: 'meta' }, h('a', { class: 'pill cimpill', href: cimCourseUrl(b), target: '_blank', rel: 'noopener' }, "Boğaziçi Çim'de yorumlar ↗"), h('span', { class: 'pill' }, 'Şu an açılmıyor'), c.h?.length ? h('span', { class: 'pill' }, `En son ${termLabel(c.h[0][0])}`) : null, ext.often),
       ext.about, ext.hist);
   });
@@ -1374,7 +1404,7 @@ function teacherHistory(name) {
       return [h('h3', { class: 'termhead' }, termLabel(t), t === current ? h('span', { class: 'nowtag' }, 'şu an') : null, h('small', null, `${courses.length} ders`)),
         h('div', { class: 'list' }, courses.sort((x, y) => collator.compare(x.b, y.b)).map(({ b, secs }) => {
           const c = files[b.split(' ')[0]]?.[b];
-          return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, c?.d?.[0] || titleCase(c?.n || '')),
+          return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, c?.d?.[0] || courseTitle(c?.n || '')),
             h('span', { class: 'x' }, sectionsText(secs)));
         }))];
     });
@@ -1541,7 +1571,7 @@ function renderCourse(view, arg, _q, m) {
   add(view,
     h('nav', { class: 'crumbs' }, h('a', { href: '#/ders' }, 'Dersler'), '/', h('a', { href: `#/ders?p=${enc(dept)}` }, dept)),
     h('p', { class: 'eyebrow', style: 'margin:10px 0 0' }, codeLink(b)),
-    h('h1', { class: 'title fade' }, titleCase(title)),
+    h('h1', { class: 'title fade' }, withoutGroup(title)),
     h('div', { class: 'meta' }, TERMS.length > 1 ? h('div', { class: 'seg termseg', role: 'group', 'aria-label': 'Dönem' }, TERMS.map(t => h('button', {
         type: 'button', 'aria-pressed': String(t === m.term), disabled: !ac.terms.includes(t), title: ac.terms.includes(t) ? t : `${t} döneminde açılmıyor`,
         onclick: () => { state.term = t; store.set('bi-term', t); shell(); route(); } }, TERM_NAME(t) + (ac.terms.includes(t) ? '' : ' · yok')))) : null,
@@ -1651,11 +1681,11 @@ function renderCourseIndex(view, missing) {
         const terms = AC.get(b).terms, mm = model(terms.includes(state.term) ? state.term : terms[0]);
         const secs = mm.sections.get(b), [t, cr] = mm.t.courses[secs[0]], ex = examOf(mm, secs);
         const hasSyl = secs.some(c => mm.t.syl?.[c]);
-        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(t)), termTags(terms), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} section${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
+        return h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, withoutGroup(t)), termTags(terms), hasSyl ? h('span', { class: 'sylmark' }, 'Syllabus') : null, notesFor(b).length ? h('span', { class: 'notemark' }, 'Çıkmış') : null, h('span', { class: 'x' }, `${secs.length} section${cr ? ` · ${cr} kr` : ''}${ex ? ` · final ${ex}` : ''}`));
       })) : null,
       arch.length ? [h('h2', { class: 'sec' }, 'Şu an açılmayan dersler', h('small', null, `${arch.length} ders · geçmiş dönemler ve bölüm katalogları`)),
         h('div', { class: 'list' }, arch.slice(0, 100).map(b => h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b),
-          h('span', { class: 'v' }, titleCase(COURSE_ARCH.c[b][0])), h('span', { class: 'x' }, archCourseSub(COURSE_ARCH, b).split(' · ').slice(1).join(' · ')))))] : null);
+          h('span', { class: 'v' }, courseTitle(COURSE_ARCH.c[b][0])), h('span', { class: 'x' }, archCourseSub(COURSE_ARCH, b).split(' · ').slice(1).join(' · ')))))] : null);
     // Upcoming finals (of the selected department, if any), always from the current semester: the picked semester may not have
     // its dates yet
     const m = model(curTerm());
@@ -1666,7 +1696,7 @@ function renderCourseIndex(view, missing) {
     const soon = [...m.sections].filter(([b]) => !pre || b.startsWith(pre + ' ')).map(([b, secs]) => [b, nextExam(secs)])
       .filter(([, x]) => x).sort((x, y) => x[1].days - y[1].days || collator.compare(x[0], y[0]));
     exams.replaceChildren(...(soon.length && !f ? [h('h2', { class: 'sec' }, 'Yaklaşan finaller', h('small', null, pre || 'tümü · 3 hafta')),
-      h('div', { class: 'list' }, soon.slice(0, pre ? 200 : 40).map(([b, x]) => h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, titleCase(m.t.courses[m.sections.get(b)[0]][0])), h('span', { class: 'x' }, `${x.text} · ${x.rel}`))))] : []));
+      h('div', { class: 'list' }, soon.slice(0, pre ? 200 : 40).map(([b, x]) => h('a', { href: `#/ders/${enc(b)}` }, h('span', { class: 'k' }, b), h('span', { class: 'v' }, withoutGroup(m.t.courses[m.sections.get(b)[0]][0])), h('span', { class: 'x' }, `${x.text} · ${x.rel}`))))] : []));
   };
   input.addEventListener('input', draw);
   draw();

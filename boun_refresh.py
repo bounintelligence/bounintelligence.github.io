@@ -868,6 +868,13 @@ def heading_lines(text):
     return out
 
 
+def heading_name(s):
+    """English name in a heading without what belongs to the code or the hours: "- 494 Special Topics" (HIST 489 - 494),
+    "/ ED 566 Counseling Practice", "Methods of Analysis ("."""
+    s = re.sub(r'^(?:[-–/]|to\b)\s*(?:[A-Z]{2,5}\s?)?\d{2,3}[A-Z]?\s+', '', s.strip()).rstrip(' (')
+    return s.rstrip(' )') if s.count(')') > s.count('(') else s
+
+
 def parse_desc(page):
     """COURSE DESCRIPTIONS section of a program page ->
     {code: [English name, Turkish name, hours, credits, ECTS, description, prerequisite]}."""
@@ -893,7 +900,7 @@ def parse_desc(page):
                 continue
             hm = DESC_HEAD.match(l)
             if hm:
-                cur = out[f'{hm.group(1).upper()} {hm.group(2).upper()}'] = [hm.group(3).strip(), '', hm.group(4).replace(' ', ''), hm.group(5) or '', hm.group(6) or '', '', '']
+                cur = out[f'{hm.group(1).upper()} {hm.group(2).upper()}'] = [heading_name(hm.group(3)), '', hm.group(4).replace(' ', ''), hm.group(5) or '', hm.group(6) or '', '', '']
                 continue
             if section_title(l):
                 cur = None
@@ -1006,6 +1013,65 @@ def canon_names(names, current):
     return canon
 
 
+# Registration shortens the course names: "LANGUAGE DEVELOPMENT&LITERACY IN EARLY" (cut at 40 characters), "SP.TOP.IN ...",
+# "PROBABILITY&STATISTICS FOR ME". The program pages have the full names.
+NAME_LIMIT = 40
+NAME_SMALL = {'AND', 'OF', 'THE', 'IN', 'TO', 'FOR', 'ON', 'A', 'AN', 'WITH', 'VE'}
+NAME_GROUP = re.compile(r'\s*(\([A-ZÇĞİÖŞÜ]{1,3}\s*-\s*[A-ZÇĞİÖŞÜ]{1,3}\))$')   # "(A-J)": the section is for these surnames
+
+
+def name_words(s):
+    """The words that count in a course name; a dot stays on a shortened word ("HIST.")"""
+    return [w for w in re.findall(r'[A-Z0-9]+\.?', re.sub(r"['’]", '', _fold(s))) if w.rstrip('.') not in NAME_SMALL]
+
+
+def full_name(raw, full):
+    """The full name for registration's spelling, '' if raw is not a short form of it. The words have to match in order: a course can
+    have another name this semester (its special topic, "ATTIC CLASSICS" for Ancient Greek V), and that one stays."""
+    group = NAME_GROUP.search(raw)
+    base = (raw[:group.start()] if group else raw).replace('?ICS', '&ETHICS')   # registration loses "&ETH", the code of a letter
+    a, b = name_words(base), [w.rstrip('.') for w in name_words(full)]
+    i = j = 0
+    short, same = False, True
+    while i < len(a) and j < len(b):
+        x, y, dot = a[i].rstrip('.'), b[j], a[i].endswith('.')
+        cut = i == len(a) - 1 and len(base) > NAME_LIMIT - 5
+        initials = ''.join(w[0] for w in b[j:j + len(x)])
+        if x != y:
+            same = False
+            if re.fullmatch(r'[IVX]+|\d+', x) or re.fullmatch(r'[IVX]+|\d+', y):
+                return ''
+            if y.startswith(x) and (len(x) > 2 or dot or cut):
+                short |= len(y) - len(x) > 1 or dot or cut
+            elif dot and len(x) < 5 and x[0] == y[0] and re.search('.*'.join(x), y):   # "TP." = Topics
+                short = True
+            elif len(x) > 1 and x == initials:   # "FOR ME" = for Mechanical Engineers
+                short, j = True, j + len(x) - 1
+            elif min(len(x), len(y)) < 6 or SequenceMatcher(None, x, y).ratio() < .85:   # a typing mistake is not another word
+                return ''
+        i, j = i + 1, j + 1
+    if i < len(a):
+        return ''
+    if j < len(b):   # words are missing at the end: only because there was no room for the next one
+        if not short and len(base) + 1 + len(b[j]) <= NAME_LIMIT:
+            return ''
+        short = True
+    if not (short or same and re.search(r'&|[,.:;)]\w', base)):
+        return ''
+    return full + (' ' + group[1] if group else '')
+
+
+def course_names(vdir, terms):
+    """{course: {registration's spelling: full name}} for the courses of these semesters whose name is shortened"""
+    desc, out = read_history(vdir)[2], {}
+    for code, v in ((c, v) for t in terms.values() for c, v in t.get('courses', {}).items()):
+        b = code.split('.')[0]
+        full = full_name(v[0], desc[b][0]) if b in desc else ''
+        if full:
+            out.setdefault(b, {})[v[0]] = full
+    return dict(sorted(out.items()))
+
+
 def read_history(vdir, with_syl=False):
     """veri/dersler/*.json -> ({semester: {course: [instructors]}}, {course: name}, {course: description}[,
     {course: {semester: [[section, extension, instructor]]}}])."""
@@ -1088,7 +1154,8 @@ def write_history(vdir, terms, titles, desc, current, syl=None, sections=None):
     idx = {}
     for dp, obj in depts.items():
         for b, e in obj.items():
-            name = e.get('n') or (e.get('d') or [''])[0]
+            full = (e.get('d') or [''])[0]
+            name = full_name(e['n'], full) or e['n'] if e.get('n') else full
             if name:
                 idx[b] = [name, ti.get(e['h'][0][0], -1) if e.get('h') else -1]
     (vdir / 'dersindex.json').write_text(json.dumps({'terms': tl, 'c': dict(sorted(idx.items()))}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
@@ -3667,6 +3734,8 @@ def main(argv=None):
         if new_page != page or terms_changed or news != data.get('news') or apply_ != data.get('apply') or finals != data.get('finals', {}):
             data['news'], data['apply'], data['finals'] = news, apply_, finals
             note_changes(path.parent / 'veri', old, data.get('terms', {}))
+            if terms_changed:
+                data['names'] = course_names(path.parent / 'veri', data['terms'])
             path.write_text(write_data(new_page, data), encoding='utf-8')
         print(f'duyurular: {sum(map(len, news["items"].values()))} kayıt; kontenjan tabloları: '
               + ', '.join(f'{k} {len(v["rows"])}' for k, v in apply_.get('quota', {}).items()), file=sys.stderr)
@@ -3849,6 +3918,7 @@ def main(argv=None):
         'weekly': stamp() if args.syllabus else data.get('weekly', ''),  # last weekly scans, see weekly_scans()
         'staff': staff,  # last scan of the staff profiles (monthly)
         'terms': dict(sorted(fresh.items(), key=lambda kv: kv[0])),
+        'names': course_names(path.parent / 'veri', fresh),  # full names of the courses registration shortens
         'past': past,  # past semesters in veri/donemler (planner), newest to oldest
         'pastn': past_counts(path.parent / 'veri', past),  # section counts of the past semesters (shown in the planner's semester list)
         'offices': {n: office_label(merged[n]) for n in sorted(everyone) if n in merged},
@@ -4220,6 +4290,22 @@ def selftest():
     assert d['CAU 101'][1:] == ['Başlangıç Düzeyi Lazca', '3+0+0', '3', '5', 'Sound system.', ''], d
     assert d['CE 463'][1] == 'Akıllı Ulaşım Sistemlerine (AUS) Giriş' and d['CE 463'][5] == 'Sensors.', d
     assert d['HIST 690'][5] == 'Research.', d
+    # Full names: only for a short form of the same name
+    for raw, full, want in (('LANGUAGE DEVELOPMENT&LITERACY IN EARLY', 'Language Development and Literacy in Early Years', True),
+                            ('RESEARCH METHODS IN EDUCATIONAL TECHNOLO', 'Research Methods in Educational Technology', True),
+                            ('REGIONAL&GLOBAL CONTEXT OF TURKISH', 'Regional and Global Context of Turkish Foreign Policy', True),
+                            ('ADV.SIMUL.INTER.IN CONFER.SITUATIONS III', 'Advanced Simultaneous Interpreting in Conference Situations III', True),
+                            ('SP.TP. IN MARKETING RESEARCH', 'Special Topics in Marketing Research', True), ('PROBABILITY&STATISTICS FOR ME', 'Probability and Statistics for Mechanical Engineers', True),
+                            ('MONEY & BANKING', 'Money and Banking', True), ('CORPORATE SOCIAL RESPONSIBILITY?ICS', 'Corporate Social Responsibility and Ethics', True),
+                            ('ATTIC CLASSICS', 'Ancient Greek V', False), ('SP.TP.NUMERICAL MODELING OF EARTHQUAKES', 'Special Topics in Geodesy I', False), ('PROJECT', 'Project I', False),
+                            ('SOCIOLOGICAL THEORY II', 'Sociological Theory II: Contemporary Sociological Theory', False), ('CHEMISTRY SEMINAR I', 'Chemistry Seminar', False),
+                            ('ELECTRICAL CIRCUITS I', 'Electrical Circuits II', False), ('LITERARY THEORY & PRACTICAL CRITICISM I', 'Literary Theory and Practical Criticsm I', False),
+                            ('DATA MINING', 'Data Mining and Knowledge Acquisition', False), ('3D COMPUTER VISION', '3D Computer Visions', False), ('CORPORATE FINANCE', 'Corporate Finance', False)):
+        assert full_name(raw, full) == (full if want else ''), (raw, full_name(raw, full))
+    assert full_name('GLOBALIZATION&INTERNATIONAL MANAGEMENT(A-J)', 'Globalization and International Management') == 'Globalization and International Management (A-J)'
+    assert [heading_name(x) for x in ('- 494 Special Topics in History', '– 48Z Special Topics', '/ ED 566 Counseling Practice I / II', 'Methods of Analysis (', "Children's Behavior)", '3D Computer Vision',
+                                      'Surveying (20 days)')] == ['Special Topics in History', 'Special Topics', 'Counseling Practice I / II', 'Methods of Analysis', "Children's Behavior", '3D Computer Vision',
+                                                                  'Surveying (20 days)']
     # The other forms of a heading (odd_head): the text under it never sticks to the course above.
     def section(*ls):
         return parse_desc('<a class="accordion-title">COURSE DESCRIPTIONS</a><dd><p>' + '<br />'.join(ls) + '</p></dd>')
